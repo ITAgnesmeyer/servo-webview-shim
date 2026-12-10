@@ -44,8 +44,12 @@ WebView öffnen“-Einträge filtert der Shim, da dieser Host genau ein WebView 
 Ohne registrierten Callback antwortet der Shim automatisch mit dismiss.
 
 Das Beispiel (`MainForm.cs`) zeigt die Umsetzung als moduslose
-`ContextMenuStrip`; sie wird per `BeginInvoke` **hinter** den aktuellen
-Maus-Event geschoben, damit das Rechtsklick-Mouse-Up nicht ins offene Menü fällt.
+`ContextMenuStrip`; sie wird per `BeginInvoke` **hinter** den laufenden
+Maus-Event geschoben, damit das Rechtsklick-Mouse-Up nicht ins offene Menü
+fällt, und nach dem `Show` an die Fensterinnenseite geklemmt (Servos Anker
+kann sonst über Scrollbar/Fensterrand hinausragen). Die Overlay-Scrollbars des
+Hosts bleiben dabei einfach sichtbare Kindfenster: Das Popup ist ein eigenes
+Top-Level-Fenster und überdeckt sie nur, wo es sie überdeckt.
 
 ## Scrollbars
 

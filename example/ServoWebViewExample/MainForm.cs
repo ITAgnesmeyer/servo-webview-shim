@@ -177,9 +177,29 @@ namespace ServoWebViewExample
                 Point screen = PointToScreen(new Point(x, y));
                 BeginInvoke(new Action(() =>
                 {
-                    if (_contextMenu == strip && !strip.IsDisposed)
+                    if (_contextMenu != strip || strip.IsDisposed)
                     {
-                        strip.Show(screen);
+                        return;
+                    }
+                    // Wie native Kontextmenues innerhalb des Fensters halten. Die
+                    // Groesse kennt WinForms erst nach dem Show, also erst zeigen
+                    // und dann ggf. zurueckziehen (Servos Ankerpunkt kann nahe der
+                    // Kante sonst ueber Scrollbar und Fensterrand hinausragen).
+                    var cs = RectangleToScreen(ClientRectangle);
+                    strip.Show(screen);
+                    var b = strip.Bounds;
+                    int sx = b.X, sy = b.Y;
+                    if (b.Right > cs.Right)
+                    {
+                        sx = Math.Max(cs.Left, cs.Right - b.Width);
+                    }
+                    if (b.Bottom > cs.Bottom)
+                    {
+                        sy = Math.Max(cs.Top, cs.Bottom - b.Height);
+                    }
+                    if (sx != b.X || sy != b.Y)
+                    {
+                        strip.Location = new Point(sx, sy);
                     }
                 }));
             }
