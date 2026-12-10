@@ -7,12 +7,12 @@ Der Rust-Shim (`rust/`) baut Servo (`libservo`) zu einer `cdylib` mit schlankem
 C-ABI. Eine WinForms-Beispiel-App (`example/`) zeigt den kompletten Betrieb:
 Fenster-Hosting über `HWND`, Pump-basierter Eventloop, Rendering, Maus/Tastatur/Rad,
 Scrollbar (der Host zeichnet sie selbst — Servo kann das nicht upstream),
-Resize und DPI-Wechsel.
+Rechtsklick-Kontextmenü (Einträge von Servo, Popup vom Host), Resize und DPI-Wechsel.
 
 **Status:** funktionsfähiger Prototyp. Rendering, Navigation (inkl. HTTPS),
-Scrollen und Tastatureingabe sind getestet; es gibt **keine** Browsing-UI
-(Tabs, History-Buttons, Kontextmenüs) und nur die in [`docs/embedding.md`](docs/embedding.md)
-dokumentierten Exporte.
+Scrollen, Kontextmenü und Tastatureingabe sind getestet; es gibt **keine**
+Browser-Shell (Tabs, History-Buttons) und nur die in
+[`docs/embedding.md`](docs/embedding.md) dokumentierten Exporte.
 
 ## Repo-Layout
 
@@ -110,8 +110,9 @@ die Beispiel-App ist bewusst minimalistisch gehalten.
 
 ## Bekannte Grenzen / To-dos
 
-- Kein `WebViewDelegate`-Durchreichen an den Host (Fenster-open/close, Dialoge,
-  Title/URL-Änderungen, Cursor, Vollbild) — aktuell nur die harten Events.
+- Kein vollständiges `WebViewDelegate`-Durchreichen an den Host (Fenster-open/close,
+  Dialoge, Title/URL-Änderungen, Cursor, Vollbild) — von den Embedder-Controls ist
+  nur das Kontextmenü gebridgt, Dropdowns/Tooltips sind es nicht.
 - Resize/DPI: Rendering folgt, aber es gibt keinen vsync-getriebenen Pump-Modus.
 - Multi-WebView pro Prozess ist nicht getestet (Servo-Instanz pro Shim-Handle).
 - Fokus-/IME-Behandlung ist rudimentär (`KeyPress` → Commit, VK-Tabelle für Sondertasten).

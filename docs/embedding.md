@@ -24,6 +24,28 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 | `servo_webview_notify_text_input(handle, text)` | Druckbare Zeichen / IME-Commits als `ImeEvent::Commit`. |
 | `servo_webview_scroll_metrics(handle, *mut ServoScrollMetrics) -> int` | Letzte Scroll-Metriken in CSS-Pixeln abholen. `0` = gültig, `1` = Seite liefert noch keine, `<0` = Fehler. |
 | `servo_webview_scroll_to(handle, x, y)` | Dokument absolut scrollen (CSS-Pixel), z. B. aus einer Host-Scrollbar. `0` = OK. |
+| `servo_webview_set_context_menu_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für Rechtsklick-Menüs (`NULL` = abmelden). `0` = OK. |
+| `servo_webview_context_menu_select(handle, action_id) -> int` | Antwort auf das offene Menü: Index des gewählten Eintrags, `<0` = abgebrochen. `0` = OK, `1` = kein Menü offen. |
+
+## Kontextmenü (Rechtsklick)
+
+Servo entscheidet pro Treffer-Test, ob die Seite das `contextmenu`-Event selbst
+behandelt; sonst erzeugt sie einen `EmbedderControlRequest::ContextMenu` mit
+fertiger Eintragsliste (Cut/Copy/Paste/Select All, Zurück/Vor/Neu laden,
+Link-/Bild-Spezialfälle). Der Shim reicht sie im `pump`-Aufruf (UI-Thread!) als
+Array von `ServoContextMenuItem { action_id, is_separator, is_enabled, title }`
+an den registrierten Callback weiter; `title` ist **nur während des Callbacks**
+gültig (kopieren!). `x`/`y` = Ankerpunkt in physischen Pixels, WebView-relativ.
+`count == 0` signalisiert „Servo hat das Menü selbst beendet“ (z. B. Navigation)
+— der Host schließt dann nur sein Popup. Auswahl beantwortet der Host mit
+`context_menu_select(index)`, Abbruch mit `-1`; die Aktion führt Servo
+selbst aus (Clipboard über `DefaultClipboardDelegate`/arboard). „In neuem
+WebView öffnen“-Einträge filtert der Shim, da dieser Host genau ein WebView hat.
+Ohne registrierten Callback antwortet der Shim automatisch mit dismiss.
+
+Das Beispiel (`MainForm.cs`) zeigt die Umsetzung als moduslose
+`ContextMenuStrip`; sie wird per `BeginInvoke` **hinter** den aktuellen
+Maus-Event geschoben, damit das Rechtsklick-Mouse-Up nicht ins offene Menü fällt.
 
 ## Scrollbars
 

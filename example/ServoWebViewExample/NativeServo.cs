@@ -89,5 +89,33 @@ namespace ServoWebViewExample
         /// <summary>Scrollt absolut in CSS-Pixeln. 0 = ok.</summary>
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern int servo_webview_scroll_to(IntPtr handle, float x, float y);
+
+        // --- Kontextmenue (Rechtsklick) ---
+        /// <summary>Mirror von <c>ServoContextMenuItem</c> (rust/src/lib.rs, #[repr(C)]).</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        public struct ContextMenuItem
+        {
+            public uint ActionId;     // Identifikator fuer context_menu_select
+            public byte IsSeparator;  // 1 = Trennlinie (Title null)
+            public byte IsEnabled;    // 0 = ausgegraut
+            public IntPtr Title;      // UTF-8, NUR waehrend des Callbacks gueltig
+        }
+
+        /// <summary>
+        /// Wird aus dem Pump-Aufruf (UI-Thread) heraus aufgerufen. count == 0
+        /// bedeutet "Servo hat das Menue geschlossen"; x/y = Ankerpunkt in
+        /// physischen Pixels, relativ zum Fenster-Client.
+        /// </summary>
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void ContextMenuCallback(
+            IntPtr userData, IntPtr items, uint count, int x, int y);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_context_menu_callback(
+            IntPtr handle, ContextMenuCallback? callback, IntPtr userData);
+
+        /// <summary>Antwort auf das offene Menue; action_id &lt; 0 = abgebrochen. 0 = ok.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_context_menu_select(IntPtr handle, int actionId);
     }
 }

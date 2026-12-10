@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace ServoWebViewExample
 {
     /// <summary>
@@ -11,6 +13,10 @@ namespace ServoWebViewExample
         private System.Windows.Forms.Timer? _pumpTimer;
         private NativeScrollBar? _vScroll;
         private NativeScrollBar? _hScroll;
+        // Kontextmenue: Der Delegate muss gelebte Zeit haben (Funktionspointer im Shim).
+        private NativeServo.ContextMenuCallback? _contextMenuCallback;
+        private ContextMenuStrip? _contextMenu;
+        private bool _contextMenuAnswered;
 
         public MainForm(string initialUrl)
         {
@@ -43,6 +49,11 @@ namespace ServoWebViewExample
             // Servo malt selbst keine Scrollbars -> native Win32-Scrollbars als
             // Overlay rechts/unten; Metrik kommt per JS aus dem Dokument (Shim-API).
             CreateScrollbars();
+
+            // Kontextmenue (Rechtsklick): Servo liefert die Eintraege, wir zeigen
+            // sie als moduslose ContextMenuStrip und antworten mit der Auswahl.
+            _contextMenuCallback = OnContextMenuRequested;
+            NativeServo.servo_webview_set_context_menu_callback(_webView, _contextMenuCallback, IntPtr.Zero);
 
             // Servo hat keinen eigenen EventLoop (kein winit): Der Host treibt ihn.
             _pumpTimer = new System.Windows.Forms.Timer();
@@ -110,6 +121,109 @@ namespace ServoWebViewExample
         {
             _vScroll?.Layout(ClientSize.Width, ClientSize.Height);
             _hScroll?.Layout(ClientSize.Width, ClientSize.Height);
+        }
+
+        // -------------------------------------------------------------------
+        // Kontextmenue (Rechtsklick)
+        // -------------------------------------------------------------------
+
+        /// <summary>
+        /// Laeuft aus dem pump-Aufruf heraus auf dem UI-Thread: Menue aufbauen und
+        /// moduslos anzeigen (der Pump laeuft weiter). Das Anzeigen wird per
+        /// BeginInvoke hinter den laufenden Eingabe-Event geschoben — sonst wuerde
+        /// das Rechtsklick-Mouse-Up sofort in das gerade geoeffnete Menue fallen.
+        /// Ein Vorgaengermenue wird kommentarlos geschlossen; Servo hat dafuer
+        /// schon der Drop von HostMenu::show beantwortet (rust/src/lib.rs).
+        /// </summary>
+        private void OnContextMenuRequested(IntPtr userData, IntPtr items, uint count, int x, int y)
+        {
+            // Niemals eine Ausnahme zurueck in Rust-Code lassen.
+            try
+            {
+                CloseContextMenu();
+                if (count == 0 || !HasWebView)
+                {
+                    return; // Servo hat das Menue geschlossen.
+                }
+
+                int stride = Marshal.SizeOf<NativeServo.ContextMenuItem>();
+                var strip = new ContextMenuStrip { ShowImageMargin = false };
+                for (uint i = 0; i < count; i++)
+                {
+                    var entry = Marshal.PtrToStructure<NativeServo.ContextMenuItem>(items + (int)i * stride);
+                    if (entry.IsSeparator != 0)
+                    {
+                        strip.Items.Add(new ToolStripSeparator());
+                        continue;
+                    }
+                    // Titel kopieren: der Zeiger gilt nur waehrend des Callbacks.
+                    string? title = entry.Title != IntPtr.Zero
+                        ? Marshal.PtrToStringUTF8(entry.Title)
+                        : null;
+                    var menuItem = new ToolStripMenuItem(
+                        string.IsNullOrEmpty(title) ? "(leer)" : title)
+                    {
+                        Enabled = entry.IsEnabled != 0,
+                        Tag = (int)entry.ActionId,
+                    };
+                    menuItem.Click += ContextMenuItem_Click;
+                    strip.Items.Add(menuItem);
+                }
+                strip.Closed += ContextMenu_Closed;
+
+                _contextMenuAnswered = false;
+                _contextMenu = strip;
+                // x/y sind physische Pixels relativ zum Client (WebView-Flaeche).
+                Point screen = PointToScreen(new Point(x, y));
+                BeginInvoke(new Action(() =>
+                {
+                    if (_contextMenu == strip && !strip.IsDisposed)
+                    {
+                        strip.Show(screen);
+                    }
+                }));
+            }
+            catch
+            {
+                _contextMenu = null;
+            }
+        }
+
+        private void ContextMenuItem_Click(object? sender, EventArgs e)
+        {
+            if (sender is ToolStripMenuItem { Tag: int actionId } && HasWebView)
+            {
+                _contextMenuAnswered = true;
+                NativeServo.servo_webview_context_menu_select(_webView, actionId);
+            }
+        }
+
+        private void ContextMenu_Closed(object? sender, ToolStripDropDownClosedEventArgs e)
+        {
+            if (e.CloseReason == ToolStripDropDownCloseReason.ItemClicked)
+            {
+                // WinForms schliesst vor dem Klick-Handler; der beantwortet selbst.
+                return;
+            }
+            if (!_contextMenuAnswered && HasWebView)
+            {
+                _contextMenuAnswered = true;
+                NativeServo.servo_webview_context_menu_select(_webView, -1);
+            }
+        }
+
+        /// <summary>Schliesst ein offenes Menue, ohne Servo zu antworten.</summary>
+        private void CloseContextMenu()
+        {
+            var strip = _contextMenu;
+            if (strip == null)
+            {
+                return;
+            }
+            _contextMenu = null;
+            strip.Closed -= ContextMenu_Closed;
+            strip.Close();
+            strip.Dispose();
         }
 
         // WM_VSCROLL/WM_HSCROLL der Kind-Scrollbars landen beim Parent-Fenster.
@@ -258,6 +372,7 @@ namespace ServoWebViewExample
             _pumpTimer = null;
 
             // Scrollbars zuerst: nach Destroy antwortet der Shim nicht mehr sauber.
+            CloseContextMenu();
             DisposeScrollbars();
 
             if (HasWebView)

@@ -11,7 +11,7 @@
 //! Größen und Positionen sind in PHYSIKALISCHEN Pixeln.
 
 use std::cell::{Cell, RefCell};
-use std::ffi::CStr;
+use std::ffi::{CStr, CString};
 use std::num::NonZeroIsize;
 use std::os::raw::{c_char, c_void};
 use std::panic::{self, AssertUnwindSafe};
@@ -24,7 +24,8 @@ use raw_window_handle::{
     RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle, WindowHandle,
 };
 use servo::{
-    Code, DevicePoint, ImeEvent, InputEvent, JSValue, Key, KeyState, KeyboardEvent, Location,
+    Code, ContextMenu, ContextMenuAction, ContextMenuItem, DevicePoint, EmbedderControl,
+    EmbedderControlId, ImeEvent, InputEvent, JSValue, Key, KeyState, KeyboardEvent, Location,
     MouseButton as ServoMouseButton, MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent,
     MouseMoveEvent, Modifiers, NamedKey, RenderingContext, Servo, ServoBuilder, WebView,
     WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent, WheelMode, WebViewPoint,
@@ -64,17 +65,206 @@ impl HasWindowHandle for HostWindow {
     }
 }
 
-/// Minimales `WebViewDelegate`: merkt dem Host, dass ein neuer Frame
-/// gemalt werden kann (wird in `servo_webview_pump` abgearbeitet).
+/// `WebViewDelegate`: merkt dem Host, dass ein neuer Frame gemalt werden kann
+/// (wird in `servo_webview_pump` abgearbeitet), und leitet Kontextmenü- und
+/// Schliess-Anfragen an die Host-Bruecke (`HostMenu`) weiter.
 struct FrameDelegate {
     frame_ready: Rc<Cell<bool>>,
+    menu: Rc<HostMenu>,
 }
 
 impl WebViewDelegate for FrameDelegate {
     fn notify_new_frame_ready(&self, _webview: WebView) {
         self.frame_ready.set(true);
     }
+
+    fn show_embedder_control(&self, _webview: WebView, control: EmbedderControl) {
+        // Rechtsklick auf Inhalt ohne eigene `contextmenu`-Behandlung fuehrt hier
+        // zu einem ContextMenu; andere Controls (Select-Dropdown, Tooltip, ...)
+        // sind in dieser Beispiel-Bridge nicht umgesetzt.
+        if let EmbedderControl::ContextMenu(menu) = control {
+            self.menu.show(menu);
+        }
+    }
+
+    fn hide_embedder_control(&self, _webview: WebView, control_id: EmbedderControlId) {
+        self.menu.hide(control_id);
+    }
 }
+
+/// Ein Eintrag des an den Host uebergebenen Menues; `action = None` = Trennlinie.
+struct MenuEntry {
+    label: String,
+    action: Option<ContextMenuAction>,
+    enabled: bool,
+}
+
+/// Das geoeffnete Menue inklusive Servo-Antwortkanal. Solange es hier liegt,
+/// "weiss" Servo, dass das Menue offen ist; der Drop antwortet mit dismiss.
+struct PendingMenu {
+    id: EmbedderControlId,
+    menu: ContextMenu,
+    entries: Vec<MenuEntry>,
+}
+
+/// Bruecke zwischen Servos ContextMenu-Requests und einem Popup des Hosts:
+/// callback registrieren (export), Eintraege liefern (`show`), Antwort
+/// entgegennehmen (`select`), von Servo beendetes Menue schliessen (`hide`).
+struct HostMenu {
+    open: RefCell<Option<PendingMenu>>,
+    callback: Cell<Option<ServoContextMenuCallback>>,
+    user_data: Cell<*mut c_void>,
+}
+
+impl HostMenu {
+    fn new() -> Self {
+        Self {
+            open: RefCell::new(None),
+            callback: Cell::new(None),
+            user_data: Cell::new(std::ptr::null_mut()),
+        }
+    }
+
+    /// Uebergibt dem Host das Menue (Position in PHYSIKALISCHEN Pixeln, relativ
+    /// zum WebView). Ohne registrierten Callback faellt das Menue durch den Drop
+    /// sofort zu ("dismiss"), Servo haengt also nicht an einer Antwort.
+    fn show(&self, menu: ContextMenu) {
+        if self.callback.get().is_none() {
+            return;
+        }
+        // "In neuem WebView oeffnen" entfernt: dieser Host hat genau ein WebView.
+        let entries: Vec<MenuEntry> = menu
+            .items()
+            .iter()
+            .filter_map(|item| match item {
+                ContextMenuItem::Separator => Some(MenuEntry {
+                    label: String::new(),
+                    action: None,
+                    enabled: true,
+                }),
+                ContextMenuItem::Item {
+                    label,
+                    action,
+                    enabled,
+                } => match action {
+                    ContextMenuAction::OpenLinkInNewWebView
+                    | ContextMenuAction::OpenImageInNewView => None,
+                    _ => Some(MenuEntry {
+                        label: label.clone(),
+                        action: Some(*action),
+                        enabled: *enabled,
+                    }),
+                },
+            })
+            .collect();
+        let point = menu.position().min;
+        let pending = PendingMenu {
+            id: menu.id(),
+            menu,
+            entries,
+        };
+        // Titel nur fuer die Dauer des Callbacks gueltig; der Host kopiert sie.
+        let titles: Vec<CString> = pending
+            .entries
+            .iter()
+            .map(|e| CString::new(e.label.as_str()).unwrap_or_default())
+            .collect();
+        let items: Vec<ServoContextMenuItem> = pending
+            .entries
+            .iter()
+            .zip(titles.iter())
+            .enumerate()
+            .map(|(index, (entry, title))| ServoContextMenuItem {
+                action_id: index as u32,
+                is_separator: entry.action.is_none() as u8,
+                is_enabled: entry.enabled as u8,
+                title: if entry.action.is_none() {
+                    std::ptr::null()
+                } else {
+                    title.as_ptr()
+                },
+            })
+            .collect();
+        // Erst ablegen, dann zurueckrufen: der Host konnte sofort antworten.
+        *self.open.borrow_mut() = Some(pending);
+        let callback = self.callback.get().expect("pruefung oben");
+        callback(
+            self.user_data.get(),
+            items.as_ptr(),
+            items.len() as u32,
+            point.x,
+            point.y,
+        );
+    }
+
+    /// Servo hat das Menue selbst beendet (z. B. Navigation): Antwort verwerfen
+    /// und dem Host das Schliessen signalisieren (Callback mit count = 0).
+    fn hide(&self, id: EmbedderControlId) {
+        let closing = {
+            let mut open = self.open.borrow_mut();
+            if open.as_ref().is_some_and(|p| p.id == id) {
+                open.take()
+            } else {
+                None
+            }
+        };
+        if let Some(pending) = closing {
+            drop(pending); // Drop meldet "dismiss", falls noch keine Antwort raus war.
+            if let Some(callback) = self.callback.get() {
+                callback(self.user_data.get(), std::ptr::null(), 0, -1, -1);
+            }
+        }
+    }
+
+    /// Antwort des Hosts: Index der gewaehlten Position, oder <0 = abgebrochen.
+    fn select(&self, action_id: i32) -> i32 {
+        let Some(pending) = self.open.borrow_mut().take() else {
+            return 1; // kein Menue offen
+        };
+        match action_id
+            .try_into()
+            .ok()
+            .and_then(|index: usize| pending.entries.get(index))
+            .and_then(|entry| entry.action)
+        {
+            // select()/Drop senden die Antwort; PendingMenu selbst wird danach gedroppt.
+            Some(action) => {
+                pending.menu.select(action);
+                0
+            }
+            None => {
+                drop(pending); // Fuer den Host Trennlinie/Abbruch -> dismiss.
+                0
+            }
+        }
+    }
+}
+
+/// Positionseintrag fuer den Host; Layout-Mirror in der C#-Beispiel-App.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ServoContextMenuItem {
+    /// Index in der uebergebenen Liste; Identifikator fuer
+    /// `servo_webview_context_menu_select`.
+    pub action_id: u32,
+    /// 1 = Trennlinie (dann ist `title` null).
+    pub is_separator: u8,
+    /// 0 = ausgegraut anzeigen.
+    pub is_enabled: u8,
+    /// UTF-8-Text, **nur waehrend des Callbacks gueltig**.
+    pub title: *const c_char,
+}
+
+/// Host-Callback fuer Kontextmenues. `count == 0` bedeutet "Menue von Servo
+/// geschlossen"; sonst liegen `count` Eintraege ab `items`. `x`/`y` = Ankerpunkt
+/// in physikalischen Pixels (WebView-relativ).
+pub type ServoContextMenuCallback = extern "C" fn(
+    user_data: *mut c_void,
+    items: *const ServoContextMenuItem,
+    count: u32,
+    x: i32,
+    y: i32,
+);
 
 /// Scroll-Zustands des Dokuments in CSS-Pixeln, abgefragt über JS (Servo malt
 /// selbst keine Scrollbar und liefert diese Werte nicht über die API).
@@ -126,6 +316,8 @@ pub struct ServoWebView {
     metrics_pending: Rc<Cell<bool>>,
     /// Zähler für die Abfrage-Throttle in `pump`.
     metrics_tick: Cell<u32>,
+    /// Kontextmenue-Bridge (der Delegate hält dieselbe Instanz).
+    menu: Rc<HostMenu>,
 }
 
 impl ServoWebView {
@@ -184,8 +376,10 @@ impl ServoWebView {
         });
 
         let frame_ready = Rc::new(Cell::new(false));
+        let menu = Rc::new(HostMenu::new());
         let delegate = Rc::new(FrameDelegate {
             frame_ready: frame_ready.clone(),
+            menu: menu.clone(),
         });
 
         let mut builder = WebViewBuilder::new(
@@ -213,6 +407,7 @@ impl ServoWebView {
             scroll_metrics: Rc::new(RefCell::new(ServoScrollMetrics::default())),
             metrics_pending: Rc::new(Cell::new(false)),
             metrics_tick: Cell::new(0),
+            menu,
         })
     }
 
@@ -446,6 +641,55 @@ pub extern "C" fn servo_webview_scroll_to(
         Ok(None) => -2,
         Err(_) => -3,
     }
+}
+
+// ---------------------------------------------------------------------------
+// Kontextmenue (Rechtsklick): Menue-Inhalte an den Host, Antwort zurueck
+// ---------------------------------------------------------------------------
+
+/// Registriert den Callback fuer Kontextmenue-Anfragen (Rechtsklick). Ohne
+/// Registrierung schliesst Servos Anfrage lautlos. Rueckgabe: 0 = ok.
+///
+/// # Safety
+/// `callback` muss ein gueltiger Funktionszeiger (oder null) sein; `user_data`
+/// wird unveraendert an den Callback weitergegeben und muss dort gueltig sein,
+/// solange es registriert ist.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_set_context_menu_callback(
+    handle: *mut ServoWebView,
+    callback: Option<ServoContextMenuCallback>,
+    user_data: *mut c_void,
+) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.menu.callback.set(callback);
+        obj.menu.user_data.set(user_data);
+    }));
+    if result.is_err() {
+        return -3;
+    }
+    0
+}
+
+/// Antwortet auf das offene Kontextmenue: `action_id` = Index des gewaehlten
+/// Eintrags (Trennlinien fuehren zu Abbruch), <0 = Menue abgebrochen.
+/// Rueckgabe: 0 = ok, 1 = kein Menue offen.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_context_menu_select(
+    handle: *mut ServoWebView,
+    action_id: i32,
+) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.menu.select(action_id)
+    }));
+    result.unwrap_or(-3)
 }
 
 // ---------------------------------------------------------------------------
