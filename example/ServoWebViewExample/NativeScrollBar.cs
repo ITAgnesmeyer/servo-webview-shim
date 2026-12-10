@@ -30,11 +30,11 @@ namespace ServoWebViewExample
         private const int SB_LINEDOWN = 1;
         private const int SB_PAGEUP = 2;
         private const int SB_PAGEDOWN = 3;
+        private const int SB_THUMBPOSITION = 4;
         private const int SB_THUMBTRACK = 5;
-        private const int SB_THUMBPOSITION = 6;
-        private const int SB_TOP = 7;
-        private const int SB_BOTTOM = 8;
-        private const int SB_ENDSCROLL = 9;
+        private const int SB_TOP = 6;
+        private const int SB_BOTTOM = 7;
+        private const int SB_ENDSCROLL = 8;
 
         private const int SM_CXVSCROLL = 2;
         private const int SM_CYHSCROLL = 3;
@@ -135,7 +135,7 @@ namespace ServoWebViewExample
 
         private bool _visible;
         private bool _dragging;
-        private int _lastMax = -1, _lastPage = -1, _lastPos;
+        private int _lastMax = -1, _lastPage = -1;
 
         public IntPtr Handle => _hwnd;
 
@@ -184,7 +184,18 @@ namespace ServoWebViewExample
             // Waehrend eines Thumb-Draggens führt Windows den Daumen selbst; ein
             // geschriebenes nPos wuerde damit konkurrieren -> nur Bereich aktualisieren.
             uint mask = SIF_RANGE | SIF_PAGE | (_dragging ? 0u : SIF_POS);
-            if (max == _lastMax && page == _lastPage && (_dragging || pos == _lastPos))
+
+            // Vergleich mit dem echten nPos des Controls (kein Schattenwert):
+            // Click-/Drag-Pfade schreiben das Control nur teilweise selbst; an einem
+            // Schattenwert wuerde ein Metrik-Echo uebersprungen und der Daumen bliebe
+            // auf einem veralteten Standpunkt stehen.
+            bool unchanged = max == _lastMax && page == _lastPage;
+            if (unchanged && !_dragging)
+            {
+                var cur = new SCROLLINFO { cbSize = (uint)Marshal.SizeOf<SCROLLINFO>(), fMask = SIF_POS };
+                unchanged = GetScrollInfo(_hwnd, _bar, out cur) && cur.nPos == pos;
+            }
+            if (unchanged)
             {
                 return; // unveraendert -> kein Neuzeichnen
             }
@@ -201,7 +212,6 @@ namespace ServoWebViewExample
             SetScrollInfo(_hwnd, _bar, ref info, repaint: true);
             _lastMax = max;
             _lastPage = page;
-            _lastPos = pos;
         }
 
         /// <summary>
@@ -251,7 +261,22 @@ namespace ServoWebViewExample
             }
 
             target = Math.Clamp(target, 0, scrollableMax);
-            _lastPos = target;
+
+            // Kommandos ohne laufendes Daumen-Tracking (Track-Klick, Pfeiltasten,
+            // Top/Bottom und die Drag-Endposition) bewegen den Daumen einer
+            // Kind-Scrollbar NICHT selbst; ihr nPos muss sofort geschrieben werden,
+            // sonst bleibt das Control auf einem veralteten Standpunkt stehen.
+            if (request != SB_THUMBTRACK)
+            {
+                var set = new SCROLLINFO
+                {
+                    cbSize = (uint)Marshal.SizeOf<SCROLLINFO>(),
+                    fMask = SIF_POS,
+                    nPos = target,
+                };
+                SetScrollInfo(_hwnd, _bar, ref set, repaint: true);
+            }
+
             ScrollRequested?.Invoke(_vertical ? 0f : target, _vertical ? target : 0f);
             return true;
         }
