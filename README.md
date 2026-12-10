@@ -7,7 +7,8 @@ Der Rust-Shim (`rust/`) baut Servo (`libservo`) zu einer `cdylib` mit schlankem
 C-ABI. Eine WinForms-Beispiel-App (`example/`) zeigt den kompletten Betrieb:
 Fenster-Hosting über `HWND`, Pump-basierter Eventloop, Rendering, Maus/Tastatur/Rad,
 Scrollbar (der Host zeichnet sie selbst — Servo kann das nicht upstream),
-Rechtsklick-Kontextmenü (Einträge von Servo, Popup vom Host), Resize und DPI-Wechsel.
+Rechtsklick-Kontextmenü (Einträge von Servo, Popup vom Host), Hover-Mauszeiger
+(Hand über Links, I-Beam über Text), Resize und DPI-Wechsel.
 
 **Status:** funktionsfähiger Prototyp. Rendering, Navigation (inkl. HTTPS),
 Scrollen, Kontextmenü und Tastatureingabe sind getestet; es gibt **keine**
@@ -111,8 +112,9 @@ die Beispiel-App ist bewusst minimalistisch gehalten.
 ## Bekannte Grenzen / To-dos
 
 - Kein vollständiges `WebViewDelegate`-Durchreichen an den Host (Fenster-open/close,
-  Dialoge, Title/URL-Änderungen, Cursor, Vollbild) — von den Embedder-Controls ist
-  nur das Kontextmenü gebridgt, Dropdowns/Tooltips sind es nicht.
+  Dialoge, Title/URL-Änderungen, Vollbild) — von den Embedder-Controls ist
+  nur das Kontextmenü gebridgt, Dropdowns/Tooltips sind es nicht. Der
+  Hover-Mauszeiger wird über `notify_cursor_changed` weitergereicht.
 - Resize/DPI: Rendering folgt, aber es gibt keinen vsync-getriebenen Pump-Modus.
 - Multi-WebView pro Prozess ist nicht getestet (Servo-Instanz pro Shim-Handle).
 - Fokus-/IME-Behandlung ist rudimentär (`KeyPress` → Commit, VK-Tabelle für Sondertasten).

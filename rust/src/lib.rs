@@ -24,7 +24,7 @@ use raw_window_handle::{
     RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle, WindowHandle,
 };
 use servo::{
-    Code, ContextMenu, ContextMenuAction, ContextMenuItem, DevicePoint, EmbedderControl,
+    Code, ContextMenu, ContextMenuAction, ContextMenuItem, Cursor, DevicePoint, EmbedderControl,
     EmbedderControlId, ImeEvent, InputEvent, JSValue, Key, KeyState, KeyboardEvent, Location,
     MouseButton as ServoMouseButton, MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent,
     MouseMoveEvent, Modifiers, NamedKey, RenderingContext, Servo, ServoBuilder, WebView,
@@ -66,16 +66,23 @@ impl HasWindowHandle for HostWindow {
 }
 
 /// `WebViewDelegate`: merkt dem Host, dass ein neuer Frame gemalt werden kann
-/// (wird in `servo_webview_pump` abgearbeitet), und leitet Kontextmenü- und
-/// Schliess-Anfragen an die Host-Bruecke (`HostMenu`) weiter.
+/// (wird in `servo_webview_pump` abgearbeitet), leitet Kontextmenue- und
+/// Schliess-Anfragen an die Host-Bruecke (`HostMenu`) weiter und fuehrt den
+/// Cursor-Wunsch der Seite nach.
 struct FrameDelegate {
     frame_ready: Rc<Cell<bool>>,
     menu: Rc<HostMenu>,
+    cursor: Rc<Cell<u32>>,
 }
 
 impl WebViewDelegate for FrameDelegate {
     fn notify_new_frame_ready(&self, _webview: WebView) {
         self.frame_ready.set(true);
+    }
+
+    fn notify_cursor_changed(&self, _webview: WebView, cursor: Cursor) {
+        // Laeuft auf dem Host-Thread (waehrend `pump`); billige Zellen-Aktualisierung.
+        self.cursor.set(cursor as u32);
     }
 
     fn show_embedder_control(&self, _webview: WebView, control: EmbedderControl) {
@@ -318,6 +325,8 @@ pub struct ServoWebView {
     metrics_tick: Cell<u32>,
     /// Kontextmenue-Bridge (der Delegate hält dieselbe Instanz).
     menu: Rc<HostMenu>,
+    /// Cursor-Wunsch der Seite als Diskriminante von `Cursor` (Delegate schreibt mit).
+    cursor: Rc<Cell<u32>>,
 }
 
 impl ServoWebView {
@@ -377,9 +386,11 @@ impl ServoWebView {
 
         let frame_ready = Rc::new(Cell::new(false));
         let menu = Rc::new(HostMenu::new());
+        let cursor = Rc::new(Cell::new(Cursor::Default as u32));
         let delegate = Rc::new(FrameDelegate {
             frame_ready: frame_ready.clone(),
             menu: menu.clone(),
+            cursor: cursor.clone(),
         });
 
         let mut builder = WebViewBuilder::new(
@@ -408,6 +419,7 @@ impl ServoWebView {
             metrics_pending: Rc::new(Cell::new(false)),
             metrics_tick: Cell::new(0),
             menu,
+            cursor,
         })
     }
 
@@ -576,6 +588,7 @@ pub extern "C" fn servo_webview_load_url(
         obj.webview.load(parsed);
         // Neue Seite: alte Scroll-Ausdehnung ist ungültig, bis sie neu abgefragt ist.
         obj.scroll_metrics.borrow_mut().valid = 0;
+        obj.cursor.set(Cursor::Default as u32);
         Some(())
     }));
     match result {
@@ -641,6 +654,27 @@ pub extern "C" fn servo_webview_scroll_to(
         Ok(None) => -2,
         Err(_) => -3,
     }
+}
+
+// ---------------------------------------------------------------------------
+// Mauszeiger (Cursor)
+// ---------------------------------------------------------------------------
+
+/// Laedt den von der Seite gewuenschten Mauszeiger (Diskriminante des
+/// `Cursor`-Enum aus embedder_traits: 1 = Default, 2 = Pointer/Link,
+/// 9 = Text/I-Beam, ...). Der Wert aendert sich, wenn der Zeiger ueber
+/// Links/Text/Felder wandert; Aktualisierung erfolgt im `pump`-Aufruf.
+/// Rueckgabe: >=0 Codewert, <0 = Fehler.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_cursor(handle: *mut ServoWebView) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.cursor.get() as i32
+    }));
+    result.unwrap_or(-3)
 }
 
 // ---------------------------------------------------------------------------

@@ -90,6 +90,13 @@ namespace ServoWebViewExample
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern int servo_webview_scroll_to(IntPtr handle, float x, float y);
 
+        /// <summary>
+        /// Aktueller Mauszeiger-Code der Seite (Diskriminante von Servos Cursor-Enum:
+        /// 1 = Default, 2 = Pointer/Hand (Links), 9 = Text/I-Beam, ...). &lt;0 = Fehler.
+        /// </summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_cursor(IntPtr handle);
+
         // --- Kontextmenue (Rechtsklick) ---
         /// <summary>Mirror von <c>ServoContextMenuItem</c> (rust/src/lib.rs, #[repr(C)]).</summary>
         [StructLayout(LayoutKind.Sequential)]

@@ -64,6 +64,7 @@ namespace ServoWebViewExample
                 {
                     NativeServo.servo_webview_pump(_webView);
                     UpdateScrollbars();
+                    UpdateCursor();
                 }
             };
             _pumpTimer.Start();
@@ -115,6 +116,31 @@ namespace ServoWebViewExample
             }
             _vScroll?.SetRange(metrics.ContentHeight, metrics.ViewportHeight, metrics.ScrollY);
             _hScroll?.SetRange(metrics.ContentWidth, metrics.ViewportWidth, metrics.ScrollX);
+        }
+
+        private int _lastCursorCode = int.MinValue;
+
+        /// <summary>
+        /// Setzt den Mauszeiger sofort, wenn die Seite ihren Wunsch aendert (Hover
+        /// ueber Links/Text) - WM_SETCURSOR kommt sonst erst mit der naechsten
+        /// Bewegung und zeigt dann den Stand des letzten Events.
+        /// </summary>
+        private void UpdateCursor()
+        {
+            int code = NativeServo.servo_webview_cursor(_webView);
+            if (code == _lastCursorCode)
+            {
+                return;
+            }
+            _lastCursorCode = code;
+            // Nur innerhalb des Client-Bereichs eingreifen; Fuehren des Zeigers von
+            // aussen (Titel-leiste, andere Fenster) uebernimmt Windows selbst.
+            var clientPoint = PointToClient(Cursor.Position);
+            if (clientPoint.X >= 0 && clientPoint.Y >= 0
+                && clientPoint.X < ClientSize.Width && clientPoint.Y < ClientSize.Height)
+            {
+                SetCursor(ServoCursorToWinForms(code).Handle);
+            }
         }
 
         private void LayoutScrollbars()
@@ -249,12 +275,60 @@ namespace ServoWebViewExample
         // WM_VSCROLL/WM_HSCROLL der Kind-Scrollbars landen beim Parent-Fenster.
         protected override void WndProc(ref Message m)
         {
+            // WM_SETCURSOR: Die Seite wuenscht einen Zeiger (Hand ueber Links,
+            // I-Beam ueber Text, ...); der Shim reicht ihn per notify_cursor_changed
+            // durch. Ohne Browser-Instanz Standard zeigen.
+            if (m.Msg == WM_SETCURSOR && (m.LParam.ToInt64() & 0xFFFF) == HTCLIENT)
+            {
+                if (HasWebView)
+                {
+                    _lastCursorCode = NativeServo.servo_webview_cursor(_webView);
+                    SetCursor(ServoCursorToWinForms(_lastCursorCode).Handle);
+                    m.Result = 1; // TRUE; verarbeitet, kein base.WndProc
+                    return;
+                }
+            }
             if ((_vScroll?.ProcessMessage(ref m) ?? false) || (_hScroll?.ProcessMessage(ref m) ?? false))
             {
                 return;
             }
             base.WndProc(ref m);
         }
+
+        private const int WM_SETCURSOR = 0x0020;
+        private const int HTCLIENT = 1;
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SetCursor(IntPtr hCursor);
+
+        /// <summary>
+        /// Mappt Servos Cursor-Codes (Diskriminanten von embedder_traits::Cursor,
+        /// Reihenfolge: None, Default, Pointer, ContextMenu, Help, Progress, Wait,
+        /// Cell, Crosshair, Text, VerticalText, Alias, Copy, Move, NoDrop,
+        /// NotAllowed, Grab, Grabbing, EResize ... WResize, EwResize, NsResize,
+        /// NeswResize, NwseResize, ColResize, RowResize, AllScroll, ZoomIn, ZoomOut)
+        /// auf die naechsten Windows-Systemzeiger.
+        /// </summary>
+        private static Cursor ServoCursorToWinForms(int code) => code switch
+        {
+            2 => Cursors.Hand,            // Pointer - Links
+            4 => Cursors.Help,           // Help
+            5 => Cursors.AppStarting,    // Progress
+            6 => Cursors.WaitCursor,    // Wait
+            7 => Cursors.Cross,          // Cell
+            8 => Cursors.Cross,          // Crosshair
+            9 or 10 => Cursors.IBeam,    // Text, VerticalText
+            13 => Cursors.SizeAll,       // Move
+            14 or 15 => Cursors.No,      // NoDrop, NotAllowed
+            16 or 17 => Cursors.Hand,    // Grab, Grabbing
+            18 or 25 or 26 or 30 => Cursors.SizeWE,  // EResize, WResize, EwResize, ColResize
+            19 or 22 or 27 or 31 => Cursors.SizeNS,  // NResize, SResize, NsResize, RowResize
+            20 or 23 or 28 => Cursors.SizeNESW,      // NeResize, SeResize, NeswResize
+            21 or 24 or 29 => Cursors.SizeNWSE,      // NwResize, SwResize, NwseResize
+            32 => Cursors.SizeAll,       // AllScroll
+            33 or 34 => Cursors.Cross,   // ZoomIn, ZoomOut
+            _ => Cursors.Arrow,          // Default, None und unbekannte Codes
+        };
 
         protected override void OnResize(EventArgs e)
         {

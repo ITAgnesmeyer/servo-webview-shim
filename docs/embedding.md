@@ -24,6 +24,7 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 | `servo_webview_notify_text_input(handle, text)` | Druckbare Zeichen / IME-Commits als `ImeEvent::Commit`. |
 | `servo_webview_scroll_metrics(handle, *mut ServoScrollMetrics) -> int` | Letzte Scroll-Metriken in CSS-Pixeln abholen. `0` = gültig, `1` = Seite liefert noch keine, `<0` = Fehler. |
 | `servo_webview_scroll_to(handle, x, y)` | Dokument absolut scrollen (CSS-Pixel), z. B. aus einer Host-Scrollbar. `0` = OK. |
+| `servo_webview_cursor(handle) -> int` | Von der Seite gewuenschter Mauszeiger als `Cursor`-Codewert (`1` Default, `2` Hand/Link, `9` I-Beam, ...); änderungsgetrieben, Aktualisierung im `pump`. `<0` = Fehler. |
 | `servo_webview_set_context_menu_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für Rechtsklick-Menüs (`NULL` = abmelden). `0` = OK. |
 | `servo_webview_context_menu_select(handle, action_id) -> int` | Antwort auf das offene Menü: Index des gewählten Eintrags, `<0` = abgebrochen. `0` = OK, `1` = kein Menü offen. |
 
@@ -60,9 +61,34 @@ ihn deshalb intern per JavaScript (`scrollWidth/Height`, `scrollX/Y`, ca. alle
 Host bereit; das Beispiel zeigt die Umsetzung mit nativen
 Win32-`ScrollBar`-Kindfenstern (`example/.../NativeScrollBar.cs`).
 
-Diagnik gibt der Shim auf `stderr` aus (Panic-Hook, Fehlermeldungen); Servos eigene
+Diagnostik gibt der Shim auf `stderr` aus (Panic-Hook, Fehlermeldungen); Servos eigene
 Logs aktiviert der erste `create`-Aufruf via `setup_logging()`. Logstufe über
 `RUST_LOG` (z. B. `warn`).
+
+## Mauszeiger (Hover-Cursor)
+
+Welcher Mauszeiger über dem Inhalt passt, ermittelt Servo selbst (Treffer-Test
+in `set_cursor` der Seite) und meldet Änderungen über
+`WebViewDelegate::notify_cursor_changed` — z. B. Hand über Links, I-Beam über
+Editierfeldern. Der Shim merkt sich den letzten Wert (Diskriminante des
+`Cursor`-Enum) und gibt ihn mit `servo_webview_cursor` billig lesbar zurück;
+ein Navigationswechsel setzt ihn auf `Default` zurueck.
+
+Der Host wendet den Wert in seiner `WM_SETCURSOR`-Bearbeitung an (Client-Treffer
+nur dort; Titel-Leiste und Kindfenster wie die Overlay-Scrollbars behalten ihr
+Standardverhalten). Da `WM_SETCURSOR` mit dem Stand **vor** dem aktuellen
+Mouse-Move antwortet, prüft das Beispiel zusätzlich in jedem Pump-Tick, ob sich
+der Code geändert hat, und ruft dann sofort `SetCursor` — so erscheint die Hand
+ohne zweite Mausbewegung (siehe `MainForm.cs`, `UpdateCursor`).
+
+Codewerte (= Deklarationsreihenfolge von `embedder_traits::Cursor`; bei Servo-
+Updates prüfen!): `0` None, `1` Default, `2` Pointer/Hand, `3` ContextMenu,
+`4` Help, `5` Progress, `6` Wait, `7` Cell, `8` Crosshair, `9` Text,
+`10` VerticalText, `11` Alias, `12` Copy, `13` Move, `14` NoDrop, `15` NotAllowed,
+`16` Grab, `17` Grabbing, `18` EResize, `19` NResize, `20` NeResize, `21` NwResize,
+`22` SResize, `23` SeResize, `24` SwResize, `25` WResize, `26` EwResize,
+`27` NsResize, `28` NeswResize, `29` NwseResize, `30` ColResize, `31` RowResize,
+`32` AllScroll, `33` ZoomIn, `34` ZoomOut.
 
 ## Aufrufreihenfolge
 
