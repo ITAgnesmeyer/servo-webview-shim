@@ -43,11 +43,24 @@ namespace ServoWebViewExample
                     Environment.SetEnvironmentVariable("GST_PLUGIN_PATH", plugins);
                 }
                 Environment.SetEnvironmentVariable("GST_REGISTRY",
-                    Path.Combine(Path.GetTempPath(), "servo_example_gstreamer_registry.bin"));
+                    Path.Combine(Path.GetTempPath(),
+                        $"servo_example_gstreamer_registry{StableHash(plugins)}.bin"));
                 return;
             }
             // Kein SDK gefunden: Servo nutzt dann seinen eingebetteten Fallback;
             // Videowiedergabe kann eingeschraenkt sein.
+        }
+
+        /// <summary>
+        /// Stabiler Suffix fuer die Registry-Datei: Laeuft die App einmal ohne
+        /// SDK, wuerde eine gemeinsame Registry-Datei die Plugin-Liste "vergiften"
+        /// und spaetere Starts mit SDK melden ErrorLoadingPlugins.
+        /// </summary>
+        static string StableHash(string path)
+        {
+            var bytes = System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes(path.ToLowerInvariant()));
+            return "-" + Convert.ToHexString(bytes, 0, 4);
         }
 
         static IEnumerable<string> ServoRootCandidates()

@@ -66,5 +66,28 @@ namespace ServoWebViewExample
         public static extern void servo_webview_notify_text_input(
             IntPtr handle,
             [MarshalAs(UnmanagedType.LPUTF8Str)] string text);
+
+        // --- Scrollbar-Metrik (Servo malt selbst keine Scrollbars) ---
+        /// <summary>Mirror von <c>ServoScrollMetrics</c> (rust/src/lib.rs, #[repr(C)]).</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        public struct ScrollMetrics
+        {
+            public float ScrollX;
+            public float ScrollY;
+            public float ContentWidth;
+            public float ContentHeight;
+            public float ViewportWidth;
+            public float ViewportHeight;
+            public int Valid;
+        }
+
+        /// <summary>0 = Daten gültig, 1 = noch keine (Seite lädt), &lt;0 = Fehler.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_scroll_metrics(
+            IntPtr handle, ref ScrollMetrics metrics);
+
+        /// <summary>Scrollt absolut in CSS-Pixeln. 0 = ok.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_scroll_to(IntPtr handle, float x, float y);
     }
 }

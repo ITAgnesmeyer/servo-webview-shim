@@ -9,6 +9,8 @@ namespace ServoWebViewExample
         private readonly string _initialUrl;
         private IntPtr _webView;
         private System.Windows.Forms.Timer? _pumpTimer;
+        private NativeScrollBar? _vScroll;
+        private NativeScrollBar? _hScroll;
 
         public MainForm(string initialUrl)
         {
@@ -38,20 +40,92 @@ namespace ServoWebViewExample
                 return;
             }
 
+            // Servo malt selbst keine Scrollbars -> native Win32-Scrollbars als
+            // Overlay rechts/unten; Metrik kommt per JS aus dem Dokument (Shim-API).
+            CreateScrollbars();
+
             // Servo hat keinen eigenen EventLoop (kein winit): Der Host treibt ihn.
             _pumpTimer = new System.Windows.Forms.Timer();
             _pumpTimer.Interval = 16; // ~60 FPS
             _pumpTimer.Tick += (s, _) =>
             {
                 if (HasWebView)
+                {
                     NativeServo.servo_webview_pump(_webView);
+                    UpdateScrollbars();
+                }
             };
             _pumpTimer.Start();
+        }
+
+        private void CreateScrollbars()
+        {
+            DisposeScrollbars();
+            _vScroll = new NativeScrollBar(Handle, vertical: true,
+                NativeScrollBar.ThicknessForDpi(true, (uint)DeviceDpi));
+            _hScroll = new NativeScrollBar(Handle, vertical: false,
+                NativeScrollBar.ThicknessForDpi(false, (uint)DeviceDpi));
+            _vScroll.ScrollRequested += RequestScroll;
+            _hScroll.ScrollRequested += RequestScroll;
+            LayoutScrollbars();
+        }
+
+        private void DisposeScrollbars()
+        {
+            if (_vScroll != null)
+            {
+                _vScroll.ScrollRequested -= RequestScroll;
+                _vScroll.Dispose();
+                _vScroll = null;
+            }
+            if (_hScroll != null)
+            {
+                _hScroll.ScrollRequested -= RequestScroll;
+                _hScroll.Dispose();
+                _hScroll = null;
+            }
+        }
+
+        private void RequestScroll(float x, float y)
+        {
+            if (HasWebView)
+            {
+                NativeServo.servo_webview_scroll_to(_webView, x, y);
+            }
+        }
+
+        /// <summary>Schiebt die native Scrollbar auf die aktuelle Dokumentposition.</summary>
+        private void UpdateScrollbars()
+        {
+            var metrics = default(NativeServo.ScrollMetrics);
+            if (NativeServo.servo_webview_scroll_metrics(_webView, ref metrics) != 0)
+            {
+                return; // Seite liefert noch keine Metrik
+            }
+            _vScroll?.SetRange(metrics.ContentHeight, metrics.ViewportHeight, metrics.ScrollY);
+            _hScroll?.SetRange(metrics.ContentWidth, metrics.ViewportWidth, metrics.ScrollX);
+        }
+
+        private void LayoutScrollbars()
+        {
+            _vScroll?.Layout(ClientSize.Width, ClientSize.Height);
+            _hScroll?.Layout(ClientSize.Width, ClientSize.Height);
+        }
+
+        // WM_VSCROLL/WM_HSCROLL der Kind-Scrollbars landen beim Parent-Fenster.
+        protected override void WndProc(ref Message m)
+        {
+            if ((_vScroll?.ProcessMessage(ref m) ?? false) || (_hScroll?.ProcessMessage(ref m) ?? false))
+            {
+                return;
+            }
+            base.WndProc(ref m);
         }
 
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
+            LayoutScrollbars();
             if (HasWebView)
             {
                 NativeServo.servo_webview_resize(
@@ -71,6 +145,8 @@ namespace ServoWebViewExample
                     _webView,
                     (uint)Math.Max(1, ClientSize.Width),
                     (uint)Math.Max(1, ClientSize.Height));
+                // Scrollbar-Dicke ist dpi-abhaengig -> Kindfenster neu anlegen.
+                CreateScrollbars();
             }
         }
 
@@ -180,6 +256,9 @@ namespace ServoWebViewExample
             _pumpTimer?.Stop();
             _pumpTimer?.Dispose();
             _pumpTimer = null;
+
+            // Scrollbars zuerst: nach Destroy antwortet der Shim nicht mehr sauber.
+            DisposeScrollbars();
 
             if (HasWebView)
             {

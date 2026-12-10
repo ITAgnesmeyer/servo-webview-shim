@@ -10,7 +10,7 @@
 //! aufgerufen werden (Servo-Zustand ist `Rc`-basiert, nicht `Send`).
 //! Größen und Positionen sind in PHYSIKALISCHEN Pixeln.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
 use std::num::NonZeroIsize;
 use std::os::raw::{c_char, c_void};
@@ -24,7 +24,7 @@ use raw_window_handle::{
     RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle, WindowHandle,
 };
 use servo::{
-    Code, DevicePoint, ImeEvent, InputEvent, Key, KeyState, KeyboardEvent, Location,
+    Code, DevicePoint, ImeEvent, InputEvent, JSValue, Key, KeyState, KeyboardEvent, Location,
     MouseButton as ServoMouseButton, MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent,
     MouseMoveEvent, Modifiers, NamedKey, RenderingContext, Servo, ServoBuilder, WebView,
     WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent, WheelMode, WebViewPoint,
@@ -76,6 +76,34 @@ impl WebViewDelegate for FrameDelegate {
     }
 }
 
+/// Scroll-Zustands des Dokuments in CSS-Pixeln, abgefragt über JS (Servo malt
+/// selbst keine Scrollbar und liefert diese Werte nicht über die API).
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct ServoScrollMetrics {
+    /// Aktuelle Scroll-Position (oben/linker Rand des Viewports).
+    pub scroll_x: f32,
+    pub scroll_y: f32,
+    /// Vollständige Ausdehnung des Dokuments.
+    pub content_width: f32,
+    pub content_height: f32,
+    /// Viewport (= Fenstergröße in CSS-Pixeln).
+    pub viewport_width: f32,
+    pub viewport_height: f32,
+    /// 0 = noch keine Daten (Seite lädt), 1 = gültig.
+    pub valid: i32,
+}
+
+/// Script, das die Scroll-Werte als Zahlenarray liefert:
+/// `[scrollX, scrollY, contentWidth, contentHeight, viewportWidth, viewportHeight]`.
+const SCROLL_METRICS_SCRIPT: &str = "(() => { \
+    const d = document.documentElement, b = document.body; \
+    const w = Math.max(d ? d.scrollWidth : 0, b ? b.scrollWidth : 0); \
+    const h = Math.max(d ? d.scrollHeight : 0, b ? b.scrollHeight : 0); \
+    return [window.scrollX || 0, window.scrollY || 0, w, h, \
+            window.innerWidth || 0, window.innerHeight || 0]; \
+})()";
+
 /// Eigentliches Objekt hinter dem opaken C-Handle. public, damit die Exporte
 /// keine private Typen in ihrer Signatur tragen; alle Felder bleiben privat.
 pub struct ServoWebView {
@@ -92,6 +120,12 @@ pub struct ServoWebView {
     last_mouse_point: Cell<DevicePoint>,
     /// Scale physical px / device-independent px, für künftige Anpassungen.
     scale: Cell<f32>,
+    /// Letzte bekannte Scroll-Metriken (asynchron per JS-Abfrage aktualisiert).
+    scroll_metrics: Rc<RefCell<ServoScrollMetrics>>,
+    /// true, solange eine JS-Abfrage läuft; verhindert eine Warteschlange.
+    metrics_pending: Rc<Cell<bool>>,
+    /// Zähler für die Abfrage-Throttle in `pump`.
+    metrics_tick: Cell<u32>,
 }
 
 impl ServoWebView {
@@ -176,12 +210,47 @@ impl ServoWebView {
             frame_ready,
             last_mouse_point: Cell::new(DevicePoint::zero()),
             scale: Cell::new(scale),
+            scroll_metrics: Rc::new(RefCell::new(ServoScrollMetrics::default())),
+            metrics_pending: Rc::new(Cell::new(false)),
+            metrics_tick: Cell::new(0),
         })
     }
 
     fn in_viewport(&self, point: DevicePoint) -> bool {
         let size = self.webview.size();
         point.x >= 0.0 && point.y >= 0.0 && point.x < size.width && point.y < size.height
+    }
+
+    /// Fragt die Scroll-Metriken per JavaScript ab (härtefall-throttled; Ergebnis
+    /// kommt im Callback während eines späteren `pump`-Aufrufs an).
+    fn request_scroll_metrics(&self) {
+        if self.metrics_pending.get() {
+            return;
+        }
+        self.metrics_pending.set(true);
+        let target = self.scroll_metrics.clone();
+        let pending = self.metrics_pending.clone();
+        self.webview.evaluate_javascript(SCROLL_METRICS_SCRIPT, move |result| {
+            pending.set(false);
+            match result {
+                Ok(JSValue::Array(values)) if values.len() == 6 => {
+                    let number = |value: &JSValue| match value {
+                        JSValue::Number(n) => *n as f32,
+                        _ => 0.0,
+                    };
+                    let mut metrics = target.borrow_mut();
+                    metrics.scroll_x = number(&values[0]);
+                    metrics.scroll_y = number(&values[1]);
+                    metrics.content_width = number(&values[2]);
+                    metrics.content_height = number(&values[3]);
+                    metrics.viewport_width = number(&values[4]);
+                    metrics.viewport_height = number(&values[5]);
+                    metrics.valid = 1;
+                },
+                // Andere/fehlerhafte Ergebnisse: letzte Werte bleiben stehen.
+                Ok(_) | Err(_) => {},
+            }
+        });
     }
 }
 
@@ -255,6 +324,12 @@ pub extern "C" fn servo_webview_pump(handle: *mut ServoWebView) {
             obj.webview.paint();
             obj.rendering_context.present();
         }
+        // Scroll-Metriken für die Host-Scrollbar mitnehmen (~alle 100 ms).
+        let tick = obj.metrics_tick.get().wrapping_add(1);
+        obj.metrics_tick.set(tick);
+        if tick % 6 == 0 {
+            obj.request_scroll_metrics();
+        }
     }));
 }
 
@@ -304,6 +379,66 @@ pub extern "C" fn servo_webview_load_url(
         let parsed = Url::parse(&text).ok()?;
         let obj = &mut *handle;
         obj.webview.load(parsed);
+        // Neue Seite: alte Scroll-Ausdehnung ist ungültig, bis sie neu abgefragt ist.
+        obj.scroll_metrics.borrow_mut().valid = 0;
+        Some(())
+    }));
+    match result {
+        Ok(Some(())) => 0,
+        Ok(None) => -2,
+        Err(_) => -3,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Scrollbar-Metrik (Servo malt selbst keine Scrollbar, siehe docs/embedding.md)
+// ---------------------------------------------------------------------------
+
+/// Liest die zuletzt ermittelten Scroll-Metriken aus. Rückgabe: 0 = Daten
+/// gültig, 1 = noch keine (Seite lädt), <0 = Fehler. `metrics` bleibt bei
+/// !=0 unverändert.
+///
+/// # Safety
+/// `metrics` muss entweder null oder ein gültiger Zeiger auf eine
+/// [`ServoScrollMetrics`]-Instanz sein.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_scroll_metrics(
+    handle: *mut ServoWebView,
+    metrics: *mut ServoScrollMetrics,
+) -> i32 {
+    if handle.is_null() || metrics.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        let current = *obj.scroll_metrics.borrow();
+        if current.valid == 0 {
+            return 1;
+        }
+        *metrics = current;
+        0
+    }));
+    result.unwrap_or(-3)
+}
+
+/// Scrollt das Dokument auf eine absolute Position in CSS-Pixeln (z. B. aus dem
+/// Thumb einer Host-Scrollbar). Rückgabe: 0 = ok, !=0 = Fehler.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_scroll_to(
+    handle: *mut ServoWebView,
+    x: f32,
+    y: f32,
+) -> i32 {
+    if handle.is_null() || !x.is_finite() || !y.is_finite() {
+        return -1;
+    }
+    let script = format!("window.scrollTo({x}, {y});");
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &mut *handle;
+        obj.webview.evaluate_javascript(script, |_| {});
+        // Metrik-Abfrage direkt danach: der Callback sieht die neue Position,
+        // damit der Thumb ohne Verzögerung mitzieht.
+        obj.request_scroll_metrics();
         Some(())
     }));
     match result {

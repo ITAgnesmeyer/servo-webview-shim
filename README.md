@@ -6,6 +6,7 @@ ohne Browser-Shell, ohne Chromium/WebView2.
 Der Rust-Shim (`rust/`) baut Servo (`libservo`) zu einer `cdylib` mit schlankem
 C-ABI. Eine WinForms-Beispiel-App (`example/`) zeigt den kompletten Betrieb:
 Fenster-Hosting über `HWND`, Pump-basierter Eventloop, Rendering, Maus/Tastatur/Rad,
+Scrollbar (der Host zeichnet sie selbst — Servo kann das nicht upstream),
 Resize und DPI-Wechsel.
 
 **Status:** funktionsfähiger Prototyp. Rendering, Navigation (inkl. HTTPS),
@@ -20,6 +21,7 @@ rust/                     cdylib-Crate: Servo -> C-ABI
   build.ps1               Build-Skript (leitet Servo-/GStreamer-Pfade ab)
   .cargo/config.toml      Windows-Build-Einstellungen (wie Servo)
 example/ServoWebViewExample/   WinForms-Host (net10.0-windows)
+  NativeScrollBar.cs      Overlay-Scrollbars (Win32-Klasse "ScrollBar")
 docs/embedding.md         ABI, Thread-/Pixel-Konvention, Aufrufreihenfolge
 ```
 

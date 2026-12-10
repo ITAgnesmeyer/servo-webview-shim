@@ -22,6 +22,17 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 | `servo_webview_notify_wheel(handle, x, y, dx, dy)` | Scroll in Pixeln (`WheelMode::DeltaPixel`); WinForms-Delta: `delta / 120 * 76`. |
 | `servo_webview_notify_key(handle, vk, down, repeat, modifiers)` | Win32-Virtual-Key-Code; `modifiers`: 1 Strg, 2 Shift, 4 Alt, 8 Win. |
 | `servo_webview_notify_text_input(handle, text)` | Druckbare Zeichen / IME-Commits als `ImeEvent::Commit`. |
+| `servo_webview_scroll_metrics(handle, *mut ServoScrollMetrics) -> int` | Letzte Scroll-Metriken in CSS-Pixeln abholen. `0` = gültig, `1` = Seite liefert noch keine, `<0` = Fehler. |
+| `servo_webview_scroll_to(handle, x, y)` | Dokument absolut scrollen (CSS-Pixel), z. B. aus einer Host-Scrollbar. `0` = OK. |
+
+## Scrollbars
+
+Servo malt selbst **keine** Scrollbars (Upstream: „Servo does not yet support
+scrollbars“) und liefert den Scroll-Zustand nicht über die API. Der Shim fragt
+ihn deshalb intern per JavaScript (`scrollWidth/Height`, `scrollX/Y`, ca. alle
+100 ms während `pump`) ab und stellt ihn über `scroll_metrics`/`scroll_to` dem
+Host bereit; das Beispiel zeigt die Umsetzung mit nativen
+Win32-`ScrollBar`-Kindfenstern (`example/.../NativeScrollBar.cs`).
 
 Diagnik gibt der Shim auf `stderr` aus (Panic-Hook, Fehlermeldungen); Servos eigene
 Logs aktiviert der erste `create`-Aufruf via `setup_logging()`. Logstufe über
