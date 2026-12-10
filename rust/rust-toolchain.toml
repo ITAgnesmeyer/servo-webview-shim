@@ -1,0 +1,13 @@
+[toolchain]
+# Muss zum Servo-Checkout passen (servo/rust-toolchain.toml), damit dessen
+# fertige Build-Artefakte aus dem geteilten target/-Verzeichnis wiederverwendet
+# werden koennen. Siehe README ("Versionierung").
+channel = "1.99.1"
+
+components = [
+    "clippy",
+    "llvm-tools",
+    "rustc-dev",
+    "rustfmt",
+    "rust-src",
+]

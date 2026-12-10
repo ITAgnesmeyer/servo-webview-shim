@@ -1,0 +1,70 @@
+namespace ServoWebViewExample
+{
+    internal static class Program
+    {
+        /// <summary>
+        /// Die Shim-DLL bindet GStreamer dynamisch; dessen bin-Verzeichnis (aus dem
+        /// Servo-Checkout) muss VOR dem ersten Aufruf in den PATH, weil die DLL beim
+        /// ersten P/Invoke-Aufruf geladen wird.
+        /// </summary>
+        [STAThread]
+        static void Main(string[] args)
+        {
+            AddGStreamerToPath();
+
+            string url = args.FirstOrDefault()
+                ?? Environment.GetEnvironmentVariable("SERVO_EXAMPLE_URL")
+                ?? "https://servo.org/";
+
+            ApplicationConfiguration.Initialize();
+            Application.Run(new MainForm(url));
+        }
+
+        static void AddGStreamerToPath()
+        {
+            foreach (string root in ServoRootCandidates())
+            {
+                string sdk = Path.Combine(root, "target", "dependencies", "gstreamer",
+                    "1.0", "msvc_x86_64");
+                string bin = Path.Combine(sdk, "bin");
+                if (!Directory.Exists(bin))
+                {
+                    continue;
+                }
+
+                string path = Environment.GetEnvironmentVariable("PATH") ?? "";
+                Environment.SetEnvironmentVariable("PATH", path + ";" + bin);
+
+                // Plugin-Verzeichnis explizit benennen, sonst meldet GStreamer
+                // "ErrorLoadingPlugins" und Servo faellt auf eine Minimal-Init zurueck.
+                string plugins = Path.Combine(sdk, "lib", "gstreamer-1.0");
+                if (Directory.Exists(plugins))
+                {
+                    Environment.SetEnvironmentVariable("GST_PLUGIN_PATH", plugins);
+                }
+                Environment.SetEnvironmentVariable("GST_REGISTRY",
+                    Path.Combine(Path.GetTempPath(), "servo_example_gstreamer_registry.bin"));
+                return;
+            }
+            // Kein SDK gefunden: Servo nutzt dann seinen eingebetteten Fallback;
+            // Videowiedergabe kann eingeschraenkt sein.
+        }
+
+        static IEnumerable<string> ServoRootCandidates()
+        {
+            string? fromEnv = Environment.GetEnvironmentVariable("SERVO_ROOT");
+            if (!string.IsNullOrWhiteSpace(fromEnv))
+            {
+                yield return fromEnv;
+            }
+
+            // Von der App nach oben laufen und jeweils "servo" als Bruder versuchen.
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            for (int i = 0; i < 8 && dir is not null; i++)
+            {
+                yield return Path.Combine(dir.FullName, "servo");
+                dir = dir.Parent;
+            }
+        }
+    }
+}

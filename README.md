@@ -1,0 +1,123 @@
+# servo-webview-shim
+
+Servo als eingebettete WebView in eine native Host-App (hier: **.NET / WinForms**) —
+ohne Browser-Shell, ohne Chromium/WebView2.
+
+Der Rust-Shim (`rust/`) baut Servo (`libservo`) zu einer `cdylib` mit schlankem
+C-ABI. Eine WinForms-Beispiel-App (`example/`) zeigt den kompletten Betrieb:
+Fenster-Hosting über `HWND`, Pump-basierter Eventloop, Rendering, Maus/Tastatur/Rad,
+Resize und DPI-Wechsel.
+
+**Status:** funktionsfähiger Prototyp. Rendering, Navigation (inkl. HTTPS),
+Scrollen und Tastatureingabe sind getestet; es gibt **keine** Browsing-UI
+(Tabs, History-Buttons, Kontextmenüs) und nur die in [`docs/embedding.md`](docs/embedding.md)
+dokumentierten Exporte.
+
+## Repo-Layout
+
+```
+rust/                     cdylib-Crate: Servo -> C-ABI
+  build.ps1               Build-Skript (leitet Servo-/GStreamer-Pfade ab)
+  .cargo/config.toml      Windows-Build-Einstellungen (wie Servo)
+example/ServoWebViewExample/   WinForms-Host (net10.0-windows)
+docs/embedding.md         ABI, Thread-/Pixel-Konvention, Aufrufreihenfolge
+```
+
+Der **Servo-Quellcode ist nicht Teil dieses Repos.** Er wird zur Buildzeit als
+Pfad-Dependency eingebunden (Standard: Ordner `servo` eine Ebene über diesem Repo).
+
+## Voraussetzungen (Windows x86_64)
+
+| Was | Womit prüfen |
+|---|---|
+| Visual Studio Build Tools (MSVC, **inkl. `clang-cl` und `lld-link`**) | `where clang-cl lld-link` |
+| Rust-Toolchain laut [`rust/rust-toolchain.toml`](rust/rust-toolchain.toml) | `rustc --version` |
+| Servo-Checkout, gebaut (`x.py build` genügt, um C++-Anteile + GStreamer-SDK zu holen) | `<servo>\target\release\` vorhanden |
+| .NET SDK 10 (nur für die Beispiel-App) | `dotnet --version` |
+
+Empfohlenes Verzeichnis-Layout:
+
+```
+D:\dev\servo\               <- Servo-Checkout  (oder beliebig, siehe SERVO_ROOT)
+D:\dev\servo-webview-shim\  <- dieses Repo
+```
+
+## Schnellstart
+
+```powershell
+# 1. Servo einmal bauen (lädt auch das GStreamer-SDK herunter)
+cd D:\dev\servo
+./x.py build --release
+
+# 2. Dieses Repo daneben auschecken
+git clone https://github.com/<dein>/servo-webview-shim.git
+
+# 3. Shim bauen (nutzt Servos target/-Verzeichnis mit fertigen Artefakten)
+cd servo-webview-shim\rust
+.\build.ps1                      # -> <servo>\target\release\servo_webview_shim.dll
+
+# 4. Beispiel-App bauen und starten
+cd ..\example\ServoWebViewExample
+dotnet build
+bin\Debug\net10.0-windows\ServoWebViewExample.exe
+```
+
+Die Beispiel-App übernimmt die Shim-DLL automatisch in ihren Output-Ordner und
+findet das GStreamer-Runtime über `SERVO_ROOT` bzw. die Ordner-Konvention.
+
+Andere Startseite: `ServoWebViewExample.exe https://example.com` oder
+`$env:SERVO_EXAMPLE_URL`.
+
+## Konfiguration
+
+| Variable | Wirkung |
+|---|---|
+| `SERVO_ROOT` | Pfad zum Servo-Checkout (Build **und** Beispiel-App). Ohne sie gilt: `servo` eine Ebene über diesem Repo. |
+| `SERVO_SHIM_DLL` | Direkter Pfad zur fertigen DLL (überschreibt `SERVO_ROOT` im `.csproj`). |
+| `SERVO_EXAMPLE_URL` | Startseite der Beispiel-App. |
+| `RUST_LOG` | Logstufe von Servo/Shim (`error`, `warn`, `info`); Ausgabe auf `stderr`. |
+| Feature `media-gstreamer` | an (Default): Video/Audio über GStreamer, benötigt das SDK aus dem Servo-Checkout. `.\build.ps1 -NoGStreamer` baut ohne. |
+
+**Versionierung:** `rust/rust-toolchain.toml` muss zur Toolchain des Servo-Checkouts
+passen, sonst können dessen Artefakte nicht wiederverwendet werden und der Build
+braucht sehr lange (bzw. schlägt fehl). Getestet mit Servo `main@5ea3cfe82a7`
+und Rust `1.99.1`; `rust/Cargo.lock` ist auf die in Servo verwendete
+Abhängigkeitsauflösung gehalten.
+
+**Checkout an anderer Stelle:** Cargo kann den Pfad einer Pfad-Dependency nicht per
+Umgebungsvariable biegen, `rust/Cargo.toml` muss ihn also enthalten. Zwei Wege:
+
+```powershell
+# a) Verknüpfung in die Konvention legen (nichts am Checkout geändert)
+New-Item -ItemType Junction -Path D:\dev\servo -Target D:\anderswo\servo
+# b) oder in rust/Cargo.toml eine Zeile anpassen:
+#    servo = { path = "../../anderswo/servo/components/servo" }
+```
+
+## Selbst in eine App einbetten
+
+1. `rust/build.ps1` ausführen.
+2. `servo_webview_shim.dll` (plus GStreamer-`bin` im `PATH`) zur App kopieren.
+3. [`example/ServoWebViewExample/NativeServo.cs`](example/ServoWebViewExample/NativeServo.cs)
+   als P/Invoke-Vorlage nehmen und [`docs/embedding.md`](docs/embedding.md) beachten —
+   insbesondere: alle Aufrufe vom UI-Thread, physische Pixel, `pump` periodisch
+   aufrufen, Start-URL über `create` (nicht über `load_url`) übergeben.
+
+Andere Hosts (Win32/C++, WPF, Avalonia …) funktionieren nach demselben Muster;
+die Beispiel-App ist bewusst minimalistisch gehalten.
+
+## Bekannte Grenzen / To-dos
+
+- Kein `WebViewDelegate`-Durchreichen an den Host (Fenster-open/close, Dialoge,
+  Title/URL-Änderungen, Cursor, Vollbild) — aktuell nur die harten Events.
+- Resize/DPI: Rendering folgt, aber es gibt keinen vsync-getriebenen Pump-Modus.
+- Multi-WebView pro Prozess ist nicht getestet (Servo-Instanz pro Shim-Handle).
+- Fokus-/IME-Behandlung ist rudimentär (`KeyPress` → Commit, VK-Tabelle für Sondertasten).
+- CI ist nicht eingerichtet (würde einen Servo-Checkout brauchen, z. B. als
+  vorbereiteten Runner-Cache).
+
+## Lizenz
+
+Der Shim-Code steht unter **MPL-2.0** ([`LICENSE`](LICENSE)), weil die fertige DLL
+libservo (MPL-2.0) enthält; die Beispiel-App darf als MF/Demo unter MIT betrachtet
+werden. Servo selbst ist MPL-2.0 — dieses Repo verteilt keinen Servo-Quellcode.

@@ -1,0 +1,17 @@
+# Windows-Build-Einstellungen, angelehnt an <servo>/.cargo/config.toml, damit
+# C++-Anteile (mozjs) und Linking identisch zum Servo-Checkout laufen.
+#
+# Nicht enthalten: PKG_CONFIG / PKG_CONFIG_PATH fuer das GStreamer-SDK. Diese
+# Pfade sind maschinenabhaengig und werden von rust/build.ps1 aus SERVO_ROOT
+# abgeleitet (siehe README).
+
+[target.x86_64-pc-windows-msvc]
+linker = "lld-link.exe"
+
+[env]
+RUSTC_BOOTSTRAP = "crown,script,script_webcrypto,script_webgpu,script_bindings,style_tests,mozjs,mozjs_sys"
+# Stylo-Thread-Stack wie in servo/.cargo/config.toml
+SERVO_STYLE_THREAD_STACK_SIZE_KB = "8192"
+# mozjs baut auf Windows standardmaessig mit clang-cl
+CC_x86_64_pc_windows_msvc = "clang-cl.exe"
+CXX_x86_64_pc_windows_msvc = "clang-cl.exe"

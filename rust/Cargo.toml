@@ -1,0 +1,37 @@
+[package]
+name = "servo_webview_shim"
+version = "0.1.0"
+edition = "2024"
+description = "C-ABI shim that embeds Servo (libservo) into a native host window, e.g. a .NET/WinForms Form."
+license = "MPL-2.0"
+# Pfad-Dependency auf einen lokalen Servo-Checkout -> nicht veraeffentlichbar.
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+# Media-Backend von Servo. Erfordert das GStreamer-SDK aus dem Servo-Checkout
+# (wird von Servos x.py/xbuild automatisch geladen); ohne dieses Feature kann
+# der Shim ohne SDK gebaut werden, dann fehlt aber Video-Audio-Unterstützung.
+default = ["media-gstreamer"]
+media-gstreamer = ["servo/media-gstreamer"]
+
+[dependencies]
+# Servo als Pfad-Dependency: Checkout im Repository-Layout gemäss README
+# (standardmaessig "servo" eine Ebene ueber diesem Repo). Liegt dein Servo
+# woanders, hier den Pfad anpassen.
+servo = { path = "../../servo/components/servo" }
+raw-window-handle = "0.6"
+url = "2"
+dpi = "0.1"
+euclid = "0.22"
+# Notwendig, um vor der Servo-Initialisierung den aws-lc-rs Crypto-Provider
+# fuer TLS zu installieren (entspricht Servoshell; servo/Cargo.toml, Feature
+# "aws-lc-rs").
+rustls = { version = "0.23", default-features = false, features = [
+    "aws-lc-rs",
+    "logging",
+    "std",
+    "tls12",
+] }

@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+  </PropertyGroup>
+
+  <!-- Pfad zur per rust/build.ps1 erzeugten Shim-DLL.
+       Reihenfolge der Herkunft: SERVO_SHIM_DLL (Direktangabe) > SERVO_ROOT >
+       Convention "servo" eine Ebene ueber diesem Repo. ShimProfile = release|debug. -->
+  <PropertyGroup>
+    <ShimProfile Condition="'$(ShimProfile)' == ''">release</ShimProfile>
+    <ServoRoot Condition="'$(ServoRoot)' == '' and '$(SERVO_ROOT)' != ''">$(SERVO_ROOT)</ServoRoot>
+    <ServoRoot Condition="'$(ServoRoot)' == ''">$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)..\..\..\servo'))</ServoRoot>
+    <ServoShimDll Condition="'$(ServoShimDll)' == '' and '$(SERVO_SHIM_DLL)' != ''">$(SERVO_SHIM_DLL)</ServoShimDll>
+    <ServoShimDll Condition="'$(ServoShimDll)' == ''">$(ServoRoot)\target\$(ShimProfile)\servo_webview_shim.dll</ServoShimDll>
+  </PropertyGroup>
+
+  <!-- Immer das frisch gebaute Rust-DLL in den Output kopieren (nach dem Build,
+       damit ein veraltetes Exemplar im Projektverzeichnis nie gewinnt). -->
+  <Target Name="CopyServoShimDll" AfterTargets="Build" Condition="Exists('$(ServoShimDll)')">
+    <Copy SourceFiles="$(ServoShimDll)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="WarnMissingServoShimDll" AfterTargets="Build" Condition="!Exists('$(ServoShimDll)')">
+    <Warning Text="servo_webview_shim.dll nicht gefunden: $(ServoShimDll). Zuerst rust/build.ps1 ausfuehren (oder SERVO_ROOT / SERVO_SHIM_DLL setzen)." />
+  </Target>
+
+</Project>

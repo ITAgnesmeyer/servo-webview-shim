@@ -1,0 +1,15 @@
+# Build-Artefakte
+target/
+rust/target/
+bin/
+obj/
+*.pdb
+
+# Visual Studio / .NET
+.vs/
+*.user
+*.suo
+
+# Lokale Pfad-Konfiguration (falls vorhanden)
+.env
+servo-root.local

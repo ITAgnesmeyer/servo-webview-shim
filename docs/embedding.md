@@ -1,0 +1,64 @@
+# Einbetten des Shims (C-ABI)
+
+`servo_webview_shim.dll` ist ein `cdylib` mit C-Funktionen (`cdecl`, `utf-8`-Strings).
+Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand ist
+`Rc`-basiert und nicht `Send`. Koordinaten und Größen sind **physische Pixel**
+(Gerätekoordinaten), der HiDPI-Faktor wird separat über `scale` mitgeteilt.
+
+## Funktionen
+
+| Funktion | Bedeutung |
+|---|---|
+| `servo_webview_create(hwnd, w, h, scale, url) -> handle` | Erzeugt Servo + WebView auf dem gegebenen `HWND`. `url` darf `NULL` sein. Bei Fehler `NULL`. |
+| `servo_webview_destroy(handle)` | WebView + Servo herunterfahren und Speicher freigeben. |
+| `servo_webview_pump(handle)` | Einen Eventloop-Tick ausführen und (bei neuem Frame) malen/präsentieren. **Muss periodisch aufgerufen werden** (Timer ≈ 16 ms), sonst passiert nichts. |
+| `servo_webview_resize(handle, w, h)` | Neue Client-Größe in physischen Pixeln. |
+| `servo_webview_set_scale(handle, scale)` | Neuer HiDPI-Faktor (`deviceDpi / 96`). |
+| `servo_webview_load_url(handle, url) -> int` | Navigation. `0` = OK, sonst Fehlercode (1 = ungültige URL, 2 = handle `NULL`). Für die **Start-URL** `create` verwenden, nicht `load_url` (siehe unten). |
+| `servo_webview_set_focused(handle, focused)` | Fenster-Aktivierung mitteilen (0/1). |
+| `servo_webview_notify_mouse_move(handle, x, y)` | Zeigerbewegung im Client. |
+| `servo_webview_notify_mouse_button(handle, button, x, y, down)` | `button`: 0 Primär, 1 Mitte, 2 Sekundär. |
+| `servo_webview_notify_mouse_leave(handle)` | Zeiger hat das Fenster verlassen. |
+| `servo_webview_notify_wheel(handle, x, y, dx, dy)` | Scroll in Pixeln (`WheelMode::DeltaPixel`); WinForms-Delta: `delta / 120 * 76`. |
+| `servo_webview_notify_key(handle, vk, down, repeat, modifiers)` | Win32-Virtual-Key-Code; `modifiers`: 1 Strg, 2 Shift, 4 Alt, 8 Win. |
+| `servo_webview_notify_text_input(handle, text)` | Druckbare Zeichen / IME-Commits als `ImeEvent::Commit`. |
+
+Diagnik gibt der Shim auf `stderr` aus (Panic-Hook, Fehlermeldungen); Servos eigene
+Logs aktiviert der erste `create`-Aufruf via `setup_logging()`. Logstufe über
+`RUST_LOG` (z. B. `warn`).
+
+## Aufrufreihenfolge
+
+```
+Prozessstart: GStreamer-bin in PATH (falls Feature media-gstreamer)
+  -> servo_webview_create  (im OnShown/After-Create des Fensters)
+  -> pump in einer Schleife (Timer, vsync o. ä.)
+  -> Eingabe-/Geometrie-Events bei Bedarf
+  -> servo_webview_destroy (vor dem Schliessen des Fensters)
+```
+
+## Warum die Start-URL über `create` läuft
+
+`WebViewBuilder::build()` schickt `NewWebView` asynchron an die Constellation.
+Ein unmittelbar danach followinges `load_url()` kann dort landen, **bevor** der
+Browsing-Context registriert ist, und wird verworfen
+(`WARN LoadUrl for unknown browsing context`) — die Seite bleibt weiß.
+Die URL im Builder wird dagegen als Teil derselben `NewWebView`-Nachricht
+übergeben und ist damit race-frei. `load_url()` für spätere Navigationen ist
+davon nicht betroffen.
+
+## TLS
+
+Vor der Servo-Initialisierung installiert der Shim den rustls-Crypto-Provider
+`aws_lc_rs` (`rustls::crypto::aws_lc_rs::default_provider().install_default()`),
+wie in `servo/components/servo/Cargo.toml` für Embedder beschrieben. Ohne Provider
+schlagen HTTPS-Requests fehl.
+
+## Bekannte Begleitumstände (nicht-fatal)
+
+- `Missing optimized shader source` (WebRender): Shader laufen unoptimiert →
+  Performance, kein Funktionsverlust.
+- `couldn't open ...localstorage.json` (beim ersten Start ist der Store noch leer).
+- GStreamer meldet `ErrorLoadingPlugins` und fällt auf eine Minimal-Init zurück, wenn
+  `GST_PLUGIN_PATH` nicht zeigt. Die Beispiel-App setzt `PATH`, `GST_PLUGIN_PATH` und
+  `GST_REGISTRY` selbst; ein Host ohne diese Variablen verliert nur Video/Audio.
