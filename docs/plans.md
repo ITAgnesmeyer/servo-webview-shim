@@ -173,6 +173,7 @@ generalisiert:
   (braucht interaktive Session).
 - Repo hat **kein Remote** ⇒ Workflow nie ausgeführt — „ready, untested" steht
   ebenso in den README-Grenzen. YAML-Syntax ist geprüft.
+- Umsetzung: Commit `c942a88`.
 
 ## Gesamt-Doku nach Abschluss
 
