@@ -18,7 +18,9 @@ folgen der Navigation per Events), `window.close()`/Crash-Signal, Zoom
 (`requestFullscreen`/Esc), `<select>`-Dropdowns, Tooltips und `alert`/
 `confirm`/`prompt`-Dialoge, Tastatur-Wiederholung und IME-Komposition sowie
 JS-Auswertung aus dem Host (`EvaluateJavaScriptAsync`) und ein
-WebView2-artiger Message-Kanal (`window.chrome.webview`, `PostWebMessage`);
+WebView2-artiger Message-Kanal (`window.chrome.webview`, `PostWebMessage`)
+sowie Mini-DevTools als eigene Inspect-Seite (`ServoDevTools`, F12 — ohne
+neuen ABI);
 mehrere WebViews pro Prozess teilen sich die eine Servo-Instanz (`--two`).
 
 **Status:** funktionsfähiger Prototyp. Rendering, Navigation (inkl. HTTPS),
@@ -182,6 +184,12 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   fallen weg, iframes teilen sich die Fassade ohne Frame-Kennung) und
   eigene UserSkripte wirken — wie bei WebView2 — erst ab der nächsten
   Navigation (die interne Brücke ausgenommen, sie gilt ab der Start-URL).
+- Mini-DevTools (`ServoDevTools`, F12): Konsole und Ausdruck-Evaluation in
+  einer eigenen Inspect-Seite, ganz auf P11/P12 aufgebaut — Servo hat weder
+  DevTools-UI noch CDP. Die Konsole beginnt erst beim Anhängen (keine
+  Historie), das DOM erscheint nur als String-Snapshot, Einträge aus
+  prozessfremden iframes können verloren gehen, und Reload/Evaluation laufen
+  über den Pump (Latenz ~ zwei Ticks).
 - CI ist noch nicht eingerichtet, aber das Repo ist inzwischen dafür
   selbstgenügsam: Servo liegt als Git-Submodule `external/servo` (auf den Pin
   oben festgenagelt) im Repo, und die Skripte finden ihn dort automatisch als

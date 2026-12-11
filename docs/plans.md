@@ -269,7 +269,7 @@ generalisiert:
   (Commit `f4efddd`; Rauchtest: Echo-Roundtrip ergab
   `M:{"echo":{"hello":"world","n":7}}` im Fenstertitel).
 
-## P13 — Mini-DevTools im Control (eigene Inspect-Seite) ⬜
+## P13 — Mini-DevTools im Control (eigene Inspect-Seite) ✅
 
 Motivation: Servo hat keine DevTools-Oberflaeche und kein CDP
 (`components/devtools` ist nur der Server des alten Firefox-Protokolls,
@@ -332,6 +332,15 @@ Inspect-Seite, gebaut auf P11/P12 - **ohne neuen Shim-ABI**.
   3. Doku: `docs/embedding.md` (Abschnitt + Control-API-Zeile), README
      (Features/Grenzen), hier Status ✅ mit Commit-Verweisen.
 
+- Umsetzung: Control-Event (Commit `9790938`); `ServoDevTools` +
+  Inspect-Seite + Beispiel-Verdrahtung (Commit `dc75a1e`; Rauchtest: F12 per
+  `SendMessage(WM_KEYDOWN)` an das Control-HWND — SendKeys braucht echten
+  Vordergrund-Fokus und scheitert in Kopf-umgebungen —, Panel-Titel zeigte
+  nach ready-Handshake die Ziel-URL, Toggle an/aus/an stabil; ein
+  `console.log` im Ziel ergab den `devtools:"log"`-Umschlag beim Host;
+  data:-Auslieferung funktionierte, der about:blank-Fallback war nicht
+  noetig).
+
 - **Grenzen (mit der Umsetzung zu dokumentieren):**
   - Konsole erst ab Anhaengen (keine Historie vorher), kein Netzwerk-/CSS-
     Panel, DOM nur als String-Snapshot (kein Knotenbaum-Inspect); DOM-Knoten/
@@ -353,4 +362,4 @@ Inspect-Seite, gebaut auf P11/P12 - **ohne neuen Shim-ABI**.
   (P1–P8), P9 🟨 (Repo-Seite vorbereitet; `ci.yml` bewusst noch nicht),
   P10 🟨 (Aufteilung erfolgt, NuGet-Schritte offen), P11/P12 ✅ (JS-Eval
   und Message-Kanal sind fertig; Restgrenzen in `docs/embedding.md`),
-  P13 ⬜ (Mini-DevTools: Plan ausgearbeitet, Umsetzung steht aus).
+  P13 ✅ (Mini-DevTools fertig; Grenzen in `docs/embedding.md`).

@@ -338,27 +338,66 @@ als Event zu.
   Skripte nach; sie wirken (wie bei WebView2) erst ab der nächsten
   Navigation.
 
+## Mini-DevTools (P13)
+
+Servo hat keine DevTools-Oberfläche und kein CDP; die Bibliothek liefert
+deshalb `ServoDevTools` — ein Mini-DevTools-Fenster **ohne neuen Shim-ABI**,
+komplett auf Evaluation (P11) und Message-Kanal (P12) aufgebaut.
+
+```csharp
+// Beispiel: Taste ans Panel binden (im Control selbst steckt nur das Event)
+webView.DevToolsRequested += () => ServoDevTools.Toggle(webView);
+```
+
+- **Anzeige:** ein eigenes `Form` mit einem zweiten `ServoWebViewControl`,
+  das eine eingebettete Inspect-Seite (`data:text/html;base64,…`, als
+  `EmbeddedResource` in der DLL) lädt. Pro Ziel-Control existiert höchstens
+  ein Panel; `Open`/`Toggle`/`Close` sind statisch bzw. am Panel.
+- **Konsole:** beim Anhängen registriert das Panel ein UserScript-Hook
+  (`AddUserScript`) und injiziert denselben Hook sofort per Evaluation ins
+  offene Dokument (Idempotenz-Flag). Der Hook fängt `console.log/info/warn/
+  error/debug`, `window.onerror` und `unhandledrejection` und schickt
+  `{devtools:"log",level,args,url}` über `chrome.webview.postMessage`; das
+  Panel leitet jeden Umschlag mit `devtools`-Eigenschaft als `{ev:…}` an
+  seine Seite weiter. Einträge aus iframes werden nach `window.top`
+  weitergereicht, soweit prozessintern erreichbar.
+- **Protokoll Seite↔Host:** Seite→Host `{cmd:"ready"|"eval"|"reload"}`,
+  Host→Seite `{ev:"hello",url,title}`, `{ev:"eval",id,result}` (P11-Payload
+  unverändert) und die Log-Umschläge; Reload ist eine Evaluation von
+  `location.reload()`. Vor der `ready`-Meldung puffert das Panel bis zu 200
+  Einträge. Schließt das Ziel (close/crash), zeigt das Panel einen Hinweis.
+- **Grenzen:** Konsole beginnt erst mit dem Anhängen (keine Historie davor),
+  kein Netzwerk-/CSS-Panel, DOM nur als String-Snapshot (kein
+  Knotenbaum-Inspect — DOM-Knoten/Funktionen bleiben P11-Platzhalter),
+  Einträge aus prozessfremden Frames können verloren gehen, und die Latenz
+  beträgt ~ zwei Pump-Ticks. Das Panel teilt sich die Servo-Instanz mit dem
+  Ziel (P8); ein hängendes Panel blockiert nicht das Ziel.
+
 ## Beispiel-Host: `ServoWebViewControl` (UserControl)
 
 
 Die ganze Host-Logik (Erzeugung, Pump, Resize/DPI, Eingabe, Scrollbars,
 Kontextmenü, Dropdowns, Tooltips, Dialoge, Cursor, Link-Hover,
-Seiten-Metadaten, Zoom) steckt im Beispiel in einem wiederverwendbaren
+Seiten-Metadaten, Zoom, DevTools-Tasten) steckt im Beispiel in einem wiederverwendbaren
 `UserControl`, das in **sein eigenes** HWND rendert — es lässt sich daher in
 beliebige Container setzen (`Form`-Client, `Panel`, `SplitContainer`, `TabPage`,
 docking-fähige Fenster); ein `Form` mit `Dock = Fill` ist davon nicht bevorzugt.
 Das Beispiel-`MainForm` ist ein dünner Host: Control erzeugen, `Url` setzen,
 `LinkHovered`/`PageInfoChanged` auf den Fenstertitel ziehen, bei `PageClosed`
 schließen, Fokus geben; nach dem ersten Complete demonstriert es den
-Message-Kanal mit einem Echo-Roundtrip (Antwort als `M:...` im Titel).
+Message-Kanal mit einem Echo-Roundtrip (Antwort als `M:...` im Titel) und
+verdrahtet `DevToolsRequested` auf `ServoDevTools.Toggle` (F12).
 
 API des Controls: `Url` (vor dem ersten Handle-Aufbau = Start-URL, danach =
 Navigation; folgt Seitennavigationen nach), `IsReady`, `PageTitle`, `IsLoading`,
-Events `LinkHovered`, `PageInfoChanged`, `PageClosed` und
-`InitializationFailed`, Methoden `ZoomIn`/`ZoomOut`/`ZoomReset` (für
+Events `LinkHovered`, `PageInfoChanged`, `PageClosed`,
+`InitializationFailed` und `DevToolsRequested` (F12/Strg+Umschalt+I; ohne
+Abonnent laufen die Tasten an die Seite), Methoden
+`ZoomIn`/`ZoomOut`/`ZoomReset` (für
 Toolbar-Buttons o. ä.) sowie `EvaluateJavaScriptAsync` (Task-Ergebnis als
 `ServoJsResult`), `PostWebMessage`/`PostWebMessageAsJson` + Event
 `WebMessageReceived` und `AddUserScript`/`RemoveUserScript` (P11/P12).
+Dazu die Bibliotheksklasse `ServoDevTools` (`Open`/`Toggle`/`Close`, P13).
 
 Lifecycle-Hinweis: WinForms kann das Handle eines Controls neu erzeugen
 (Sichtbarkeitswechsel, Parent-Wechsel, manche Style-Änderungen). Eine WebView
