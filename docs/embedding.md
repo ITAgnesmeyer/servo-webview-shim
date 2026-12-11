@@ -281,8 +281,8 @@ antwortet. Ein Control, das der Host nicht beantwortet, wird beim Verwerfen
   Kanal läuft **nicht** über den `pump`, weil der Host den Dialog modal zeigt
   und der Pump währenddessen pausiert (im Beispiel via `_modalDepth`).
 - **ColorPicker, FilePicker, IME** werden bewusst nicht durchgereicht: Die
-  Registry beantwortet sie beim Drop mit Abbruch. Vollbild und `window.open`
-  sind noch nicht gebridgt (`docs/plans.md`, P4/P7).
+  Registry beantwortet sie beim Drop mit Abbruch. Vollbild und neue Fenster
+  haben eigene Abschnitte („Vollbild", „Neues Fenster").
 
 Zwei WinForms-Besonderheiten trägt das Beispiel in sich: Der Pump pausiert
 während `ShowDialog` (sonst ruft ein Callback in den geschlossenen Dialog

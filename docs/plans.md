@@ -175,8 +175,13 @@ generalisiert:
   ebenso in den README-Grenzen. YAML-Syntax ist geprüft.
 - Umsetzung: Commit `c942a88`.
 
-## Gesamt-Doku nach Abschluss
+## Gesamt-Doku nach Abschluss ✅
 
-- README „Bekannte Grenzen / To-dos“ lichten: erledigte Punkte streichen, Rest standsfest.
-- `docs/embedding.md`: neue Exporte in der ABI-Tabelle + eigene Abschnitte (wie bei
-  Kontextmenü/Status üblich); `docs/plans.md` final ✅/⛔.
+- README „Bekannte Grenzen / To-dos" gelichtet: erledigte Punkte sind zu
+  Verhaltensbeschreibungen mit Restgrenzen geworden (Tooltips nur via `alt`,
+  Dropdown-Zweit-Klick, Fenster-Anfragen URL-los, IME-Pfad statisch geprüft,
+  CI ungetestet); reine To-dos sind keiner mehr.
+- `docs/embedding.md`: alle neuen Exporte in der ABI-Tabelle mit eigenen
+  Abschnitten (Seiten-Metadaten, Embedder-Controls, Pump-Takt, Tastatur/IME,
+  Vollbild, Neues Fenster, Mehrere WebViews); dieses plans.md durchgängig ✅
+  (P1–P8) bzw. ✅ mit Vermerk (P9: ready, untested — kein Remote).
