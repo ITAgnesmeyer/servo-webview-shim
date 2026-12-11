@@ -129,6 +129,7 @@ generalisiert:
   Titel `F:true` + Fenster randlos auf Schirmbreite; Esc → Titel `F:false` +
   Breite zurück; Prozess lebt. P3/P5-Rauchtests gegenintestet (grün).
 - Risiko: gering.
+- Umsetzung: Commit `baf43cb`.
 
 ## P7 — `window.open` / `request_create_new` ⬜
 
