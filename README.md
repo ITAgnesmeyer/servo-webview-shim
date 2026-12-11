@@ -30,6 +30,7 @@ example/ServoWebViewExample/   WinForms-Host (net10.0-windows)
   MainForm.cs             dünnes Beispiel-Formular (Control + Dock=Fill)
   NativeScrollBar.cs      Overlay-Scrollbars (Win32-Klasse "ScrollBar")
 docs/embedding.md         ABI, Thread-/Pixel-Konvention, Aufrufreihenfolge
+docs/plans.md             Arbeitsplan: Grenzen abbauen (Status je Schritt)
 ```
 
 Der **Servo-Quellcode ist nicht Teil dieses Repos.** Er wird zur Buildzeit als
@@ -119,6 +120,8 @@ Andere Hosts (Win32/C++, WPF, Avalonia …) funktionieren nach demselben Muster;
 die Beispiel-App ist bewusst minimalistisch gehalten.
 
 ## Bekannte Grenzen / To-dos
+
+Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
 
 - Kein vollständiges `WebViewDelegate`-Durchreichen an den Host (Fenster-open/close,
   Dialoge, Title/URL-Änderungen, Vollbild) — von den Embedder-Controls ist
