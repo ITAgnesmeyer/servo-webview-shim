@@ -11,6 +11,7 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 |---|---|
 | `servo_webview_create(hwnd, w, h, scale, url) -> handle` | Erzeugt ein WebView auf dem gegebenen `HWND`; die Servo-Instanz selbst wird pro Prozess nur einmal gebaut und von allen Handles geteilt. `url` darf `NULL` sein. Bei Fehler `NULL`. |
 | `servo_webview_destroy(handle)` | WebView herunterfahren und Speicher freigeben; die geteilte Servo-Instanz fährt erst beim letzten Handle herunter. |
+| `servo_webview_set_webgpu(enabled) -> int` | Prozessweiter WebGPU-Schalter (Servo-Pref `dom_webgpu_enabled`), kein Handle-Argument: `1` = an. Vor dem ersten `create` gesetzt wirkt er beim Start, danach sofort für neue Dokumente (siehe Abschnitt „WebGPU“). `0` = OK. |
 | `servo_webview_pump(handle)` | Einen Eventloop-Tick ausführen und (bei neuem Frame) malen/präsentieren. **Muss periodisch aufgerufen werden** (Timer, anfangs ≈ 16 ms; siehe „Pump-Takt“), sonst passiert nichts. |
 | `servo_webview_resize(handle, w, h)` | Neue Client-Größe in physischen Pixeln. |
 | `servo_webview_set_scale(handle, scale)` | Neuer HiDPI-Faktor (`deviceDpi / 96`). |
@@ -195,6 +196,28 @@ Controls kapseln genau diesen Vertrag: Das Event läuft synchron, `Cancel`
 unterdrückt das Fenster, und ohne Abonnenten öffnet das Control selbst ein
 Standard-Popup (eigenes `Form` mit eigenem `ServoWebViewControl`, Größe ~80 %
 des Elternformulars, Titel folgt dem Kind, `window.close` schließt es).
+
+## WebGPU
+
+Servo bringt WebGPU (`navigator.gpu`, Rechen- und Rendering-Aufrufe direkt auf
+die GPU) als `components/webgpu` auf wgpu-Basis mit, aber zweifach
+abgestellt. Erstens: Servos Cargo-Feature `webgpu` steckt nicht in den
+Standard-Features – der Shim schaltet es über sein gleichnamiges Feature ein
+(das in `default` liegt; ohne dieses wäre der wgpu-Stapel gar nicht
+einkompiliert und der Schalter wirkungslos). Zweitens: Servos Pref
+`dom_webgpu_enabled` ist standardmäßig `false`; der Export
+`servo_webview_set_webgpu(1|0)` setzt sie prozess-weit. Vor dem ersten
+`servo_webview_create` gesetzt wirkt er beim Start (als Builder-Preferences –
+`build()` setzt die globalen Preferences sonst zurück), danach sofort für neue
+Dokumente: Die Bindings prüfen die Pref bei Dokumentanlage, geladene Seiten
+müssen also neu geladen werden. Weiteres braucht es nicht – ein `<canvas>` mit
+`getContext("webgpu")` läuft wie üblich; das Backend (Direct3D 12, Vulkan, …)
+wählt wgpu selbst, Servos Pref `dom_webgpu_wgpu_backend` ist nicht
+durchgereicht.
+
+Das WinForms-Control stellt den Schalter als statische Property
+`ServoWebViewControl.WebGpuEnabled` bereit (statisch, weil Servos Pref
+prozess-global ist); das Beispiel setzt sie über `SERVO_WEBGPU=1`.
 
 ## Mehrere WebViews pro Prozess
 
@@ -415,7 +438,7 @@ Abonnent laufen die Tasten an die Seite), Methoden
 Toolbar-Buttons o. ä.) sowie `EvaluateJavaScriptAsync` (Task-Ergebnis als
 `ServoJsResult`), `PostWebMessage`/`PostWebMessageAsJson` + Event
 `WebMessageReceived` und `AddUserScript`/`RemoveUserScript` (P11/P12).
-Dazu die Bibliotheksklasse `ServoDevTools` (`Open`/`Toggle`/`Close`, P13).
+Dazu die Bibliotheksklasse `ServoDevTools` (`Open`/`Toggle`/`Close`, P13). Und `ServoWebViewControl.WebGpuEnabled` (statische Property) schaltet WebGPU prozess-weit ein oder aus (P15, siehe „WebGPU“).
 
 Lifecycle-Hinweis: WinForms kann das Handle eines Controls neu erzeugen
 (Sichtbarkeitswechsel, Parent-Wechsel, manche Style-Änderungen). Eine WebView

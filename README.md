@@ -23,6 +23,7 @@ sowie Mini-DevTools als eigene Inspect-Seite (`ServoDevTools`, F12 — ohne
 neuen ABI); `window.open`/`target=_blank` öffnet echte Zusatzfenster
 (synchrones `NewWindowRequested`-Event, Bibliotheks-Default-Popup oder
 `AcceptNewWindow` ins eigene Control);
+WebGPU ist einkompiliert und prozessweit schaltbar — standardmäßig aus (`ServoWebViewControl.WebGpuEnabled`);
 mehrere WebViews pro Prozess teilen sich die eine Servo-Instanz (`--two`).
 
 **Status:** funktionsfähiger Prototyp. Rendering, Navigation (inkl. HTTPS),
@@ -168,6 +169,12 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   close und Crash (`notify_closed`/`notify_crashed`), Vollbild
   (`notify_fullscreen_state_changed`; die Esc-Taste handled der Host per `servo_webview_exit_fullscreen`),
   Fenster-Anfragen (`request_create_new`).
+- WebGPU: Eingebaut (Shim-Cargo-Feature `webgpu`), aber prozessweit
+  standardmäßig aus; `ServoWebViewControl.WebGpuEnabled` setzt Servos Pref
+  `dom_webgpu_enabled` — vor der ersten Control-Erzeugung beim Start wirksam,
+  sonst sofort für neue Dokumente (geladene Seiten brauchen ein Neuladen).
+  Die Backend-Wahl übernimmt wgpu automatisch; Servos
+  `dom_webgpu_wgpu_backend` ist nicht durchgereicht.
 - Zoom: Tastatur (Strg +/-/0) und Strg+Mausrad sind angebunden. Eigenen
   Menü-Eintrag kann der Host über die öffentlichen `ZoomIn/Out/Reset`-Methoden
   selbst bauen; Pinch-Gesten (`InputEvent::Gesture`) sind nicht gebridgt. Der

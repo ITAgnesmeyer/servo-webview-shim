@@ -442,7 +442,7 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   - Kein Popup-Blocker: jede Anfrage erzeugt ein Fenster, ausser der Host
     setzt `Cancel`.
 
-## P15 - WebGPU optional aktivieren ⬜
+## P15 - WebGPU optional aktivieren ✅
 
 - **Machbarkeit geklaert (Dez 2026, Quellen- und Build-Check):** Servo bringt
   WebGPU mit (`components/webgpu` auf wgpu-Basis), aber zweifach abgestellt:
@@ -499,3 +499,6 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   P13 ✅ (Mini-DevTools fertig; Grenzen in `docs/embedding.md`),
   P14 ✅ (echtes Hilfs-Fenster fertig; `servo_webview_accept_new_window`
   und synchrones `NewWindowRequested`; Grenzen in `docs/embedding.md`).
+  P15 ✅ (WebGPU einkompiliert; prozessweiter Schalter
+  `servo_webview_set_webgpu` / `ServoWebViewControl.WebGpuEnabled`;
+  Grenzen in `docs/embedding.md`).
