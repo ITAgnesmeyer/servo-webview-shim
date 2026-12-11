@@ -75,6 +75,30 @@ namespace ServoWebViewExample
             // Fenster-Anfrage (window.open/_blank): Zähler im Titel — die Anfrage
             // selbst hat der Shim schon verworfen, URL liefert Servo nicht.
             w.NewWindowRequested += () => { _newWindowCount++; RefreshTitle(); };
+            // Message-Kanal-Demo (P11/P12): nach dem ersten Complete eine
+            // Echo-Anhörerin in der Seite installieren und eine Nachricht
+            // hinschicken; die Antwort erscheint als M:... im Titel.
+            bool echoArmed = false;
+            w.PageInfoChanged += (_, e) =>
+            {
+                if (e.LoadStatus == 2 && !echoArmed)
+                {
+                    echoArmed = true;
+                    _ = DemoMessageRoundtripAsync(w);
+                }
+            };
+            w.WebMessageReceived += m => { _lastMessage = m.Body.GetRawText(); RefreshTitle(); };
+        }
+
+        private async Task DemoMessageRoundtripAsync(ServoWebViewControl w)
+        {
+            await w.EvaluateJavaScriptAsync(
+                "window.chrome && window.chrome.webview && window.chrome.webview.addEventListener("
+                + "'message', e => window.chrome.webview.postMessage({ echo: e.data }))");
+            if (!w.IsDisposed)
+            {
+                w.PostWebMessage(new { hello = "world", n = 7 });
+            }
         }
 
         protected override void OnShown(EventArgs e)
@@ -87,11 +111,13 @@ namespace ServoWebViewExample
         private string? _pageTitle;
         private string? _hoverUrl;
         private int _newWindowCount;
+        private string? _lastMessage;
 
-        /// <summary>Titel-Show: Hover-URL vor Seitentitel vor Basis-Titel; N:&lt;n&gt; = verworfene Fenster-Anfragen.</summary>
+        /// <summary>Titel-Show: Hover-URL vor Seitentitel vor Basis-Titel; N:&lt;n&gt; = verworfene Fenster-Anfragen, M:... = letzte Message-Kanal-Antwort.</summary>
         private void RefreshTitle()
         {
-            string marker = _newWindowCount > 0 ? $"N:{_newWindowCount} " : "";
+            string marker = (_newWindowCount > 0 ? $"N:{_newWindowCount} " : "")
+                + (_lastMessage is not null ? $"M:{_lastMessage} " : "");
             Text = _hoverUrl is not null ? $"{_baseTitle} - {marker}{_hoverUrl}"
                 : _pageTitle is not null ? $"{_baseTitle} - {marker}{_pageTitle}"
                 : $"{_baseTitle}{(marker.Length > 0 ? " - " + marker.TrimEnd() : "")}";

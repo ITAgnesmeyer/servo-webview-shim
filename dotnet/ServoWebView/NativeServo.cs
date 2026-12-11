@@ -304,5 +304,20 @@ namespace ServoWebView
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern int servo_webview_set_eval_callback(
             IntPtr handle, EvalCallback? callback, IntPtr userData);
+
+        // --- Message-Kanal / UserScripts (P12) ---
+
+        /// <summary>Traegt ein UserScript ein (in jedes neu ladende Dokument).
+        /// Rueckgabe: Id &gt;= 1 zum Entfernen, 0 = abgelehnt. Wirkt erst ab der
+        /// naechsten Navigation (Konvention wie WebView2).</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint servo_webview_add_user_script(
+            IntPtr handle,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string script);
+
+        /// <summary>Entfernt ein UserScript (ab der naechsten Navigation).
+        /// 0 = ok, -2 = unbekannte Id, sonst &lt;0 = Fehler.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_remove_user_script(IntPtr handle, uint scriptId);
     }
 }

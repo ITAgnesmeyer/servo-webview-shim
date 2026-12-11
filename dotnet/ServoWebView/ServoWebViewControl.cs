@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text.Json;
 
 namespace ServoWebView
 {
@@ -49,6 +50,11 @@ namespace ServoWebView
         // JS-Auswertung (P11): Delegate mit Lebenszeit + offene Tasks pro Id.
         private NativeServo.EvalCallback? _evalCallback;
         private readonly Dictionary<ulong, TaskCompletionSource<ServoJsResult>> _pendingEvals = new();
+        // Message-Kanal (P12): pollt die Seiten-Queue ueber die Auswertungs-
+        // infrastruktur; nur einer gleichzeitig, nur waehrend das Event abonniert ist.
+        private bool _messagePollPending;
+        private const string WebMessageDrainScript =
+            "window.chrome && window.chrome.webview ? window.chrome.webview.__drain() : null";
         private ToolStripDropDown? _selectPopup;
         private uint _selectId;
         private bool _selectAnswered;
@@ -118,6 +124,15 @@ namespace ServoWebView
         /// Standardbrowser anzeigen — die URL ist dann unbekannt.
         /// </summary>
         public event Action? NewWindowRequested;
+
+        /// <summary>
+        /// Die Seite hat <c>window.chrome.webview.postMessage</c> aufgerufen
+        /// (WebView2-artig, P12). Der Body traegt die Nachricht als JSON -
+        /// Seiteninhalt, also niemals vertrauenswuerdig behandeln. Laeuft auf
+        /// dem UI-Thread. Solange niemand abonniert ist, pollt das Control die
+        /// Seiten-Queue nicht.
+        /// </summary>
+        public event Action<ServoWebMessageEventArgs>? WebMessageReceived;
 
         /// <summary>Seitentitel der aktuell geladenen Seite (null = noch keiner).</summary>
         public string? PageTitle => _pageTitle;
@@ -336,6 +351,7 @@ namespace ServoWebView
                 NativeServo.servo_webview_pump(_webView);
                 UpdateScrollbars();
                 UpdateCursor();
+                PollWebMessages();
                 // Takt neu bewerten: animiert die Seite, oder war kurz vorher
                 // Eingabe? Sonst auf Idle-Drossel gehen.
                 bool fast = NativeServo.servo_webview_animating(_webView) != 0 ||
@@ -1710,6 +1726,127 @@ namespace ServoWebView
                 ? Marshal.PtrToStringUTF8(jsonUtf8) ?? string.Empty
                 : string.Empty;
             tcs.TrySetResult(ServoJsResult.FromPayload(json));
+        }
+
+        // -------------------------------------------------------------------
+        // Message-Kanal zur Seite (P12)
+        // -------------------------------------------------------------------
+
+        /// <summary>
+        /// Sendet ein Objekt als Nachricht an die Seite (dort <c>message</c>-Event
+        /// an <c>window.chrome.webview</c>, WebView2-artig). Serialisierung mit
+        /// System.Text.Json: es gilt JSON-Semantik statt strukturiertes Klonen
+        /// (Funktionen/undefined fallen weg, Datum wird String). Thread-safe wie
+        /// <see cref="EvaluateJavaScriptAsync"/>; ein fehlender Seiten-Bridge
+        /// (z. B. reine Fehlerseite) Fuehrt zu keinem Fehler beim Aufrufer.
+        /// </summary>
+        public void PostWebMessage(object? message)
+            => PostWebMessageAsJson(JsonSerializer.Serialize(message));
+
+        /// <summary>Wie <see cref="PostWebMessage"/>, aber die Nachricht liegt
+        /// schon als JSON-Text vor und wird geprueft und unveraendert eingehuetet.
+        /// Wirft <see cref="JsonException"/> bei ungueltigem JSON.</summary>
+        public void PostWebMessageAsJson(string jsonMessage)
+        {
+            ArgumentNullException.ThrowIfNull(jsonMessage);
+            using (JsonDocument.Parse(jsonMessage))
+            {
+            }
+            // Als {"v":...} huellen und der Bruecke als String-Literal uebergeben
+            // (Escaping uebernimmt JsonSerializer).
+            string script =
+                "window.chrome && window.chrome.webview && window.chrome.webview.__hostMessage("
+                + JsonSerializer.Serialize("{\"v\":" + jsonMessage + "}") + ")";
+            _ = EvaluateJavaScriptAsync(script);
+        }
+
+        /// <summary>
+        /// Traegt ein Script ein, das in jedes neu ladende Dokument injiziert
+        /// wird (wie WebView2 <c>AddScriptToExecuteOnDocumentCreated</c>): auf
+        /// die offene Seite wirkt es erst ab der naechsten Navigation. Aufruf
+        /// vom UI-Thread. Rueckgabe: Id (&gt;= 1) zum Entfernen, 0 = abgelehnt.
+        /// </summary>
+        public uint AddUserScript(string script)
+        {
+            ArgumentNullException.ThrowIfNull(script);
+            return HasWebView
+                ? NativeServo.servo_webview_add_user_script(_webView, script)
+                : 0;
+        }
+
+        /// <summary>Entfernt ein UserScript wieder (ab der naechsten Navigation).
+        /// false bei unbekannter Id oder ohne View.</summary>
+        public bool RemoveUserScript(uint scriptId)
+            => HasWebView
+                && NativeServo.servo_webview_remove_user_script(_webView, scriptId) == 0;
+
+        /// <summary>Holt die Seiten-Queue ab (nur bei abonniertem Event und wenn
+        /// gerade kein Poller laeuft); Ergebnis kommt im spaeteren Pump an.</summary>
+        private void PollWebMessages()
+        {
+            if (WebMessageReceived is null || Volatile.Read(ref _messagePollPending))
+            {
+                return;
+            }
+            _messagePollPending = true;
+            EvaluateOnUiThread(WebMessageDrainScript).ContinueWith(
+                static (task, state) => ((ServoWebViewControl)state!).OnDrainResult(task),
+                this,
+                CancellationToken.None,
+                TaskContinuationOptions.None,
+                TaskScheduler.Default);
+        }
+
+        /// <summary>Verarbeitet ein Drain-Ergebnis (JSON-Text eines Arrays mit
+        /// <c>{"v":...}</c>-Huellen) und stellt die Nachrichten auf dem UI-Thread
+        /// zu. Fehler (noch kein Dokument/Bridge) sind normal: naechster Tick.</summary>
+        private void OnDrainResult(Task<ServoJsResult> task)
+        {
+            Volatile.Write(ref _messagePollPending, false);
+            if (task.IsCanceled || task.IsFaulted)
+            {
+                return;
+            }
+            ServoJsResult result = task.Result;
+            if (!result.IsSuccess || result.Value.ValueKind != JsonValueKind.String)
+            {
+                return;
+            }
+            List<ServoWebMessageEventArgs> batch = [];
+            try
+            {
+                using JsonDocument envelopes = JsonDocument.Parse(result.Value.GetString()!);
+                foreach (JsonElement envelope in envelopes.RootElement.EnumerateArray())
+                {
+                    if (envelope.ValueKind == JsonValueKind.Object
+                        && envelope.TryGetProperty("v", out JsonElement body))
+                    {
+                        batch.Add(new ServoWebMessageEventArgs(body.Clone()));
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                return;
+            }
+            if (batch.Count == 0)
+            {
+                return;
+            }
+            try
+            {
+                BeginInvoke(new Action(() =>
+                {
+                    foreach (ServoWebMessageEventArgs args in batch)
+                    {
+                        WebMessageReceived?.Invoke(args);
+                    }
+                }));
+            }
+            catch (InvalidOperationException)
+            {
+                // Control genau jetzt entsorgt - die Nachrichten verfallen.
+            }
         }
     }
 }
