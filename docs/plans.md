@@ -26,7 +26,7 @@ Ziel: erster Teil des Delegate-Punkts — „Title/URL-Änderungen, close“.
 - **Verifikation**: servo.org → Titel im Fenster; Klick auf Link → URL/Titel aktualisiert.
 - Risiko: gering (Pattern existiert).
 
-## P2 — Zoom per Strg+Wheel ⬜
+## P2 — Zoom per Strg+Wheel ✅
 
 - **Host nur**: `OnMouseWheel` mit `e.Control` → `ZoomIn`/`ZoomOut` nach Delta-Vorzeichen,
   Ereignis wird **nicht** an Servo weitergereicht (sonst doppelte Wirkung); Tastatur-Pfad

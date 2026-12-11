@@ -152,28 +152,34 @@ Servo klemmt intern auf 0.1..10.0; der Shim gibt den geltenden Wert zurück
 dem nächsten `pump`.
 
 Das Beispiel belegt `Strg`+`+`/`-`/`0` (beide Varianten: `Oemplus`/`OemMinus`
-und Ziffernblock `Add`/`Subtract`): das Control führt eine Stufenleiter
+und Ziffernblock `Add`/`Subtract`) sowie **Strg+Mausrad** (eine Stufe pro
+Raste, das Rad erreicht die Seite dann nicht — sonst gäbe es Zoom *und*
+Scrollen): das Control führt eine Stufenleiter
 `1.2^n` (Firefox-Schritt), setzt den Sollwert absolut — so addiert sich kein
 Rundungsfehler aus `×1.2`/`÷1.2` — und synchronisiert `n` aus dem von Servo
 gemeldeten Wert. Die Tasten werden **verbraucht** (kein `notify_key` an die
-Seite, wie im Browser). Weitere Zoom-Auslöser (Ctrl+Wheel, Menü-Einträge,
-Pinch) sind nicht eingebaut; der Zoom gilt pro WebView und überlebt
+Seite, wie im Browser). Menü-Einträge kann der Host über die öffentlichen
+`ZoomIn/Out/Reset`-Methoden selbst bauen; Pinch (`InputEvent::Gesture`) ist
+nicht gebridgt; der Zoom gilt pro WebView und überlebt
 Navigationen — wer „pro Seite 100 %“ will, setzt in seiner
 `load_url`-Stelle `set_zoom(1.0)`.
 
 ## Beispiel-Host: `ServoWebViewControl` (UserControl)
 
 Die ganze Host-Logik (Erzeugung, Pump, Resize/DPI, Eingabe, Scrollbars,
-Kontextmenü, Cursor, Link-Hover, Zoom) steckt im Beispiel in einem wiederverwendbaren
+Kontextmenü, Cursor, Link-Hover, Seiten-Metadaten, Zoom) steckt im Beispiel in einem wiederverwendbaren
 `UserControl`, das in **sein eigenes** HWND rendert — es lässt sich daher in
 beliebige Container setzen (`Form`-Client, `Panel`, `SplitContainer`, `TabPage`,
 docking-fähige Fenster); ein `Form` mit `Dock = Fill` ist davon nicht bevorzugt.
 Das Beispiel-`MainForm` ist ein dünner Host: Control erzeugen, `Url` setzen,
-`LinkHovered` auf den Fenstertitel ziehen, Fokus geben.
+`LinkHovered`/`PageInfoChanged` auf den Fenstertitel ziehen, bei `PageClosed`
+schließen, Fokus geben.
 
 API des Controls: `Url` (vor dem ersten Handle-Aufbau = Start-URL, danach =
-Navigation), `IsReady`, Events `LinkHovered` und `InitializationFailed`,
-Methoden `ZoomIn`/`ZoomOut`/`ZoomReset` (für Toolbar-Buttons o. ä.).
+Navigation; folgt Seitennavigationen nach), `IsReady`, `PageTitle`, `IsLoading`,
+Events `LinkHovered`, `PageInfoChanged`, `PageClosed` und
+`InitializationFailed`, Methoden `ZoomIn`/`ZoomOut`/`ZoomReset` (für
+Toolbar-Buttons o. ä.).
 
 Lifecycle-Hinweis: WinForms kann das Handle eines Controls neu erzeugen
 (Sichtbarkeitswechsel, Parent-Wechsel, manche Style-Änderungen). Eine WebView

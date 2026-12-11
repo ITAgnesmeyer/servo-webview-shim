@@ -643,12 +643,27 @@ namespace ServoWebViewExample
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
-            if (HasWebView)
+            if (!HasWebView)
             {
-                // WinForms-Delta: 120 pro Raste; Servo erwartet Pixel (servoshell: 76 px/Zeile).
-                float px = e.Delta / 120f * 76f;
-                NativeServo.servo_webview_notify_wheel(_webView, e.X, e.Y, 0f, px);
+                return;
             }
+            if ((ModifierKeys & Keys.Control) != 0)
+            {
+                // Browser-Konsens: Strg+Wheel zoomt (eine Stufe pro Raste) und
+                // erreicht die Seite nicht — sonst gab es Zoom UND Scrollen.
+                if (e.Delta > 0)
+                {
+                    ZoomIn();
+                }
+                else if (e.Delta < 0)
+                {
+                    ZoomOut();
+                }
+                return;
+            }
+            // WinForms-Delta: 120 pro Raste; Servo erwartet Pixel (servoshell: 76 px/Zeile).
+            float px = e.Delta / 120f * 76f;
+            NativeServo.servo_webview_notify_wheel(_webView, e.X, e.Y, 0f, px);
         }
 
         private static int ButtonId(MouseButtons b) => b switch

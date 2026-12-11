@@ -12,8 +12,8 @@ Scrollbar (der Host zeichnet sie selbst — Servo kann das nicht upstream),
 Rechtsklick-Kontextmenü (Einträge von Servo, Popup vom Host), Hover-Mauszeiger
 (Hand über Links, I-Beam über Text), Link-Hover-Event (Ziel-URL als Status-Text,
 z. B. für Statusleiste oder Fenstertitel), Seiten-Metadaten (URL/Titel/Ladestatus
-folgen der Navigation per Events), `window.close()`/Crash-Signal, Tastatur-Zoom
-(Strg +/-/0), Resize und DPI-Wechsel.
+folgen der Navigation per Events), `window.close()`/Crash-Signal, Zoom
+(Strg +/-/0 und Strg+Mausrad), Resize und DPI-Wechsel.
 
 **Status:** funktionsfähiger Prototyp. Rendering, Navigation (inkl. HTTPS),
 Scrollen, Kontextmenü und Tastatureingabe sind getestet; es gibt **keine**
@@ -131,8 +131,10 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   (`notify_status_text_changed`), URL/Titel/Ladestatus
   (`notify_url_changed`/`notify_page_title_changed`/`notify_load_status_changed`),
   close und Crash (`notify_closed`/`notify_crashed`).
-- Zoom nur per Tastatur (Strg +/-/0 im Beispiel); Ctrl+Wheel, Menü-Einträge
-  und Pinch-Gesten sind nicht angebunden, der Zoom überlebt Navigationen.
+- Zoom: Tastatur (Strg +/-/0) und Strg+Mausrad sind angebunden. Eigenen
+  Menü-Eintrag kann der Host über die öffentlichen `ZoomIn/Out/Reset`-Methoden
+  selbst bauen; Pinch-Gesten (`InputEvent::Gesture`) sind nicht gebridgt. Der
+  Zoom überlebt Navigationen.
 - Resize/DPI: Rendering folgt, aber es gibt keinen vsync-getriebenen Pump-Modus.
 - Multi-WebView pro Prozess ist nicht getestet (Servo-Instanz pro Shim-Handle).
 - Fokus-/IME-Behandlung ist rudimentär (`KeyPress` → Commit, VK-Tabelle für Sondertasten).
