@@ -11,6 +11,7 @@
 //! Größen und Positionen sind in PHYSIKALISCHEN Pixeln.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::num::NonZeroIsize;
 use std::os::raw::{c_char, c_void};
@@ -29,7 +30,8 @@ use servo::{
     JavaScriptErrorInfo, JavaScriptEvaluationError, Key, KeyState,
     KeyboardEvent, LoadStatus, Location, MouseButton as ServoMouseButton, MouseButtonAction,
     MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, Modifiers, NamedKey, RenderingContext,
-    SelectElementOptionOrOptgroup, Servo, ServoBuilder, SimpleDialog, WebView, WebViewBuilder,
+    SelectElementOptionOrOptgroup, Servo, ServoBuilder, SimpleDialog, UserContentManager, UserScript,
+    WebView, WebViewBuilder,
     WebViewDelegate, WheelDelta, WheelEvent, WheelMode, WebViewPoint, WindowRenderingContext,
 };
 use url::Url;
@@ -1030,6 +1032,70 @@ const SCROLL_METRICS_SCRIPT: &str = "(() => { \
             window.innerWidth || 0, window.innerHeight || 0]; \
 })()";
 
+/// Injiziertes Bruecken-Skript (P12): Firefox-artige `window.chrome.webview`-
+/// Fassade im Stil von WebView2. Laeuft als UserScript in jedem Dokument (haengt
+/// der Shim vor `build()` an den UserContentManager, gilt also schon fuer die
+/// Start-URL); idempotent, doppelte Injection schaadet nicht.
+/// Seite→Host: `postMessage` haengt `{"v":nachricht}` in eine Queue, der Host
+/// holt sie mit `__drain()` (JSON-Text eines Arrays) ab. Host→Seite:
+/// `__hostMessage` stellt einen JSON-Umschlag als `message`-Event zu.
+/// Hinweis: statt strukturiertem Klonen gilt JSON-Semantik (`undefined`-Werte
+/// und Funktionen fallen weg, Datum/Undefiniertes ohne Typ-Markierung).
+const WEBVIEW_BRIDGE_SCRIPT: &str = r#"
+(function () {
+    "use strict";
+    if (window.chrome && window.chrome.webview && window.chrome.webview.__servoBridge) {
+        return;
+    }
+    window.chrome = window.chrome || {};
+    var queue = [];
+    var listeners = [];
+    var wv = {
+        __servoBridge: true,
+        postMessage: function (message) {
+            queue.push({ v: message });
+        },
+        postMessageAsJson: function (jsonText) {
+            queue.push({ v: JSON.parse(jsonText) });
+        },
+        addEventListener: function (type, handler) {
+            if (type === "message") {
+                listeners.push(handler);
+            }
+        },
+        removeEventListener: function (type, handler) {
+            if (type !== "message") {
+                return;
+            }
+            var i = listeners.indexOf(handler);
+            if (i >= 0) {
+                listeners.splice(i, 1);
+            }
+        },
+        __drain: function () {
+            return JSON.stringify(queue.splice(0, queue.length));
+        },
+        __hostMessage: function (envJson) {
+            var env = JSON.parse(envJson);
+            var ev = null;
+            try {
+                ev = new MessageEvent("message", { data: env.v });
+            } catch (e) {
+                ev = { type: "message", data: env.v };
+            }
+            var copy = listeners.slice(0);
+            for (var i = 0; i < copy.length; i++) {
+                try {
+                    copy[i](ev);
+                } catch (e) {
+                }
+            }
+        }
+    };
+    window.chrome.webview = wv;
+})();
+"#;
+
 /// Eigentliches Objekt hinter dem opaken C-Handle. public, damit die Exporte
 /// keine private Typen in ihrer Signatur tragen; alle Felder bleiben privat.
 pub struct ServoWebView {
@@ -1080,6 +1146,13 @@ pub struct ServoWebView {
     eval: Rc<HostEval>,
     /// Laufende Nummer der JS-Auswertungen (Id im Ergebnis-Callback).
     eval_next_id: Cell<u64>,
+    /// Inhalts-Manager fuer injizierte Skripte (P12); haelt intern eine eigene
+    /// Servo-Referenz, die beim Drop nach `webview`/`servo` losgelassen wird.
+    ucm: Rc<UserContentManager>,
+    /// Eingetragene Wirtsskripte: Host-Id -> Rc<UserScript> (Id zum Entfernen).
+    user_scripts: RefCell<HashMap<u32, Rc<UserScript>>>,
+    /// Zaehler fuer die Host-Ids der Wirtsskripte (Id bei Registrierung).
+    next_script_id: Cell<u32>,
 }
 
 impl ServoWebView {
@@ -1161,11 +1234,20 @@ impl ServoWebView {
             new_window: new_window.clone(),
         });
 
+        // Inhalts-Manager mit der Bruecke fuer den Message-Kanal (P12): vor
+        // `build()` eingetragen, damit die Skripte schon die Start-URL treffen
+        // (der Constellation-Snapshot entsteht bei der Pipeline-Anlage).
+        let ucm = Rc::new(UserContentManager::new(&servo));
+        ucm.add_script(Rc::new(UserScript::new(
+            WEBVIEW_BRIDGE_SCRIPT.to_string(),
+            None,
+        )));
         let mut builder = WebViewBuilder::new(
             &servo,
             rendering_context.clone() as Rc<dyn RenderingContext>,
         )
         .delegate(delegate)
+        .user_content_manager(ucm.clone())
         .hidpi_scale_factor(Scale::new(scale));
         // URL direkt mit dem Builder uebergeben: ein nachtraglicher `load()` kurz
         // nach `create` wuerde im Constellation vor der asynchronen Registrierung
@@ -1196,6 +1278,9 @@ impl ServoWebView {
             new_window,
             eval,
             eval_next_id: Cell::new(0),
+            ucm,
+            user_scripts: RefCell::new(HashMap::new()),
+            next_script_id: Cell::new(0),
         })
     }
 
@@ -1509,6 +1594,52 @@ pub unsafe extern "C" fn servo_webview_set_eval_callback(
         return -3;
     }
     0
+}
+
+/// Traegt ein UserScript ein, das in jedes (neu ladende) Dokument injiziert
+/// wird (P12). Rueckgabe: Id >= 1 zum Entfernen, 0 = abgelehnt (z. B. kein
+/// gueltiger UTF-8-Text). Wie bei WebView2 gilt: auf die gerade offene Seite
+/// wirkt das Skript erst nach der naechsten Navigation.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_add_user_script(
+    handle: *mut ServoWebView,
+    script: *const c_char,
+) -> u32 {
+    if handle.is_null() || script.is_null() {
+        return 0;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &mut *handle;
+        let text = CStr::from_ptr(script).to_str().ok()?;
+        let id = obj.next_script_id.get() + 1;
+        obj.next_script_id.set(id);
+        let user_script = Rc::new(UserScript::new(text.to_string(), None));
+        obj.ucm.add_script(user_script.clone());
+        obj.user_scripts.borrow_mut().insert(id, user_script);
+        Some(id)
+    }));
+    result.ok().flatten().unwrap_or(0)
+}
+
+/// Entfernt ein eingetragenes UserScript wieder (gilt ab der naechsten
+/// Navigation). Rueckgabe: 0 = ok, -2 = unbekannte Id, sonst <0 = Fehler.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_remove_user_script(handle: *mut ServoWebView, script_id: u32) -> i32 {
+    if handle.is_null() || script_id == 0 {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        let removed = obj.user_scripts.borrow_mut().remove(&script_id);
+        match removed {
+            Some(user_script) => {
+                obj.ucm.remove_script(user_script);
+                0
+            }
+            None => -2,
+        }
+    }));
+    result.unwrap_or(-3)
 }
 
 // ---------------------------------------------------------------------------
