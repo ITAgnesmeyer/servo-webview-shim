@@ -28,6 +28,8 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 | `servo_webview_zoom(handle) -> float` | Aktueller Seitenzoom (`1.0` = 100 %). `<0` = Fehler. |
 | `servo_webview_set_zoom(handle, scale) -> float` | Seitenzoom absolut setzen; Servo klemmt auf `0.1..10.0` und layoutet neu. Rückgabe = tatsächlich gesetzter Faktor, `<0` = Fehler. |
 | `servo_webview_set_status_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für Status-Text-Änderungen, z. B. Link-Ziel bei Hover (`NULL` = abmelden). `0` = OK. |
+| `servo_webview_set_page_info_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für URL-/Titel-/Ladestatus-Änderungen (`NULL` = abmelden). `0` = OK. |
+| `servo_webview_set_close_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für `window.close()`/Crash des Inhalts-Prozesses (`NULL` = abmelden). `0` = OK. |
 | `servo_webview_set_context_menu_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für Rechtsklick-Menüs (`NULL` = abmelden). `0` = OK. |
 | `servo_webview_context_menu_select(handle, action_id) -> int` | Antwort auf das offene Menü: Index des gewählten Eintrags, `<0` = abgebrochen. `0` = OK, `1` = kein Menü offen. |
 
@@ -115,6 +117,31 @@ asynchron (`BeginInvoke`) zurück in die Fensterverwaltung.
 
 Hinweis: Auch `window.status` (JS) läuft über denselben Kanal; Seiten, die
 davon Gebrauch machen, erscheinen im Event ebenfalls.
+
+## Seiten-Metadaten (URL/Titel/Ladestatus) + close/crash
+
+Zwei weitere Delegate-Brücken, Muster wie beim Status-Text: Der Shim puffert den
+letzten Stand und ruft den registrierten Callback **synchron während `pump`**
+(UI-Thread); Strings sind null-terminiertes UTF-8 und nur während des Callbacks
+gültig (kopieren).
+
+- `ServoPageInfoCallback(user_data, url, title, load_status)` feuert bei jeder
+  Änderung von `notify_url_changed`, `notify_page_title_changed` oder
+  `notify_load_status_changed` mit dem **Gesamtstand** (`title` = `NULL` bei
+  „kein Titel“; `load_status`: 0 Started, 1 HeadParsed, 2 Complete, 3 Stopped).
+  Die URL kann der Host also als Adressleisten-Wert nachziehen, ohne selbst zu
+  navigieren.
+- `ServoCloseCallback(user_data, reason)` bündelt `notify_closed`
+  (`window.close()`, `reason = NULL`) und `notify_crashed` (Inhalts-Prozess
+  tot, `reason` = Meldung). Der Host soll daraufhin `servo_webview_destroy`
+  aufrufen — von selbst baut der Shim nichts ab.
+
+Das Beispiel spiegelt beides in `ServoWebViewControl`: Events `PageInfoChanged`
+(Args mit `Url`/`Title`/`LoadStatus`; die `Url`-Property wird daraus nur
+nachgezogen, der Setter navigiert wie gehabt), `PageClosed(reason)` sowie die
+Property `IsLoading`; `MainForm` zeigt den Seitentitel im Fenstertitel (Hover-
+URL hat Vorrang) und schließt bei `PageClosed` das Fenster. Beide Callbacks
+werden vor `servo_webview_destroy` mit `NULL` abgemeldet.
 
 ## Zoom (Seitenzoom)
 

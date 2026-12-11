@@ -11,8 +11,9 @@ Abgedeckt: Pump-basierter Eventloop, Rendering, Maus/Tastatur/Rad,
 Scrollbar (der Host zeichnet sie selbst — Servo kann das nicht upstream),
 Rechtsklick-Kontextmenü (Einträge von Servo, Popup vom Host), Hover-Mauszeiger
 (Hand über Links, I-Beam über Text), Link-Hover-Event (Ziel-URL als Status-Text,
-z. B. für Statusleiste oder Fenstertitel), Tastatur-Zoom (Strg +/-/0),
-Resize und DPI-Wechsel.
+z. B. für Statusleiste oder Fenstertitel), Seiten-Metadaten (URL/Titel/Ladestatus
+folgen der Navigation per Events), `window.close()`/Crash-Signal, Tastatur-Zoom
+(Strg +/-/0), Resize und DPI-Wechsel.
 
 **Status:** funktionsfähiger Prototyp. Rendering, Navigation (inkl. HTTPS),
 Scrollen, Kontextmenü und Tastatureingabe sind getestet; es gibt **keine**
@@ -123,11 +124,13 @@ die Beispiel-App ist bewusst minimalistisch gehalten.
 
 Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
 
-- Kein vollständiges `WebViewDelegate`-Durchreichen an den Host (Fenster-open/close,
-  Dialoge, Title/URL-Änderungen, Vollbild) — von den Embedder-Controls ist
-  nur das Kontextmenü gebridgt, Dropdowns/Tooltips sind es nicht. Der
-  Hover-Mauszeiger wird über `notify_cursor_changed` weitergereicht, der
-  Status-Text (Link-Hover) über `notify_status_text_changed`.
+- Kein vollständiges `WebViewDelegate`-Durchreichen an den Host (Dialoge,
+  Vollbild, Fenster-open) — von den Embedder-Controls ist nur das Kontextmenü
+  gebridgt, Dropdowns/Tooltips sind es nicht. Gebridgt sind bereits:
+  Hover-Mauszeiger (`notify_cursor_changed`), Status-Text/Link-Hover
+  (`notify_status_text_changed`), URL/Titel/Ladestatus
+  (`notify_url_changed`/`notify_page_title_changed`/`notify_load_status_changed`),
+  close und Crash (`notify_closed`/`notify_crashed`).
 - Zoom nur per Tastatur (Strg +/-/0 im Beispiel); Ctrl+Wheel, Menü-Einträge
   und Pinch-Gesten sind nicht angebunden, der Zoom überlebt Navigationen.
 - Resize/DPI: Rendering folgt, aber es gibt keinen vsync-getriebenen Pump-Modus.

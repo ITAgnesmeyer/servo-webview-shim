@@ -24,8 +24,19 @@ namespace ServoWebViewExample
             };
             Controls.Add(_webView);
 
-            // Beispiel-Abnehmer des Link-Hover-Events: Ziel-URL im Titel.
-            _webView.LinkHovered += ShowLinkInTitle;
+            // Beispiel-Abnehmer der Events: Link-Ziel bzw. Seitentitel im Titel,
+            // window.close()/Crash schliesst das Fenster (browserueblich).
+            _webView.LinkHovered += url => { _hoverUrl = url; RefreshTitle(); };
+            _webView.PageInfoChanged += (_, e) => { _pageTitle = e.Title; RefreshTitle(); };
+            _webView.PageClosed += reason =>
+            {
+                if (reason is not null)
+                {
+                    MessageBox.Show(this, reason, "Seitenprozess abgestuerzt",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+                Close();
+            };
             _webView.InitializationFailed += (_, _) =>
                 Text = "Servo konnte nicht initialisiert werden!";
         }
@@ -37,9 +48,15 @@ namespace ServoWebViewExample
             _webView.Focus();
         }
 
-        private void ShowLinkInTitle(string? url)
+        private string? _pageTitle;
+        private string? _hoverUrl;
+
+        /// <summary>Titel-Show: Hover-URL vor Seitentitel vor Basis-Titel.</summary>
+        private void RefreshTitle()
         {
-            Text = url is null ? _baseTitle : $"{_baseTitle} - {url}";
+            Text = _hoverUrl is not null ? $"{_baseTitle} - {_hoverUrl}"
+                : _pageTitle is not null ? $"{_baseTitle} - {_pageTitle}"
+                : _baseTitle;
         }
     }
 }

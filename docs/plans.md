@@ -5,7 +5,7 @@ Reihenfolge = Ausführungsreihenfolge; jeder Punkt = ein Commit (mit Doku-Freshh
 
 Legende: ⬜ geplant · 🟨 in Arbeit · ✅ fertig · ⛔ nicht umsetzbar (Begründung im Punkt)
 
-## P1 — Bridge: Seiten-Metadaten (URL/Titel/Ladestatus, window.close, Crash) 🟨
+## P1 — Bridge: Seiten-Metadaten (URL/Titel/Ladestatus, window.close, Crash) ✅
 
 Ziel: erster Teil des Delegate-Punkts — „Title/URL-Änderungen, close“.
 
@@ -14,7 +14,7 @@ Ziel: erster Teil des Delegate-Punkts — „Title/URL-Änderungen, close“.
   `pump`** einen C-Callback. Exporte:
   - `servo_webview_set_page_info_callback(handle, cb, user_data)` mit
     `cb(user_data, url, title, load_status)` (`title` darf `NULL` sein; Status:
-    0 Started, 1 HeadParsed, 2 Complete);
+    0 Started, 1 HeadParsed, 2 Complete, 3 Stopped);
   - `servo_webview_set_close_callback(handle, cb, user_data)` mit
     `cb(user_data, reason)` — `notify_closed` (`reason = NULL`) und `notify_crashed`
     (Grund als UTF-8) laufen hier zusammen; der Host muss dann die WebView abbauen.

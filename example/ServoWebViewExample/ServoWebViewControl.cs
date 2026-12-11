@@ -29,7 +29,10 @@ namespace ServoWebViewExample
         private ContextMenuStrip? _contextMenu;
         private bool _contextMenuAnswered;
         private NativeServo.StatusCallback? _statusCallback;
+        private NativeServo.PageInfoCallback? _pageInfoCallback;
+        private NativeServo.CloseCallback? _closeCallback;
         private string? _url;
+        private string? _pageTitle;
         // Zoom-Stufenleiter (Firefox-artig): Faktor = 1.2^_zoomStep; dient als
         // Rundungsanker, der Sollwert wird immer direkt aus der Stufe berechnet.
         private int _zoomStep;
@@ -45,6 +48,41 @@ namespace ServoWebViewExample
         /// <summary>Servo konnte nicht initialisiert werden (WebView erzaehlt nicht).</summary>
         public event EventHandler? InitializationFailed;
 
+        /// <summary>
+        /// Feuert bei Aenderungen von URL, Titel oder Ladestatus der geladenen
+        /// Seite (Args = aktueller Gesamtstand). Laeuft auf dem UI-Thread.
+        /// </summary>
+        public event PageInfoChangedEventHandler? PageInfoChanged;
+
+        /// <summary>
+        /// Die Seite hat sich per window.close() geschlossen (Grund null) oder
+        /// der Inhalts-Prozess ist abgestuerzt (Grund = Meldung). Der Host soll
+        /// daraufhin das Control entsorgen; Standard: Fenster schliessen.
+        /// </summary>
+        public event Action<string?>? PageClosed;
+
+        /// <summary>Seitentitel der aktuell geladenen Seite (null = noch keiner).</summary>
+        public string? PageTitle => _pageTitle;
+
+        /// <summary>True, waehrend die Seite laedt (bis Complete/Stopped).</summary>
+        public bool IsLoading => _loadingState is 0 or 1;
+
+        private byte _loadingState;
+
+        /// <summary>Args fuer <see cref="PageInfoChanged"/> (Gesamtstand, kein Delta).</summary>
+        public sealed class PageInfoChangedEventArgs : EventArgs
+        {
+            /// <summary>URL der Seite (null = noch nicht bekannt).</summary>
+            public string? Url { get; init; }
+            /// <summary>Seitentitel (null = keiner).</summary>
+            public string? Title { get; init; }
+            /// <summary>Ladestatus: 0 Started, 1 HeadParsed, 2 Complete, 3 Stopped.</summary>
+            public int LoadStatus { get; init; }
+        }
+
+        public delegate void PageInfoChangedEventHandler(
+            object? sender, PageInfoChangedEventArgs e);
+
         public ServoWebViewControl()
         {
             // Tastatur/Fokus landen direkt beim Control (nicht beim Parent-Form).
@@ -59,8 +97,9 @@ namespace ServoWebViewExample
         /// <summary>
         /// zuletzt gesetzte URL. Setzt man sie, bevor das Control sichtbar war,
         /// dient sie als Start-URL; spaetere Aenderungen navigieren (load_url).
-        /// Achtung: rein-host-seitig — Seitennavigationen per Linksklick aendern
-        /// den Wert nicht (dafür waere notify_url_changed zu bridgen).
+        /// Der Getter liefert die URL der aktuell geladenen Seite — Seitenna-
+        /// vigationen (Linksklick, Redirect) werden ueber notify_url_changed
+        /// nachgezogen und loesen dabei selbst keine Navigation aus.
         /// </summary>
         [System.ComponentModel.Browsable(false)] // kein Designer-Eintrag; Laufzeit-API
         [System.ComponentModel.DesignerSerializationVisibility(
@@ -145,6 +184,12 @@ namespace ServoWebViewExample
             // Verlassen); ueber das Event LinkHovered an den Host.
             _statusCallback = OnStatusText;
             NativeServo.servo_webview_set_status_callback(_webView, _statusCallback, IntPtr.Zero);
+
+            // Seiten-Metadaten (URL/Titel/Ladestatus) + close/crash als Events.
+            _pageInfoCallback = OnPageInfo;
+            NativeServo.servo_webview_set_page_info_callback(_webView, _pageInfoCallback, IntPtr.Zero);
+            _closeCallback = OnPageClosed;
+            NativeServo.servo_webview_set_close_callback(_webView, _closeCallback, IntPtr.Zero);
         }
 
         private void DestroyWebView()
@@ -157,10 +202,14 @@ namespace ServoWebViewExample
             CloseContextMenu();
             DisposeScrollbars();
             NativeServo.servo_webview_set_status_callback(_webView, null, IntPtr.Zero);
+            NativeServo.servo_webview_set_page_info_callback(_webView, null, IntPtr.Zero);
+            NativeServo.servo_webview_set_close_callback(_webView, null, IntPtr.Zero);
             NativeServo.servo_webview_destroy(_webView);
             _webView = IntPtr.Zero;
             _lastCursorCode = int.MinValue;
             _zoomStep = 0;
+            _pageTitle = null;
+            _loadingState = 0;
         }
 
         private void PumpTick(object? sender, EventArgs e)
@@ -401,6 +450,62 @@ namespace ServoWebViewExample
             catch (InvalidOperationException)
             {
                 // Handle wurde gerade zerstoert.
+            }
+        }
+
+        // -------------------------------------------------------------------
+        // Seiten-Metadaten (URL/Titel/Ladestatus) + close/crash
+        // -------------------------------------------------------------------
+
+        /// <summary>Ruft der Shim aus dem Pump-Aufruf (UI-Thread) auf.</summary>
+        private void OnPageInfo(IntPtr userData, IntPtr urlUtf8, IntPtr titleUtf8, uint loadStatus)
+        {
+            // Strings nur innerhalb dieses Aufrufs gueltig -> sofort kopieren.
+            string? url = urlUtf8 == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(urlUtf8);
+            string? title = titleUtf8 == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(titleUtf8);
+            if (IsDisposed || !IsHandleCreated)
+            {
+                return;
+            }
+            try
+            {
+                BeginInvoke(() =>
+                {
+                    if (url is not null)
+                    {
+                        _url = url; // nachziehen, NICHT uber den Setter (keine Ruecknavigation)
+                    }
+                    _pageTitle = title;
+                    _loadingState = (byte)(loadStatus <= 3 ? loadStatus : 0);
+                    PageInfoChanged?.Invoke(this, new PageInfoChangedEventArgs
+                    {
+                        Url = _url,
+                        Title = title,
+                        LoadStatus = (int)loadStatus,
+                    });
+                });
+            }
+            catch (InvalidOperationException)
+            {
+                // Handle wurde gerade zerstoert.
+            }
+        }
+
+        /// <summary>Ruft der Shim aus dem Pump-Aufruf (UI-Thread) auf.</summary>
+        private void OnPageClosed(IntPtr userData, IntPtr reasonUtf8)
+        {
+            string? reason = reasonUtf8 == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(reasonUtf8);
+            if (IsDisposed || !IsHandleCreated)
+            {
+                return;
+            }
+            try
+            {
+                // Kein synchroner Rueckruf in den Shim hinein (soll Destroy folgen koennen).
+                BeginInvoke(() => PageClosed?.Invoke(reason));
+            }
+            catch (InvalidOperationException)
+            {
             }
         }
 

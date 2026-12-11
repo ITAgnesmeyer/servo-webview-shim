@@ -149,5 +149,33 @@ namespace ServoWebViewExample
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern int servo_webview_set_status_callback(
             IntPtr handle, StatusCallback? callback, IntPtr userData);
+
+        // --- Seiten-Info (URL/Titel/Ladestatus) und close/crash ---
+        /// <summary>
+        /// Wird aus dem Pump-Aufruf (UI-Thread) heraus aufgerufen. url/title sind
+        /// UTF-8, gueltig NUR innerhalb des Callbacks; IntPtr.Zero = noch nicht
+        /// bekannt bzw. kein Titel. loadStatus: 0 Started, 1 HeadParsed,
+        /// 2 Complete, 3 Stopped.
+        /// </summary>
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void PageInfoCallback(
+            IntPtr userData, IntPtr urlUtf8, IntPtr titleUtf8, uint loadStatus);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_page_info_callback(
+            IntPtr handle, PageInfoCallback? callback, IntPtr userData);
+
+        /// <summary>
+        /// Wird aus dem Pump-Aufruf (UI-Thread) heraus aufgerufen, wenn die Seite
+        /// sich per window.close() geschlossen hat (reasonUtf8 = IntPtr.Zero) oder
+        /// der Inhalts-Prozess gecrasht ist (reason = UTF-8, nur waehrend des
+        /// Callbacks gueltig). Der Host soll daraufhin die WebView abbauen.
+        /// </summary>
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void CloseCallback(IntPtr userData, IntPtr reasonUtf8);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_close_callback(
+            IntPtr handle, CloseCallback? callback, IntPtr userData);
     }
 }

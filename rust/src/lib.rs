@@ -25,11 +25,11 @@ use raw_window_handle::{
 };
 use servo::{
     Code, ContextMenu, ContextMenuAction, ContextMenuItem, Cursor, DevicePoint, EmbedderControl,
-    EmbedderControlId, ImeEvent, InputEvent, JSValue, Key, KeyState, KeyboardEvent, Location,
-    MouseButton as ServoMouseButton, MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent,
-    MouseMoveEvent, Modifiers, NamedKey, RenderingContext, Servo, ServoBuilder, WebView,
-    WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent, WheelMode, WebViewPoint,
-    WindowRenderingContext,
+    EmbedderControlId, ImeEvent, InputEvent, JSValue, Key, KeyState, KeyboardEvent, LoadStatus,
+    Location, MouseButton as ServoMouseButton, MouseButtonAction, MouseButtonEvent,
+    MouseLeftViewportEvent, MouseMoveEvent, Modifiers, NamedKey, RenderingContext, Servo,
+    ServoBuilder, WebView, WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent, WheelMode,
+    WebViewPoint, WindowRenderingContext,
 };
 use url::Url;
 
@@ -75,6 +75,7 @@ struct FrameDelegate {
     menu: Rc<HostMenu>,
     cursor: Rc<Cell<u32>>,
     status: Rc<HostStatus>,
+    meta: Rc<HostMeta>,
 }
 
 impl WebViewDelegate for FrameDelegate {
@@ -90,6 +91,33 @@ impl WebViewDelegate for FrameDelegate {
     fn notify_status_text_changed(&self, _webview: WebView, status: Option<String>) {
         // Link-Hover: Servo meldet das Ziel als Status-Text (None = kein Link mehr).
         self.status.changed(status.as_deref());
+    }
+
+    fn notify_url_changed(&self, _webview: WebView, url: Url) {
+        self.meta.url_changed(url.as_str());
+    }
+
+    fn notify_page_title_changed(&self, _webview: WebView, title: Option<String>) {
+        self.meta.title_changed(title.as_deref());
+    }
+
+    fn notify_load_status_changed(&self, _webview: WebView, status: LoadStatus) {
+        let code = match status {
+            LoadStatus::Started => 0,
+            LoadStatus::HeadParsed => 1,
+            LoadStatus::Complete => 2,
+            LoadStatus::Stopped => 3,
+        };
+        self.meta.load_changed(code);
+    }
+
+    fn notify_closed(&self, _webview: WebView) {
+        // window.close(): der Host muss die WebView abbauen; reason = null.
+        self.meta.closed(None);
+    }
+
+    fn notify_crashed(&self, _webview: WebView, reason: String, _backtrace: Option<String>) {
+        self.meta.closed(Some(&reason));
     }
 
     fn show_embedder_control(&self, _webview: WebView, control: EmbedderControl) {
@@ -283,6 +311,75 @@ impl HostStatus {
     }
 }
 
+/// Seiten-Metadaten-Bridge (URL/Titel/Ladestatus) plus Geschlossen/Crash.
+/// Puffert die letzten Werte, damit jede Aenderung den kombinierten Callback
+/// mit vollstaehigem Stand feuern kann (Muster wie `HostStatus`: Strings nur
+/// waehrend des Callbacks gueltig).
+struct HostMeta {
+    page_info_cb: Cell<Option<ServoPageInfoCallback>>,
+    page_info_data: Cell<*mut c_void>,
+    close_cb: Cell<Option<ServoCloseCallback>>,
+    close_data: Cell<*mut c_void>,
+    url: RefCell<Option<String>>,
+    title: RefCell<Option<Option<String>>>,
+    load_status: Cell<u32>,
+}
+
+impl HostMeta {
+    fn new() -> Self {
+        Self {
+            page_info_cb: Cell::new(None),
+            page_info_data: Cell::new(std::ptr::null_mut()),
+            close_cb: Cell::new(None),
+            close_data: Cell::new(std::ptr::null_mut()),
+            url: RefCell::new(None),
+            // Aeusseres Option: None = Titel wurde je gemeldet (Start = kein Titel).
+            title: RefCell::new(None),
+            load_status: Cell::new(0),
+        }
+    }
+
+    fn url_changed(&self, url: &str) {
+        *self.url.borrow_mut() = Some(url.to_owned());
+        self.fire_page_info();
+    }
+
+    fn title_changed(&self, title: Option<&str>) {
+        *self.title.borrow_mut() = Some(title.map(str::to_owned));
+        self.fire_page_info();
+    }
+
+    fn load_changed(&self, status: u32) {
+        self.load_status.set(status);
+        self.fire_page_info();
+    }
+
+    fn fire_page_info(&self) {
+        let Some(callback) = self.page_info_cb.get() else {
+            return;
+        };
+        let url = self.url.borrow().as_ref().map(|s| CString::new(s.as_str()).unwrap_or_default());
+        let title = self
+            .title
+            .borrow()
+            .as_ref()
+            .and_then(|t| t.as_ref())
+            .map(|s| CString::new(s.as_str()).unwrap_or_default());
+        let url_ptr = url.as_ref().map_or_else(std::ptr::null, |c| c.as_ptr());
+        let title_ptr = title.as_ref().map_or_else(std::ptr::null, |c| c.as_ptr());
+        callback(self.page_info_data.get(), url_ptr, title_ptr, self.load_status.get());
+    }
+
+    fn closed(&self, reason: Option<&str>) {
+        let Some(callback) = self.close_cb.get() else {
+            return;
+        };
+        let text = reason.map(|s| CString::new(s).unwrap_or_default());
+        let ptr = text.as_ref().map_or_else(std::ptr::null, |c| c.as_ptr());
+        callback(self.close_data.get(), ptr);
+    }
+}
+
 /// Positionseintrag fuer den Host; Layout-Mirror in der C#-Beispiel-App.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -313,6 +410,22 @@ pub type ServoContextMenuCallback = extern "C" fn(
 /// `status` ist UTF-8, **nur waehrend des Callbacks gueltig**; null bedeutet
 /// "Status zurueckgesetzt" (die Maus liegt nicht mehr auf einem Link).
 pub type ServoStatusCallback = extern "C" fn(user_data: *mut c_void, status: *const c_char);
+
+/// Host-Callback fuer Seiten-Info-Aenderungen. `url`/`title` sind UTF-8 und
+/// **nur waehrend des Callbacks gueltig** (null = noch nicht bekannt bzw. kein
+/// Titel); `load_status`: 0 Started, 1 HeadParsed, 2 Complete, 3 Stopped.
+pub type ServoPageInfoCallback = extern "C" fn(
+    user_data: *mut c_void,
+    url: *const c_char,
+    title: *const c_char,
+    load_status: u32,
+);
+
+/// Host-Callback, wenn die Seite sich per `window.close()` geschlossen hat
+/// (`reason` = null) oder der Inhalts-Prozess gecrasht ist (`reason` = Grund,
+/// UTF-8, nur waehrend des Callbacks gueltig). Der Host soll daraufhin
+/// `servo_webview_destroy` aufrufen.
+pub type ServoCloseCallback = extern "C" fn(user_data: *mut c_void, reason: *const c_char);
 
 /// Scroll-Zustands des Dokuments in CSS-Pixeln, abgefragt über JS (Servo malt
 /// selbst keine Scrollbar und liefert diese Werte nicht über die API).
@@ -370,6 +483,8 @@ pub struct ServoWebView {
     cursor: Rc<Cell<u32>>,
     /// Status-Text-Bridge (Link-Hover), Delegate und Export teilen die Instanz.
     status: Rc<HostStatus>,
+    /// Seiten-Metadaten-Bridge (URL/Titel/Ladestatus/close/crash).
+    meta: Rc<HostMeta>,
 }
 
 impl ServoWebView {
@@ -431,11 +546,13 @@ impl ServoWebView {
         let menu = Rc::new(HostMenu::new());
         let cursor = Rc::new(Cell::new(Cursor::Default as u32));
         let status = Rc::new(HostStatus::new());
+        let meta = Rc::new(HostMeta::new());
         let delegate = Rc::new(FrameDelegate {
             frame_ready: frame_ready.clone(),
             menu: menu.clone(),
             cursor: cursor.clone(),
             status: status.clone(),
+            meta: meta.clone(),
         });
 
         let mut builder = WebViewBuilder::new(
@@ -466,6 +583,7 @@ impl ServoWebView {
             menu,
             cursor,
             status,
+            meta,
         })
     }
 
@@ -782,6 +900,71 @@ pub unsafe extern "C" fn servo_webview_set_status_callback(
         let obj = &*handle;
         obj.status.callback.set(callback);
         obj.status.user_data.set(if callback.is_some() {
+            user_data
+        } else {
+            std::ptr::null_mut()
+        });
+    }));
+    if result.is_err() {
+        return -3;
+    }
+    0
+}
+
+// ---------------------------------------------------------------------------
+// Seiten-Metadaten: URL/Titel/Ladestatus an den Host, close/crash als Signal
+// ---------------------------------------------------------------------------
+
+/// Registriert den Callback fuer Seiten-Info-Aenderungen (`NULL` = abmelden).
+/// Feuern synchron im `pump` bei URL-, Titel- oder Ladestatus-Aenderung.
+/// Rueckgabe: 0 = ok.
+///
+/// # Safety
+/// `callback` muss ein gueltiger Funktionszeiger (oder null) sein; `user_data`
+/// wird unveraendert an den Callback weitergegeben und muss dort gueltig sein,
+/// solange es registriert ist.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_set_page_info_callback(
+    handle: *mut ServoWebView,
+    callback: Option<ServoPageInfoCallback>,
+    user_data: *mut c_void,
+) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.meta.page_info_cb.set(callback);
+        obj.meta.page_info_data.set(if callback.is_some() {
+            user_data
+        } else {
+            std::ptr::null_mut()
+        });
+    }));
+    if result.is_err() {
+        return -3;
+    }
+    0
+}
+
+/// Registriert den Callback fuer `window.close()`/Absturz des Seitenprozesses
+/// (`NULL` = abmelden). Rueckgabe: 0 = ok.
+///
+/// # Safety
+/// wie bei `servo_webview_set_page_info_callback`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_set_close_callback(
+    handle: *mut ServoWebView,
+    callback: Option<ServoCloseCallback>,
+    user_data: *mut c_void,
+) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.meta.close_cb.set(callback);
+        obj.meta.close_data.set(if callback.is_some() {
             user_data
         } else {
             std::ptr::null_mut()
