@@ -25,6 +25,7 @@ Ziel: erster Teil des Delegate-Punkts — „Title/URL-Änderungen, close“.
 - **Entfernt** die dokumentierte Grenze „`Url` ändert sich bei Seiten-Navigation nicht“.
 - **Verifikation**: servo.org → Titel im Fenster; Klick auf Link → URL/Titel aktualisiert.
 - Risiko: gering (Pattern existiert).
+- Umsetzung: Commit `3f21bd4`.
 
 ## P2 — Zoom per Strg+Wheel ✅
 
@@ -32,6 +33,7 @@ Ziel: erster Teil des Delegate-Punkts — „Title/URL-Änderungen, close“.
   Ereignis wird **nicht** an Servo weitergereicht (sonst doppelte Wirkung); Tastatur-Pfad
   bleibt. README-Featureliste + embedding.md-Zoom-Abschnitt nachziehen.
 - Verifikation: automatisiert (Scrollbar-Range als Zoom-Beweis, wie bisher).
+- Umsetzung: Commit `3eff496`.
 
 ## P3 — Bridge: Embedder-Controls (Select-Dropdown, Tooltip, JS-Dialoge) ✅
 
@@ -72,7 +74,7 @@ generalisiert:
   (mit Optgroup/deaktivierter Zeile) → Titel `S:0` (JS `change` feuert),
   `alert` → `A:ok`, `confirm` → `C:false`, `prompt` → `P:hi`,
   `<img alt>`-Hover → Tooltip-Fenster. Alle Punkte grün, Host danach lebend.
-
+- Umsetzung: Commit `9340bf8`.
 
 ## P4 — Pump bedarfsgesteuert statt starr 60 Hz („vsync-artig“) ⬜
 
