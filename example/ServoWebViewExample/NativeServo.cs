@@ -209,6 +209,18 @@ namespace ServoWebViewExample
         public static extern int servo_webview_set_fullscreen_callback(
             IntPtr handle, FullscreenCallback? callback, IntPtr userData);
 
+        /// <summary>
+        /// Wird aus dem Pump-Aufruf (UI-Thread) heraus aufgerufen, wenn die Seite
+        /// ein neues Fenster oeffnen will (window.open, target=_blank). Servo
+        /// liefert dazu keine URL; die Anfrage wird verworfen.
+        /// </summary>
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void NewWindowCallback(IntPtr userData);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_new_window_callback(
+            IntPtr handle, NewWindowCallback? callback, IntPtr userData);
+
         // --- Embedder-Controls: Dropdown / Tooltip / JS-Dialog ---
         /// <summary>Mirror von <c>ServoSelectOption</c> (rust/src/lib.rs, #[repr(C)]).</summary>
         [StructLayout(LayoutKind.Sequential)]

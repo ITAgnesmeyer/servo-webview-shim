@@ -39,6 +39,9 @@ namespace ServoWebViewExample
             };
             _webView.InitializationFailed += (_, _) =>
                 Text = "Servo konnte nicht initialisiert werden!";
+            // Fenster-Anfrage (window.open/_blank): Zähler im Titel — die Anfrage
+            // selbst hat der Shim schon verworfen, URL liefert Servo nicht.
+            _webView.NewWindowRequested += () => { _newWindowCount++; RefreshTitle(); };
         }
 
         protected override void OnShown(EventArgs e)
@@ -50,13 +53,15 @@ namespace ServoWebViewExample
 
         private string? _pageTitle;
         private string? _hoverUrl;
+        private int _newWindowCount;
 
-        /// <summary>Titel-Show: Hover-URL vor Seitentitel vor Basis-Titel.</summary>
+        /// <summary>Titel-Show: Hover-URL vor Seitentitel vor Basis-Titel; N:&lt;n&gt; = verworfene Fenster-Anfragen.</summary>
         private void RefreshTitle()
         {
-            Text = _hoverUrl is not null ? $"{_baseTitle} - {_hoverUrl}"
-                : _pageTitle is not null ? $"{_baseTitle} - {_pageTitle}"
-                : _baseTitle;
+            string marker = _newWindowCount > 0 ? $"N:{_newWindowCount} " : "";
+            Text = _hoverUrl is not null ? $"{_baseTitle} - {marker}{_hoverUrl}"
+                : _pageTitle is not null ? $"{_baseTitle} - {marker}{_pageTitle}"
+                : $"{_baseTitle}{(marker.Length > 0 ? " - " + marker.TrimEnd() : "")}";
         }
     }
 }

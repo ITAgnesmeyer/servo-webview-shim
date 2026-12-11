@@ -41,6 +41,7 @@ namespace ServoWebViewExample
         private NativeServo.PageInfoCallback? _pageInfoCallback;
         private NativeServo.CloseCallback? _closeCallback;
         private NativeServo.FullscreenCallback? _fullscreenCallback;
+        private NativeServo.NewWindowCallback? _newWindowCallback;
         // Embedder-Controls (P3): Dropdown/Tooltip/Dialog-Delegate + Zustand.
         private NativeServo.SelectCallback? _selectCallback;
         private NativeServo.TooltipCallback? _tooltipCallback;
@@ -106,6 +107,14 @@ namespace ServoWebViewExample
         /// Laeuft auf dem UI-Thread.
         /// </summary>
         public event Action<bool>? FullScreenToggled;
+
+        /// <summary>
+        /// Die Seite will ein neues Fenster oeffnen (`window.open`, `target=_blank`).
+        /// Die Anfrage wird verworfen (kein zweites WebView; Servo liefert dazu
+        /// keine URL). Laeuft auf dem UI-Thread; der Host kann z. B. extern den
+        /// Standardbrowser anzeigen — die URL ist dann unbekannt.
+        /// </summary>
+        public event Action? NewWindowRequested;
 
         /// <summary>Seitentitel der aktuell geladenen Seite (null = noch keiner).</summary>
         public string? PageTitle => _pageTitle;
@@ -249,6 +258,10 @@ namespace ServoWebViewExample
             _fullscreenCallback = OnFullscreenChanged;
             NativeServo.servo_webview_set_fullscreen_callback(_webView, _fullscreenCallback, IntPtr.Zero);
 
+            // Neues Fenster (window.open/_blank): nur Event, Anfrage verwirft der Shim.
+            _newWindowCallback = OnNewWindowRequested;
+            NativeServo.servo_webview_set_new_window_callback(_webView, _newWindowCallback, IntPtr.Zero);
+
             // Embedder-Controls: <select>-Dropdowns, HTML-Tooltips, JS-Dialoge.
             _selectCallback = OnSelectRequested;
             NativeServo.servo_webview_set_select_callback(_webView, _selectCallback, IntPtr.Zero);
@@ -273,6 +286,7 @@ namespace ServoWebViewExample
             NativeServo.servo_webview_set_page_info_callback(_webView, null, IntPtr.Zero);
             NativeServo.servo_webview_set_close_callback(_webView, null, IntPtr.Zero);
             NativeServo.servo_webview_set_fullscreen_callback(_webView, null, IntPtr.Zero);
+            NativeServo.servo_webview_set_new_window_callback(_webView, null, IntPtr.Zero);
             // Noch im Vollbild zerstört? Fenster vorher zuruecksetzen.
             if (_isFullScreen)
             {
@@ -1094,6 +1108,22 @@ namespace ServoWebViewExample
                 // Umschalten aus dem Pump-Stack heraus haette Reentrancy-Risiken
                 // (WM_SIZE -> Layout -> pump); ueber die Queue ist das sauber.
                 BeginInvoke(() => SetFullScreen(on));
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+
+        /// <summary>Ruft der Shim aus dem Pump-Aufruf (UI-Thread) auf.</summary>
+        private void OnNewWindowRequested(IntPtr userData)
+        {
+            if (IsDisposed || !IsHandleCreated)
+            {
+                return;
+            }
+            try
+            {
+                BeginInvoke(() => NewWindowRequested?.Invoke());
             }
             catch (InvalidOperationException)
             {

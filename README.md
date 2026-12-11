@@ -13,7 +13,9 @@ Rechtsklick-Kontextmenü (Einträge von Servo, Popup vom Host), Hover-Mauszeiger
 (Hand über Links, I-Beam über Text), Link-Hover-Event (Ziel-URL als Status-Text,
 z. B. für Statusleiste oder Fenstertitel), Seiten-Metadaten (URL/Titel/Ladestatus
 folgen der Navigation per Events), `window.close()`/Crash-Signal, Zoom
-(Strg +/-/0 und Strg+Mausrad), Resize und DPI-Wechsel.
+(Strg +/-/0 und Strg+Mausrad), Resize und DPI-Wechsel, Vollbild
+(`requestFullscreen`/Esc), `<select>`-Dropdowns, Tooltips und `alert`/
+`confirm`/`prompt`-Dialoge sowie Tastatur-Wiederholung und IME-Komposition.
 
 **Status:** funktionsfähiger Prototyp. Rendering, Navigation (inkl. HTTPS),
 Scrollen, Kontextmenü und Tastatureingabe sind getestet; es gibt **keine**
@@ -130,13 +132,15 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   Abbruch). Zwei Grenzen dabei: Servo bridgt für Tooltips nur Alt-Texte von
   `<img>`-Elementen (das `title`-Attribut löst nichts aus), und ein Dropdown
   schließt sich beim Öffnen selbst (upstream servo/servo#50239) — das Beispiel
-  öffnet es deshalb per Zweit-Klick. `window.open` ist noch nicht gebridgt.
-  Gebridgte Delegate-Pfade sonst: Hover-Mauszeiger
+  öffnet es deshalb per Zweit-Klick. Neue Fenster (`window.open`/`target=_blank`)
+  werden als Event gemeldet und bewusst verworfen — Servo liefert bei der
+  Anfrage keine URL. Gebridgte Delegate-Pfade sonst: Hover-Mauszeiger
   (`notify_cursor_changed`), Status-Text/Link-Hover
   (`notify_status_text_changed`), URL/Titel/Ladestatus
   (`notify_url_changed`/`notify_page_title_changed`/`notify_load_status_changed`),
   close und Crash (`notify_closed`/`notify_crashed`), Vollbild
-  (`notify_fullscreen_state_changed`; die Esc-Taste handled der Host per `servo_webview_exit_fullscreen`).
+  (`notify_fullscreen_state_changed`; die Esc-Taste handled der Host per `servo_webview_exit_fullscreen`),
+  Fenster-Anfragen (`request_create_new`).
 - Zoom: Tastatur (Strg +/-/0) und Strg+Mausrad sind angebunden. Eigenen
   Menü-Eintrag kann der Host über die öffentlichen `ZoomIn/Out/Reset`-Methoden
   selbst bauen; Pinch-Gesten (`InputEvent::Gesture`) sind nicht gebridgt. Der

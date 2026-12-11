@@ -131,13 +131,20 @@ generalisiert:
 - Risiko: gering.
 - Umsetzung: Commit `baf43cb`.
 
-## P7 — `window.open` / `request_create_new` ⬜
+## P7 — `window.open` / `request_create_new` ✅
 
-- **Shim**: Delegate-Methode → Host-Callback (URL); Request wird bewusst **ignoriert**
-  (Servo öffnet dann kein zweites WebView), Export `servo_webview_set_new_window_callback`.
-- **Host**: Event `NewWindowRequested(url)`; Control öffnet standardmäßig im **gleichen**
-  View (Browser-„Tab verwerfen“-äquivalent), Host kann verwerfen/extern öffnen.
-- Verifikation: `target=_blank`-Link auf Testseite.
+- **Shim**: `WebViewDelegate::request_create_new` implementiert — informiert
+  den Host-Callback (`servo_webview_set_new_window_callback`) und lässt den
+  Request dann verfallen (Responder antwortet `None`, Servo öffnet nichts).
+- **Host**: Event `NewWindowRequested`; das Beispiel zählt die Anfragen im
+  Titel (`N:<n>`). Abweichung vom Plan: **eine URL liefert Servo bei der
+  Anfrage nicht mit** (`AllowOpeningWebView` enthält nur die Opener-ID), daher
+  kein „öffnen im gleichen View“ — die Anfrage wird verworfen, der Host kann
+  URL-los reagieren.
+- Verifikation: Rauchtest `p7_smoke.ps1` — `target=_blank`-Link und
+  `window.open()`-Button erhöhen den Zähler (N:1/N:2), `window.open()` gibt
+  `null` zurück, es entsteht genau ein Fenster; P3-P6-Rauchtests grün.
+- Doku: embedding.md (ABI-Zeile + Abschnitt), README-Grenze aktualisiert.
 
 ## P8 — Multi-WebView pro Prozess (getestet statt „ungetestet“) ⬜
 

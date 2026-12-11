@@ -35,6 +35,7 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 | `servo_webview_set_fullscreen_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für Vollbild-Wechsel der Seite: `cb(user_data, fullscreen)`, `1` = verlangt (`requestFullscreen`), `0` = verlassen (`NULL` = abmelden). `0` = OK. |
 | `servo_webview_fullscreen(handle) -> int` | `1` = die Seite ist im Vollbild (`notify_fullscreen_state_changed`), sonst `0`. `<0` = Fehler. |
 | `servo_webview_exit_fullscreen(handle) -> int` | Seite verlässt das Vollbild (Embedder-Pendant zur Esc-Taste, die Servo nicht selbst belegt); der Delegate meldet danach `false`. `0` = OK. |
+| `servo_webview_set_new_window_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback (`cb(user_data)`, ohne Argument), wenn die Seite ein neues Fenster öffnen will (`window.open`, `target=_blank`); die Anfrage wird verworfen (`NULL` = abmelden). `0` = OK. |
 | `servo_webview_set_context_menu_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für Rechtsklick-Menüs (`NULL` = abmelden). `0` = OK. |
 | `servo_webview_context_menu_select(handle, action_id) -> int` | Antwort auf das offene Menü: Index des gewählten Eintrags, `<0` = abgebrochen. `0` = OK, `1` = kein Menü offen. |
 | `servo_webview_set_select_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für `<select>`-Dropdowns (`NULL` = abmelden). `0` = OK. |
@@ -156,6 +157,22 @@ das Beispiel ruft bei Esc im Vollbild `servo_webview_exit_fullscreen()` auf —
 das löst auf der Seite das normale `fullscreenchange`-Event und dem Host-
 Callback `false` aus. Das Control stellt beim Verlassen (auch beim Abbau im
 Vollbild) exakt den vorigen Fensterzustand wieder her.
+
+## Neues Fenster (`window.open`, `target=_blank`)
+
+Will die Seite ein neues Fenster öffnen (JS `window.open` oder ein
+`target=_blank`-Link), ruft Servo `WebViewDelegate::request_create_new` mit
+einem Eröffnungs-Request. Der Shim informiert den Host über den mit
+`servo_webview_set_new_window_callback` registrierten Callback und lässt den
+Request dann verfallen — der Responder antwortet automatisiert mit „kein
+neues WebView", Servo öffnet also nichts.
+
+**Grenze:** Servos Nachricht trägt keine Ziel-URL (die bleibt im Script-Thread
+bzw. Constellation), das Event ist daher URL-los. Der Beispiel-Host zählt die
+Anfragen nur im Fenstertitel (`N:<n>`); ein richtiger Host könnte sie
+stillschweigend verwerfen oder (URL-los) etwas Sinnvolles tun. Ein echtes
+zweites WebView pro Anfrage wäre möglich (`CreateNewWebViewRequest::builder`),
+ist hier aber bewusst nicht vorgesehen.
 
 ## Link-Hover (Status-Text)
 

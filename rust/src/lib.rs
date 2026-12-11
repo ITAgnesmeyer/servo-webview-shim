@@ -24,10 +24,10 @@ use raw_window_handle::{
     RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle, WindowHandle,
 };
 use servo::{
-    Code, ContextMenu, ContextMenuAction, ContextMenuItem, Cursor, DevicePoint, EmbedderControl,
-    EmbedderControlId, ImeEvent, InputEvent, JSValue, Key, KeyState, KeyboardEvent, LoadStatus,
-    Location, MouseButton as ServoMouseButton, MouseButtonAction, MouseButtonEvent,
-    MouseLeftViewportEvent, MouseMoveEvent, Modifiers, NamedKey, RenderingContext,
+    Code, ContextMenu, ContextMenuAction, ContextMenuItem, CreateNewWebViewRequest, Cursor,
+    DevicePoint, EmbedderControl, EmbedderControlId, ImeEvent, InputEvent, JSValue, Key, KeyState,
+    KeyboardEvent, LoadStatus, Location, MouseButton as ServoMouseButton, MouseButtonAction,
+    MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, Modifiers, NamedKey, RenderingContext,
     SelectElementOptionOrOptgroup, Servo, ServoBuilder, SimpleDialog, WebView, WebViewBuilder,
     WebViewDelegate, WheelDelta, WheelEvent, WheelMode, WebViewPoint, WindowRenderingContext,
 };
@@ -69,7 +69,8 @@ impl HasWindowHandle for HostWindow {
 /// (wird in `servo_webview_pump` abgearbeitet), leitet Kontextmenue- und
 /// Schliess-Anfragen an die Host-Bruecke (`HostMenu`) weiter, fuehrt den
 /// Cursor-Wunsch der Seite nach, meldet Status-Text-Aenderungen (Link-Hover)
-/// an `HostStatus` und Vollbild-Wechsel an `HostFullscreen`.
+/// an `HostStatus`, Vollbild-Wechsel an `HostFullscreen` und informiert
+/// `HostNewWindow` bei `window.open`-Anfragen.
 struct FrameDelegate {
     frame_ready: Rc<Cell<bool>>,
     menu: Rc<HostMenu>,
@@ -79,6 +80,7 @@ struct FrameDelegate {
     controls: Rc<HostControls>,
     animating: Rc<Cell<bool>>,
     fullscreen: Rc<HostFullscreen>,
+    new_window: Rc<HostNewWindow>,
 }
 
 impl WebViewDelegate for FrameDelegate {
@@ -100,6 +102,14 @@ impl WebViewDelegate for FrameDelegate {
     fn notify_fullscreen_state_changed(&self, _webview: WebView, is_fullscreen: bool) {
         // requestFullscreen()/Esc der Seite: der Host blendet das Fenster um.
         self.fullscreen.changed(is_fullscreen);
+    }
+
+    fn request_create_new(&self, _parent_webview: WebView, request: CreateNewWebViewRequest) {
+        // window.open()/target=_blank: Host informieren, dann die Anfrage
+        // bewusst verfallen lassen (der Responder antwortet beim Drop auf
+        // None) — Servo oeffnet kein zweites WebView.
+        self.new_window.fired();
+        drop(request);
     }
 
     fn notify_status_text_changed(&self, _webview: WebView, status: Option<String>) {
@@ -639,6 +649,29 @@ impl HostFullscreen {
     }
 }
 
+/// Bruecke fuer `window.open`/`target=_blank`-Anfragen: meldet es dem Host und
+/// laesst die Anfrage bewusst verfallen (Servo oeffnet dann kein zweites
+/// WebView). Eine Ziel-URL enthaelt Servos Nachricht nicht.
+struct HostNewWindow {
+    callback: Cell<Option<ServoNewWindowCallback>>,
+    user_data: Cell<*mut c_void>,
+}
+
+impl HostNewWindow {
+    fn new() -> Self {
+        Self {
+            callback: Cell::new(None),
+            user_data: Cell::new(std::ptr::null_mut()),
+        }
+    }
+
+    fn fired(&self) {
+        if let Some(callback) = self.callback.get() {
+            callback(self.user_data.get());
+        }
+    }
+}
+
 /// Seiten-Metadaten-Bridge (URL/Titel/Ladestatus) plus Geschlossen/Crash.
 /// Puffert die letzten Werte, damit jede Aenderung den kombinierten Callback
 /// mit vollstaehigem Stand feuern kann (Muster wie `HostStatus`: Strings nur
@@ -753,6 +786,11 @@ pub type ServoPageInfoCallback = extern "C" fn(
 /// 0 = verlassen (Esc/Ausstoßen der Seite). Laeuft auf dem Host-Thread.
 pub type ServoFullscreenCallback = extern "C" fn(user_data: *mut c_void, fullscreen: i32);
 
+/// Host-Callback, wenn die Seite ein neues Fenster oeffnen will (`window.open`,
+/// `target=_blank`). Servo liefert dazu keine URL; die Anfrage wird bewusst
+/// verworfen. Laeuft auf dem Host-Thread.
+pub type ServoNewWindowCallback = extern "C" fn(user_data: *mut c_void);
+
 /// Host-Callback, wenn die Seite sich per `window.close()` geschlossen hat
 /// (`reason` = null) oder der Inhalts-Prozess gecrasht ist (`reason` = Grund,
 /// UTF-8, nur waehrend des Callbacks gueltig). Der Host soll daraufhin
@@ -860,6 +898,8 @@ pub struct ServoWebView {
     /// Vollbild-Bridge (`notify_fullscreen_state_changed`), Delegate und
     /// Exporte teilen die Instanz.
     fullscreen: Rc<HostFullscreen>,
+    /// Bridge fuer `window.open`-Anfragen (`request_create_new`).
+    new_window: Rc<HostNewWindow>,
 }
 
 impl ServoWebView {
@@ -925,6 +965,7 @@ impl ServoWebView {
         let controls = Rc::new(HostControls::new());
         let animating = Rc::new(Cell::new(false));
         let fullscreen = Rc::new(HostFullscreen::new());
+        let new_window = Rc::new(HostNewWindow::new());
         let delegate = Rc::new(FrameDelegate {
             frame_ready: frame_ready.clone(),
             menu: menu.clone(),
@@ -934,6 +975,7 @@ impl ServoWebView {
             controls: controls.clone(),
             animating: animating.clone(),
             fullscreen: fullscreen.clone(),
+            new_window: new_window.clone(),
         });
 
         let mut builder = WebViewBuilder::new(
@@ -968,6 +1010,7 @@ impl ServoWebView {
             controls,
             animating,
             fullscreen,
+            new_window,
         })
     }
 
@@ -1427,6 +1470,38 @@ pub unsafe extern "C" fn servo_webview_set_fullscreen_callback(
         let obj = &*handle;
         obj.fullscreen.callback.set(callback);
         obj.fullscreen.user_data.set(if callback.is_some() {
+            user_data
+        } else {
+            std::ptr::null_mut()
+        });
+    }));
+    if result.is_err() {
+        return -3;
+    }
+    0
+}
+
+/// Registriert den Callback, wenn die Seite ein neues Fenster oeffnen will
+/// (`window.open`, `target=_blank`; `NULL` = abmelden). Rueckgabe: 0 = ok.
+///
+/// Hinweis: Servo uebertraegt bei der Anfrage keine Ziel-URL; der Shim laesst
+/// die Anfrage standardmaessig verfallen, es oeffnet sich kein zweites Fenster.
+///
+/// # Safety
+/// wie bei `servo_webview_set_close_callback`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_set_new_window_callback(
+    handle: *mut ServoWebView,
+    callback: Option<ServoNewWindowCallback>,
+    user_data: *mut c_void,
+) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.new_window.callback.set(callback);
+        obj.new_window.user_data.set(if callback.is_some() {
             user_data
         } else {
             std::ptr::null_mut()
