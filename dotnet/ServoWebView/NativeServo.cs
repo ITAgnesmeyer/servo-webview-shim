@@ -282,5 +282,27 @@ namespace ServoWebView
         public static extern int servo_webview_dialog_response(
             IntPtr handle, uint controlId, int accepted,
             [MarshalAs(UnmanagedType.LPUTF8Str)] string? text);
+
+        // --- JS-Auswertung vom Host (P11) ---
+
+        /// <summary>Laesst das Script im aktiven Dokument auswerten (asynchron).
+        /// Rueckgabe = Auswertungs-Id (&gt;= 1; 0 = abgelehnt). Das Ergebnis kommt
+        /// genau einmal in einem spaeteren Pump-Aufruf (UI-Thread) beim
+        /// registrierten Callback an.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern ulong servo_webview_evaluate_js(
+            IntPtr handle,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string script);
+
+        /// <summary>Wird aus dem Pump-Aufruf (UI-Thread) heraus aufgerufen;
+        /// jsonUtf8 = Payload als UTF-8 ({"ok":true,"undefined":bool,"value":...}
+        /// bzw. {"ok":false,"kind":...}), gueltig NUR waehrend des Callbacks.</summary>
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void EvalCallback(
+            IntPtr userData, ulong evalId, int ok, IntPtr jsonUtf8);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_eval_callback(
+            IntPtr handle, EvalCallback? callback, IntPtr userData);
     }
 }

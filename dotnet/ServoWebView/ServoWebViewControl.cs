@@ -46,6 +46,9 @@ namespace ServoWebView
         private NativeServo.SelectCallback? _selectCallback;
         private NativeServo.TooltipCallback? _tooltipCallback;
         private NativeServo.DialogCallback? _dialogCallback;
+        // JS-Auswertung (P11): Delegate mit Lebenszeit + offene Tasks pro Id.
+        private NativeServo.EvalCallback? _evalCallback;
+        private readonly Dictionary<ulong, TaskCompletionSource<ServoJsResult>> _pendingEvals = new();
         private ToolStripDropDown? _selectPopup;
         private uint _selectId;
         private bool _selectAnswered;
@@ -274,6 +277,10 @@ namespace ServoWebView
             NativeServo.servo_webview_set_tooltip_callback(_webView, _tooltipCallback, IntPtr.Zero);
             _dialogCallback = OnDialogRequested;
             NativeServo.servo_webview_set_dialog_callback(_webView, _dialogCallback, IntPtr.Zero);
+
+            // JS-Auswertung vom Host: Ergebnis-Callback laeuft im pump (P11).
+            _evalCallback = OnEvalResult;
+            NativeServo.servo_webview_set_eval_callback(_webView, _evalCallback, IntPtr.Zero);
         }
 
         private void DestroyWebView()
@@ -300,6 +307,14 @@ namespace ServoWebView
             NativeServo.servo_webview_set_select_callback(_webView, null, IntPtr.Zero);
             NativeServo.servo_webview_set_tooltip_callback(_webView, null, IntPtr.Zero);
             NativeServo.servo_webview_set_dialog_callback(_webView, null, IntPtr.Zero);
+            // JS-Auswertung: abmelden (nachlaufende Ergebnisse verwirft der Shim)
+            // und offene Tasks abbrechen, bevor das Handle unter ihnen weggeht.
+            NativeServo.servo_webview_set_eval_callback(_webView, null, IntPtr.Zero);
+            foreach (var pending in _pendingEvals.Values)
+            {
+                pending.TrySetCanceled();
+            }
+            _pendingEvals.Clear();
             NativeServo.servo_webview_destroy(_webView);
             _webView = IntPtr.Zero;
             _lastCursorCode = int.MinValue;
@@ -1600,6 +1615,101 @@ namespace ServoWebView
             if (e.Shift) m |= 2;
             if (e.Alt) m |= 4;
             return m;
+        }
+
+        // -------------------------------------------------------------------
+        // JS-Auswertung vom Host (P11)
+        // -------------------------------------------------------------------
+
+        /// <summary>
+        /// Wertet ein Script im aktiven Dokument asynchron aus und liefert das
+        /// Ergebnis (Servo serialisiert Werte WebDriver-artig: Primitive, Arrays
+        /// und Objekte als JSON; DOM-Knoten und Funktionen nur als Platzhalter).
+        /// Der Aufruf ist thread-safe: er holt sich intern den UI-Thread; das
+        /// Ergebnis erreicht den Shim im regulaeren Pump. Laeuft gerade eine
+        /// Navigation, meldet das Ergebnis den Fehlerzweck "webview-not-ready" -
+        /// die Task endet in jedem Fall, blockiert aber nie.
+        /// </summary>
+        public Task<ServoJsResult> EvaluateJavaScriptAsync(string script)
+        {
+            ArgumentNullException.ThrowIfNull(script);
+            if (!HasWebView)
+            {
+                return Task.FromResult(ServoJsResult.ControlNotReady);
+            }
+            if (!InvokeRequired)
+            {
+                return EvaluateOnUiThread(script);
+            }
+            var outer = new TaskCompletionSource<ServoJsResult>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                BeginInvoke(new Action(() =>
+                {
+                    if (!HasWebView)
+                    {
+                        outer.TrySetResult(ServoJsResult.ControlNotReady);
+                        return;
+                    }
+                    EvaluateOnUiThread(script).ContinueWith(
+                        static (task, state) =>
+                        {
+                            var target = (TaskCompletionSource<ServoJsResult>)state!;
+                            if (task.IsFaulted)
+                            {
+                                target.TrySetException(task.Exception!.InnerExceptions);
+                            }
+                            else if (task.IsCanceled)
+                            {
+                                target.TrySetCanceled();
+                            }
+                            else
+                            {
+                                target.TrySetResult(task.Result);
+                            }
+                        },
+                        outer,
+                        CancellationToken.None,
+                        TaskContinuationOptions.None,
+                        TaskScheduler.Default);
+                }));
+            }
+            catch (InvalidOperationException)
+            {
+                // Handle genau jetzt entsorgt worden - View gilt dann als nicht bereit.
+                outer.TrySetResult(ServoJsResult.ControlNotReady);
+            }
+            return outer.Task;
+        }
+
+        /// <summary>Startet die Auswertung auf dem UI-Thread (Pump-Takt erledigt den Rest).</summary>
+        private Task<ServoJsResult> EvaluateOnUiThread(string script)
+        {
+            ulong id = NativeServo.servo_webview_evaluate_js(_webView, script);
+            if (id == 0)
+            {
+                return Task.FromResult(ServoJsResult.Rejected);
+            }
+            var tcs = new TaskCompletionSource<ServoJsResult>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            _pendingEvals[id] = tcs;
+            return tcs.Task;
+        }
+
+        /// <summary>Ruft der Shim aus dem Pump-Aufruf (UI-Thread) auf: schliesst
+        /// die Task zu dieser Auswertungs-Id ab. Doppelte oder abgebrochene Ids
+        /// (Control schon entsorgt) werden ignoriert.</summary>
+        private void OnEvalResult(IntPtr userData, ulong evalId, int ok, IntPtr jsonUtf8)
+        {
+            if (!_pendingEvals.Remove(evalId, out var tcs))
+            {
+                return;
+            }
+            string json = jsonUtf8 != IntPtr.Zero
+                ? Marshal.PtrToStringUTF8(jsonUtf8) ?? string.Empty
+                : string.Empty;
+            tcs.TrySetResult(ServoJsResult.FromPayload(json));
         }
     }
 }
