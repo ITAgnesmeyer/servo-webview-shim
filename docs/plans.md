@@ -200,35 +200,68 @@ generalisiert:
   - Packaging-Test in CI (paketieren + Install in Frisch-Projekt), Feed-Wahl
     (nuget.org vs. GitHub Packages), Versionierung zusammen mit dem Shim-ABI.
 
-## P11 — JavaScript aus dem Control auswerten ⬜
+## P11 — JavaScript aus dem Control auswerten 🟨
 
-- **Machbarkeit geklärt (Dez 2026, Quellenlage geprüft, nichts umgesetzt):**
+- **Machbarkeit geklärt (Dez 2026, Quellenlage geprüft):**
   Servo liefert `WebView::evaluate_javascript(script, callback)` (webview.rs
   ~750) — asynchron per Closure, Ergebnis `Result<JSValue,
   JavaScriptEvaluationError>`. Identisch im Checkout-Pin `5ea3cfe82a7` wie im
   crates.io-Paket `servo-0.9.0` (`registry-dep`). Läuft im Realm des aktiven
   Dokuments; ein `alert()` dabei nutzt die bestehende Dialog-Pipeline.
-- Umsetzungsidee: Shim-Export `servo_webview_evaluate_js(handle, script) ->
-  eval_id` + Ergebnis-Notify im bestehenden Pump-/Delegate-Stil; im Control
-  `Task<JsResult> EvaluateJavaScriptAsync(string)` per TaskCompletionSource.
-- Grenzen: Seite muss ready sein (sonst `WebViewNotReady`); Werte werden
-  WebDriver-artig serialisiert (primitives/Array/Object ok, DOM-Knoten und
-  Funktionen nur als Referenz-Attrappen).
+- **Design (aus Quellenstudie constellation.rs:1665/script_thread.rs:4622/
+  javascript_evaluator.rs):**
+  - ABI: `servo_webview_evaluate_js(handle, script) -> u64` (Id, 0 =
+    Ablehnung) und `servo_webview_set_eval_callback(handle, cb, user_data)`
+    mit `cb(user_data, id, ok, json)`; `json` nur während des Callbacks
+    gültig (Konvention wie Status/PageInfo).
+  - Payloaddaten als JSON: Erfolg `{"ok":true,"undefined":bool,"value":…}`,
+    Fehler `{"ok":false,"kind":"document-not-found|compilation|evaluation|
+    internal|webview-not-ready|serialization","message":…,"filename":…,
+    "line":…,"column":…,"stack":…}`; DOM-Referenzen `{"node":"…"}`.
+    Mapping des `JSValue` von Hand (nicht serde-getaggnet), `serde_json` im
+    Shim.
+  - Threads/Firing: Callback läuft im Engine-Eventloop, also während
+    `pump` auf dem UI-Thread; der Abschluss erfolgt **genau einmal** (beide
+    Fehlerpfade — keine Pipeline, toter Event-Loop — senden `Finish…` an den
+    Evaluator zurück, der das Pending-entry entfernt).
+  - .NET: `Task<ServoJsResult> EvaluateJavaScriptAsync(string script)`;
+    `TaskCompletionSource` pro Id (Dictionary); beim Control-Abbau offene
+    Tasks cancellen. `ServoJsResult`: `IsSuccess`, `IsUndefined`, `Value`
+    (JsonElement), `ErrorKind`, `Message`, `Stack`.
+- Umsetzung: Shim-Brücke (Commit `?`), .NET-Seite (Commit `?`).
 
-## P12 — Message-Kanal à la WebView2 (`chrome.webview`) ⬜
+## P12 — Message-Kanal à la WebView2 (`chrome.webview`) 🟨
 
 - **Machbarkeit geklärt:** Servo hat keinen Host↔Seite-Message-Kanal;
   baubar auf P11 plus `UserContentManager.add_script(UserScript)` — Servos
-  Script-Injection pro Dokument.
-- Plan: injiziertes Bridge-Skript baut `window.chrome.webview` nach
-  (`postMessage`/`postMessageAsJson`, `message`-Event), damit WebView2-seitiger
-  Web-Code nahezu unverändert läuft. Host→Seite per `evaluate_javascript`,
-  Seite→Host über eine Queue, die bei schnellen Pump-Ticks abgeholt wird
-  (praktische Push-Latenz, technisch Polling).
-- Grenzen: Transport über JSON (kein strukturiertes Klonen, keine
-  Transferables); Zustellung hängt am laufenden Pump (Stau während
-  Modal-Dialogen); Fassade zuerst in allen Frames an (per-URI-Abschaltung wäre
-  Control-Konfiguration).
+  Script-Injection pro Dokument (Re-Exporte `servo::UserScript`,
+  `servo::UserContentManager` bestätigt; `WebView::user_content_manager()`).
+- **Design:**
+  - ABI: `servo_webview_add_user_script(handle, source) -> u32` (Id; 0 =
+    Fehler) und `servo_webview_remove_user_script(handle, id)`; Injection
+    läuft zur Laufzeit des jeweiligen Dokuments an, sobald dessen `head`
+    existiert (dom/userscripts.rs: `load_script` → Delayed-Task) —
+    Skripte im `head` der Seite können der Fassade also zuvorkommen;
+    Protokoll dazu: Brückenskript ist idempotent (`__servoBridge`-Flag).
+  - Bridge-Skript (C#-Konstante, pro View via add_user_script + einmaligem
+    Eval in die already live Seite): definiert `window.chrome.webview` mit
+    `postMessage(object)` / `postMessageAsJson(string)` (pushen `{"v":…}`
+    JSON-Zeichenketten in `window.__servoHostQueue`) sowie
+    `addEventListener/removeEventListener/_recv` für den `message`-Event.
+  - Host→Seite: `evaluate_js` mit Aufruf von `chrome.webview._recv(<json>)`.
+  - Seite→Host: Poll `__servoHostQueue.splice(0)` im schnellen Pump-Takt;
+    Rückgabe = Array von JSON-Dokumenten → `WebMessageReceived(ServoJson:
+    JsonElement)` pro Eintrag. Latenz = ein Pump-Tick; Stau nur, solange der
+    Pump steht (Modal-Dialoge).
+  - Control-API: `bool EnableHostMessaging` (default an), Event
+    `WebMessageReceived`, `PostWebMessage(object)` / `PostWebMessageAsJson
+    (string)`; kein strukturiertes Klonen (JSON-Transport), Funktionen/
+    Transferables/DOM-Knoten in Messages scheitern am `JSON.stringify` der
+    Seite.
+  - Frames: Injection gilt pro Window — iframes bekommen die Fassade
+    ebenfalls; Messages kommen first-release ohne Frame-Kennung an.
+- Umsetzung: Shim (add/remove user script), Control (Bridge + Poller),
+  Beispiel-Demo (Round-Trip im Fenstertitel). Commits `?`.
 
 ## Gesamt-Doku nach Abschluss ✅
 
