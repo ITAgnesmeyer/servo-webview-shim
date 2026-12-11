@@ -179,11 +179,17 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
 - Web-Kompatibilität: IndexedDB, `:has()`-Selector und IntersectionObserver
   sind bei Servo implementiert, aber per Pref standardmäßig aus; das Beispiel
   schaltet sie prozessweit **an** (`SERVO_INDEXEDDB=0` / `SERVO_CSS_HAS=0` /
-  `SERVO_IO=0` setzt sie zurück). Grenzen: IndexedDB-Daten landen nur im
-  temporären Verzeichnis (kein Profil; Servos `storage_directory`-Opt ist
-  nicht durchgereicht) und `window.indexedDB` erscheint erst im nächsten
-  Dokument (Neuladen), `:has()` bleibt experimentell und braucht im Shim
-  eine Stylo-Abhängigkeit mit identischer Rev wie der Servo-Checkout.
+  `SERVO_IO=0` setzt sie zurück). Grenzen: `window.indexedDB` erscheint erst
+  im nächsten Dokument (Neuladen), `:has()` bleibt experimentell und braucht
+  im Shim eine Stylo-Abhängigkeit mit identischer Rev wie der Servo-Checkout.
+- Persistente Profile: Mit `ServoWebViewControl.StorageDirectory` bzw.
+  `servo_webview_set_storage_dir` setzt der Host Servos
+  `Opts.storage_directory` — IndexedDB, Web Storage, Cookies und Caches
+  landen dann in einem freien Verzeichnis und überleben den
+  Prozessneustart (ohne Angabe: temporäres Verzeichnis wie bisher). Wirksam
+  nur vor der ersten Control-Erzeugung; das Beispiel nutzt per Default
+  `%LOCALAPPDATA%\ServoWebViewExample\profile` (`SERVO_DATA_DIR`
+  übersteuert, `SERVO_DATA_DIR=""` = temporär).
 - Generischer Pref-Schalter: `ServoWebViewControl.SetPreference`/
   `GetPreference`/`PreferenceExists` setzen/lesen jede Feld-Pref von Servos
   `Preferences` namentlich (kein pauschales Anschalten; das Beispiel nimmt

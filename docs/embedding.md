@@ -18,6 +18,7 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 | `servo_webview_set_pref(name, value) -> int` | Setzt eine Servo-Pref generisch per **Feldname** (P17, ohne Handle); der Rohtext wird nach dem Feldtyp geparst. `0` = OK, `1` = Name unbekannt, `2` = Wert passt nicht zum Feldtyp (oder Typ nicht unterstützt), `3` = interner Fehler. |
 | `servo_webview_get_pref(name, buf, buf_len) -> int` | Schreibt den aktuellen Pref-Wert NUL-terminiert als UTF-8 in `buf`. `0` = OK, `1` = Name unbekannt, `2` = Puffer zu klein, `3` = Werttyp nicht darstellbar (Array-Pref). |
 | `servo_webview_pref_exists(name) -> int` | `1`, wenn der Name ein Feld von Servos `Preferences` ist, sonst `0`; panikt niemals. |
+| `servo_webview_set_storage_dir(path) -> int` | Persistentes Speicherziel (Profil) vor dem ersten `create` (P18, ohne Handle): Servos `Opts.storage_directory` für IndexedDB, Web Storage, Caches, Cookies; das Verzeichnis wird beim Aufruf angelegt. `0` = OK, `1` = Pfad leer/ungültig, `2` = nicht anlegbar, `3` = Servo schon gebaut (zu spät). Siehe Abschnitt „Persistente Profile“. |
 | `servo_webview_pump(handle)` | Einen Eventloop-Tick ausführen und (bei neuem Frame) malen/präsentieren. **Muss periodisch aufgerufen werden** (Timer, anfangs ≈ 16 ms; siehe „Pump-Takt“), sonst passiert nichts. |
 | `servo_webview_resize(handle, w, h)` | Neue Client-Größe in physischen Pixeln. |
 | `servo_webview_set_scale(handle, scale)` | Neuer HiDPI-Faktor (`deviceDpi / 96`). |
@@ -236,9 +237,9 @@ dafür je ein Neuladen. Der Zeitpunkt, wann ein Umschalten im laufenden Dokument
 sichtbar wird, unterscheidet sich pro API (getestet):
 
 - `servo_webview_set_indexeddb(1|0)` (Pref `dom_indexeddb_enabled`): exponiert
-  `window.indexedDB` und erlaubt den Storage-Key für IDB-Transaktionen; die
-  Daten landen im temporären Servo-Datenverzeichnis (Servos
-  `storage_directory`-Opt ist nicht durchgereicht, ein Profil gibt es nicht).
+  `window.indexedDB` und erlaubt den Storage-Key für IDB-Transaktionen; ohne
+  Profilangabe (siehe Abschnitt „Persistente Profile“) landen die Daten im
+  temporären Servo-Verzeichnis und überleben keinen Prozessneustart.
   Wirkt erst ab dem nächsten Dokument — in einem geladenen bleibt das
   Attribut `undefined`.
 - `servo_webview_set_intersection_observer(1|0)` (Pref
@@ -305,6 +306,39 @@ bool/i64/u64/f64/String werden unterstützt — die eine Array-Pref
 (`[f64; 4]`) wird mit Typfehler abgewiesen. Ob eine so aktivierte API
 funktioniert, bleibt Servos „experimentell“-Urteil: das ist ein Hebel zum
 Experimentieren, keine Kompatibilitätszusage.
+
+## Persistente Profile (`storage_directory`)
+
+Servo sammelt **alles Persistent eines Laufs in einem Zielverzeichnis** —
+dem Profil: IndexedDB (unter `client-storage-v1\` als SQLite-Dateien pro
+Origin-„Bottle“), Web Storage, HTTP-Caches, Cookies (`cookie_jar.json`),
+HSTS-Liste (`hsts_list.json`) und `auth_cache.json`. Ohne Angabe ist das ein
+**temporäres** Verzeichnis (tempfile), das Servo beim Beenden löscht — der
+Hintergrund der P16-Anmerkung zu IndexedDB.
+
+- `servo_webview_set_storage_dir(path)` (Export, prozessweit, ohne Handle,
+  P18) setzt Servos `Opts.storage_directory` auf einen persistenten Pfad:
+  Das Verzeichnis wird beim Aufruf sofort angelegt (`fs::create_dir_all`),
+  ungültige Pfade kehren mit Fehlercode zurück, statt spät in `build()`
+  zu panicen. Wirksam nur **vor dem ersten `create`** — Servo initialisiert
+  die globalen `Opts` einmalig aus dem Builder (OnceLock, dasselbe Muster
+  wie bei den Builder-Preferences in P15–P17); danach meldet der Export
+  `3` (zu spät) — das angeforderte Verzeichnis wird dabei allerdings
+  trotzdem schon angelegt, nur ohne jede Wirkung.
+- Das WinForms-Control stellt dazu die statische Property
+  `ServoWebViewControl.StorageDirectory` (get: gesetzter Pfad oder `null` =
+  temporär) und `bool TrySetStorageDirectory(path)` (Rückgabe: wurde die
+  Setzung wirksam?) bereit.
+- Das Beispiel nutzt per Default `%LOCALAPPDATA%\ServoWebViewExample\profile`;
+  `SERVO_DATA_DIR` übersteuert den Pfad, mit `SERVO_DATA_DIR=""` bleibt es
+  beim temporären Verzeichnis.
+
+Grenzen: ein Profil pro Prozess (alle Views teilen die eine Instanz, P8);
+zwei Prozesse parallel auf demselben Profilord sind ungetestet
+(SQLite-Sperrfragen); der private Modus bleibt immer temporär; das Profil
+löscht niemand von selbst — Aufräumen ist Aufgabe des Hosts. Getestet:
+IndexedDB-Schreiben, **Prozessneustart**, Wert wieder gelesen; Cookies und
+HSTS Liste liegen danach ebenfalls im Profilord.
 
 ## Mehrere WebViews pro Prozess
 

@@ -678,7 +678,7 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   - Werttypen: bool/i64/u64/f64/String; die eine Array-Pref wird
     abgewiesen.
 
-## P18 - storage_directory: persistente IndexedDB und Profilort
+## P18 - storage_directory: persistente IndexedDB und Profilort ✅
 
 - **Motivation (aus P16, Grenze 3):** IndexedDB-Daten landen bisher im
   temporären Servo-Verzeichnis und überleben keinen Prozessneustart, weil
@@ -718,9 +718,10 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
     - Kein Getter-Export nötig (Pfad ist Host-Wissen); die Statik kann
       über `servo_webview_get_pref`-Artige Abfragen später ergänzt werden.
   - .NET: `static bool ServoWebViewControl.TrySetStorageDirectory(string)`
-    (Rückgabe wie bei `IndexedDbEnabled`: `false` = zu spät/ungültig) und
-    Instanz-Property `StorageDirectory` (set = Durchreichen an die
-    Statik, get = gesetzter Pfad oder `null`), Pattern wie P15/P16.
+    (setzt die Statik nur bei Erfolg) und statische Property
+    `StorageDirectory` (Pattern wie P15/P16 — bewusst KEIN Instanz-Property,
+    weil der Pfad VOR der ersten Instanz gesetzt sein muss; get = gesetzter
+    Pfad oder `null`), plus Beispiel-Anwendung.
   - Beispiel: Profilord `%LOCALAPPDATA%\ServoWebViewExample\profile`,
     Umgebungsvariable `SERVO_DATA_DIR` übersteuert; gesetzt VOR der
     ersten Control-Erzeugung (Builder-Phase im Form-Konstruktor).
@@ -744,6 +745,19 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   - Der Pfad enthält alles Persistente von Servo (IDB, Web Storage,
      Caches, Cookies), nicht nur IndexedDB — er ist das Profil, nicht
      ein IDB-Sonderord. Verzeichnisse löscht der Host selbst.
+- **Umsetzung und Test (Dez 2026):** Rauchsatz
+  `p18smoke.ps1` (P/Invoke-Direktharness, Schreib- und Lese-Lauf in
+  getrennten Prozessen): Fehlercodes `1` (leerer Pfad), `0` (Setzung,
+  Verzeichnis existiert danach), `3` (nach dem ersten `create`) korrekt;
+  IDB-`put` in Lauf 1, **Prozessneustart**, Wert in Lauf 2 wieder gelesen
+  (`value:wert123`); im Profilord liegen
+  `client-storage-v1\...\indexeddb.sqlite` sowie `cookie_jar.json`,
+  `hsts_list.json`, `auth_cache.json`. Beispiel startet mit
+  Default-Profilord unter `%LOCALAPPDATA%`. Nebenbefund: ein
+  `db.transaction()` innerhalb von `onupgradeneeded` wirft
+  `InvalidStateError`, das Servos Open-Request in einen `AbortError`
+  umbiegt — Spec-konform, die Sonde muss den Upgrade-Transaction aus dem
+  Event nutzen.
 
 ## Gesamt-Doku nach Abschluss ✅
 
@@ -776,4 +790,8 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   Präfs nach Feldname mit exists/type_of-Guards gegen die Panik-Gefahr der
   generierten Zugriffe, Startliste für den Kaltstart;
   `dom_webgpu_wgpu_backend` als String-Pref erreichbar; Grenzen in
-  `docs/embedding.md`).
+  `docs/embedding.md`),
+  P18 ✅ (persistentes Profil `servo_webview_set_storage_dir` bzw.
+  `ServoWebViewControl.StorageDirectory`/`TrySetStorageDirectory`;
+  IndexedDB überlebt Prozessneustarts, Beispiel-Defaultprofil unter
+  `%LOCALAPPDATA%`; Grenzen in `docs/embedding.md`).
