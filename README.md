@@ -175,7 +175,7 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   `dom_webgpu_enabled` — vor der ersten Control-Erzeugung beim Start wirksam,
   sonst sofort für neue Dokumente (geladene Seiten brauchen ein Neuladen).
   Die Backend-Wahl übernimmt wgpu automatisch; Servos
-  `dom_webgpu_wgpu_backend` ist nicht durchgereicht.
+  `dom_webgpu_wgpu_backend` ist über den generischen Pref-Schalter setzbar.
 - Web-Kompatibilität: IndexedDB, `:has()`-Selector und IntersectionObserver
   sind bei Servo implementiert, aber per Pref standardmäßig aus; das Beispiel
   schaltet sie prozessweit **an** (`SERVO_INDEXEDDB=0` / `SERVO_CSS_HAS=0` /
@@ -183,10 +183,18 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   temporären Verzeichnis (kein Profil; Servos `storage_directory`-Opt ist
   nicht durchgereicht) und `window.indexedDB` erscheint erst im nächsten
   Dokument (Neuladen), `:has()` bleibt experimentell und braucht im Shim
-  eine Stylo-Abhängigkeit mit identischer Rev wie der Servo-Checkout. Weitere
+  eine Stylo-Abhängigkeit mit identischer Rev wie der Servo-Checkout.
+- Generischer Pref-Schalter: `ServoWebViewControl.SetPreference`/
+  `GetPreference`/`PreferenceExists` setzen/lesen jede Feld-Pref von Servos
+  `Preferences` namentlich (kein pauschales Anschalten; das Beispiel nimmt
+  zusätzliche Paare aus `SERVO_PREF=name=value,...` entgegen). Weitere
   Servo-Freigabeflaggen (WebGL2, Web Animations, Container Queries,
-  backdrop-filter …) sind bewusst nicht an — die Gates markieren bei Servo
-  Unfertiges.
+  backdrop-filter …) bleiben per Default aus — die Gates markieren bei Servo
+  Unfertiges. Grenzen: nur Feldnamen (nicht der Punktstil der CLI;
+  `layout.css.has-selector.enabled` bleibt dem dedizierten Schalter
+  vorbehalten), Werttypen bool/i64/u64/f64/String (eine Array-Pref wird
+  abgewiesen), und unbekannte Namen/Typfehler kehren als Fehlercode zurück,
+  statt den Host per Panik zu töten.
 - Zoom: Tastatur (Strg +/-/0) und Strg+Mausrad sind angebunden. Eigenen
   Menü-Eintrag kann der Host über die öffentlichen `ZoomIn/Out/Reset`-Methoden
   selbst bauen; Pinch-Gesten (`InputEvent::Gesture`) sind nicht gebridgt. Der

@@ -14,7 +14,10 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 | `servo_webview_set_webgpu(enabled) -> int` | Prozessweiter WebGPU-Schalter (Servo-Pref `dom_webgpu_enabled`), kein Handle-Argument: `1` = an. Vor dem ersten `create` gesetzt wirkt er beim Start, danach sofort für neue Dokumente (siehe Abschnitt „WebGPU“). `0` = OK. |
 | `servo_webview_set_indexeddb(enabled) -> int` | Prozessweiter IndexedDB-Schalter (Servo-Pref `dom_indexeddb_enabled`), kein Handle-Argument: `1` = an. Timing wie `set_webgpu`, aber ohne Cargo-Feature (Implementierung immer einkompiliert); siehe Abschnitt „Web-Kompatibilität“. `0` = OK. |
 | `servo_webview_set_intersection_observer(enabled) -> int` | Prozessweiter IntersectionObserver-Schalter (Servo-Pref `dom_intersection_observer_enabled`), `1` = an; betrifft die Exponierung der Schnittstelle (siehe „Web-Kompatibilität“). `0` = OK. |
-| `servo_webview_set_has_selector(enabled) -> int` | Prozessweiter `:has()`-Schalter (stylo_static_prefs `layout.css.has-selector.enabled`, von Servo nicht gebridged — der Export schreibt Stylos statische Pref direkt); wirkt ab dem nächsten Selektor-Parse. `0` = OK. |
+| `servo_webview_set_has_selector(enabled) -> int` | Prozessweiter `:has()`-Schalter (stylo_static_prefs `layout.css.has-selector.enabled`, von Servo nicht gebridged - der Export schreibt Stylos statische Pref direkt); wirkt ab dem nächsten Selektor-Parse. `0` = OK. |
+| `servo_webview_set_pref(name, value) -> int` | Setzt eine Servo-Pref generisch per **Feldname** (P17, ohne Handle); der Rohtext wird nach dem Feldtyp geparst. `0` = OK, `1` = Name unbekannt, `2` = Wert passt nicht zum Feldtyp (oder Typ nicht unterstützt), `3` = interner Fehler. |
+| `servo_webview_get_pref(name, buf, buf_len) -> int` | Schreibt den aktuellen Pref-Wert NUL-terminiert als UTF-8 in `buf`. `0` = OK, `1` = Name unbekannt, `2` = Puffer zu klein, `3` = Werttyp nicht darstellbar (Array-Pref). |
+| `servo_webview_pref_exists(name) -> int` | `1`, wenn der Name ein Feld von Servos `Preferences` ist, sonst `0`; panikt niemals. |
 | `servo_webview_pump(handle)` | Einen Eventloop-Tick ausführen und (bei neuem Frame) malen/präsentieren. **Muss periodisch aufgerufen werden** (Timer, anfangs ≈ 16 ms; siehe „Pump-Takt“), sonst passiert nichts. |
 | `servo_webview_resize(handle, w, h)` | Neue Client-Größe in physischen Pixeln. |
 | `servo_webview_set_scale(handle, scale)` | Neuer HiDPI-Faktor (`deviceDpi / 96`). |
@@ -216,7 +219,7 @@ Dokumente: Die Bindings prüfen die Pref bei Dokumentanlage, geladene Seiten
 müssen also neu geladen werden. Weiteres braucht es nicht – ein `<canvas>` mit
 `getContext("webgpu")` läuft wie üblich; das Backend (Direct3D 12, Vulkan, …)
 wählt wgpu selbst, Servos Pref `dom_webgpu_wgpu_backend` ist nicht
-durchgereicht.
+durchgereicht — sie ist es aber über den generischen Pref-Schalter (unten).
 
 Das WinForms-Control stellt den Schalter als statische Property
 `ServoWebViewControl.WebGpuEnabled` bereit (statisch, weil Servos Pref
@@ -267,9 +270,41 @@ Es gibt weitere implementierte, aber per Pref ausgeschaltete APIs bei Servo
 (z. B. `dom_web_animations_enabled`, `dom_webgl2_enabled`,
 `layout_css_container_queries_enabled`, `layout_css_backdrop_filter_enabled`,
 `dom_fontface_enabled`); diese Pref-Gates markieren nach Servos Kriterien
-Unfertiges, ein pauschales Anschalten droht Rendering-Regressionen — sie sind
-bewusst nicht durchgereicht (Kandidat für einen generischen Pref-Schalter,
-siehe `docs/plans.md`).
+Unfertiges, ein pauschales Anschalten droht Rendering-Regressionen — sie bleiben
+per Default aus. Seit P17 sind sie einzeln über einen **generischen
+Pref-Schalter** erreichbar, der jede Pref von Servos `Preferences`-Struct
+namentlich setzt:
+
+- `servo_webview_set_pref(name, value)` (Export, prozessweit, ohne Handle):
+  `name` ist der **Feldname** (`dom_web_animations_enabled`), nicht der
+  Punktstil der servoshell-CLI — stylo-statische Keys wie
+  `layout.css.has-selector.enabled` sind keine Felder und bleiben dem
+  dedizierten Export vorbehalten. Der String-Wert wird nach dem Feldtyp
+  geparst (bool aus `true|false|1|0`, sonst Zahlen-Text, String-Felder roh);
+  Rückgabe `0` OK, `1` Name unbekannt, `2` Wert passt nicht zum Typ, `3`
+  interner Fehler. Die zeitliche Wirkung folgt dem bekannten Muster: vor dem
+  ersten `create` über die Builder-Preferences, danach sofort für neue
+  Dokumente — wann sie sichtbar wird, hängt pro Pref ab, wo Servo sie liest
+  (DOM-Bindungen bei Dokumentanlage → Neuladen; anderes sofort).
+- `servo_webview_get_pref(name, buf, buf_len)` liest den aktuellen Wert als
+  Text zurück (`0`/`1`/`2` Puffer zu klein/`3` nicht darstellbar),
+  `servo_webview_pref_exists(name)` prüft den Namen panikfrei (`1`/`0`).
+- Servos generierte Zugriffe paniken bei unbekannten Namen und Typ-Mismatch —
+  über FFI ein Prozess-Abort des Hosts. Der Export prüft darum vor jedem
+  Zugriff `exists`/`type_of` und fängt Restfälle mit `catch_unwind` ab; ein
+  Fehlaufruf kehrt mit Fehlercode zurück, statt den Host zu töten (getestet).
+
+Das WinForms-Control reicht den Schalter als statische Methods durch:
+`ServoWebViewControl.SetPreference(name, value)` (plus Komfort-Überladungen
+mit `bool`/`long`/`double`, die invariant formatieren),
+`GetPreference(name)` (`null` = unbekannt/nicht darstellbar) und
+`PreferenceExists(name)`; das Beispiel wirft zusätzliche Paare aus der
+Umgebungsvariable `SERVO_PREF` (komma- oder semikolon-getrennte
+`name=value`-Paare) vor der ersten Control-Erzeugung an. Nur die Typen
+bool/i64/u64/f64/String werden unterstützt — die eine Array-Pref
+(`[f64; 4]`) wird mit Typfehler abgewiesen. Ob eine so aktivierte API
+funktioniert, bleibt Servos „experimentell“-Urteil: das ist ein Hebel zum
+Experimentieren, keine Kompatibilitätszusage.
 
 ## Mehrere WebViews pro Prozess
 

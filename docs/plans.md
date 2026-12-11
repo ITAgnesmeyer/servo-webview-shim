@@ -584,7 +584,7 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   - Getestet wird über die beiden gemeldeten Seiten; generische
     Web-IDL-Konformität der Implementierungen ist nicht unser Maßstab.
 
-## P17 - Generischer Pref-Schalter ⬜
+## P17 - Generischer Pref-Schalter ✅
 
 - **Motivation (aus P16):** Servos `Preferences` blenden ~90 implementierte
   APIs per Pref aus (Web Animations, WebGL2, Container Queries,
@@ -653,7 +653,7 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
     liest (DOM-Bindings bei Dokumentanlage → Neuladen; andere bei jeder
     Benutzung sofort) — das kann auch dieser Schalter nicht ändern.
   - Beispiel: Umgebungsvariable `SERVO_PREF` mit komma- oder
-    semikolongetrennnten `name=value`-Paaren, vor der ersten
+    semikolon-getrennten `name=value`-Paaren, vor der ersten
     Control-Erzeugung angeworfen (Builder-Pfad); Default leer —
     Experimentalhebel, kein Kompatibilitäts-Default.
 - **Schritte:**
@@ -702,4 +702,11 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   `servo_webview_set_intersection_observer` bzw.
   `ServoWebViewControl.IndexedDbEnabled` / `CssHasSelectorEnabled` /
   `IntersectionObserverEnabled`); tagesschau.de und ardsounds.de laufen
-  fehlerfrei; Grenzen in `docs/embedding.md`).
+  fehlerfrei; Grenzen in `docs/embedding.md`),
+  P17 ✅ (generischer Pref-Schalter `servo_webview_set_pref` /
+  `servo_webview_get_pref` / `servo_webview_pref_exists` bzw.
+  `ServoWebViewControl.SetPreference`/`GetPreference`/`PreferenceExists`;
+  Präfs nach Feldname mit exists/type_of-Guards gegen die Panik-Gefahr der
+  generierten Zugriffe, Startliste für den Kaltstart;
+  `dom_webgpu_wgpu_backend` als String-Pref erreichbar; Grenzen in
+  `docs/embedding.md`).

@@ -1440,7 +1440,7 @@ static IO_ENABLED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 /// Vor dem ersten `servo_webview_create` per `servo_webview_set_pref`
-/// (P17) gesetzte Präfs: `build()` setzt die globalen Preferences auf
+/// (P17) gesetzte Prefs: `build()` setzt die globalen Preferences auf
 /// seinen Builder-Stand zurück, also müssen diese Einträge in
 /// `shared_servo()` noch in die Builder-Preferences wandern. Paare aus
 /// (Feldname, typisiertem Wert); pro Name gewinnt der letzte Satz.
@@ -1517,9 +1517,9 @@ fn shared_servo() -> Servo {
                 INDEXEDDB_ENABLED.load(std::sync::atomic::Ordering::Relaxed);
             prefs.dom_intersection_observer_enabled =
                 IO_ENABLED.load(std::sync::atomic::Ordering::Relaxed);
-            // Generische Praef-Eintraege (P17) vor dem build(): nach den
+            // Generische Pref-Einträge (P17) vor dem build(): nach den
             // Feldstatiken anwenden, damit auch hier der letzte Satz gewinnt.
-            // Namen und Typen sind beim Setzen pruefend validiert, das
+            // Namen und Typen sind beim Setzen prüfend validiert, das
             // panicfreie set_value kann hier also nicht mehr scheitern.
             let overrides = PREF_OVERRIDES
                 .lock()
@@ -1726,7 +1726,7 @@ pub unsafe extern "C" fn servo_webview_set_pref(
             Some(servo) => servo.set_preference(name_str, parsed.clone()),
             None => {
                 // Vor dem build(): direkt in die globalen Preferences
-                // (wirkt sofort auf praef::get-Leser); build() setzt sie
+                // (wirkt sofort auf prefs::get-Leser); build() setzt sie
                 // sonst zurueck, deshalb zusaetzlich die Startliste.
                 let mut prefs = servo::prefs::get().clone();
                 prefs.set_value(name_str, parsed.clone());
