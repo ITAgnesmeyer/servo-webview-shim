@@ -1439,6 +1439,68 @@ static INDEXEDDB_ENABLED: std::sync::atomic::AtomicBool =
 static IO_ENABLED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+/// Vor dem ersten `servo_webview_create` per `servo_webview_set_pref`
+/// (P17) gesetzte Präfs: `build()` setzt die globalen Preferences auf
+/// seinen Builder-Stand zurück, also müssen diese Einträge in
+/// `shared_servo()` noch in die Builder-Preferences wandern. Paare aus
+/// (Feldname, typisiertem Wert); pro Name gewinnt der letzte Satz.
+static PREF_OVERRIDES: std::sync::Mutex<Vec<(String, PrefValue)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Passt einen Rohtext zum Feldtyp (wie von `Preferences::type_of`
+/// geliefert) und baut die passende PrefValue-Variante: bool akzeptiert
+/// `true|false|1|0`, i64 und u64 Ganzzahlen, f64 Zahlen allgemein
+/// (auch `2`, weil Servos `TryFrom` variantentreu ist), String-Felder
+/// (`type_name` endet auf "String") den Rohtext. Sonst `None` — z. B.
+/// für die eine Array-Pref (`[f64; 4]`).
+fn pref_value_for_type(ty: &str, raw: &str) -> Option<PrefValue> {
+    match ty {
+        "bool" => match raw {
+            "true" | "1" => Some(PrefValue::Bool(true)),
+            "false" | "0" => Some(PrefValue::Bool(false)),
+            _ => None,
+        },
+        "i64" => raw.parse::<i64>().ok().map(PrefValue::Int),
+        "u64" => raw.parse::<u64>().ok().map(PrefValue::UInt),
+        "f64" => raw.parse::<f64>().ok().map(PrefValue::Float),
+        _ if ty.ends_with("String") => Some(PrefValue::Str(raw.to_string())),
+        _ => None,
+    }
+}
+
+/// Serialisiert einen PrefValue-Wert für `servo_webview_get_pref`;
+/// Arrays sind nicht darstellbar (`None`).
+fn pref_value_to_string(value: &PrefValue) -> Option<String> {
+    match value {
+        PrefValue::Bool(b) => Some(if *b { "true".into() } else { "false".into() }),
+        PrefValue::Int(i) => Some(i.to_string()),
+        PrefValue::UInt(u) => Some(u.to_string()),
+        PrefValue::Float(f) => Some(f.to_string()),
+        PrefValue::Str(s) => Some(s.clone()),
+        PrefValue::Array(_) => None,
+    }
+}
+
+/// Hält die drei P16-Schalterstatiken konsistent, wenn dieselben Präfs
+/// generisch über `servo_webview_set_pref` gesetzt werden (deren
+/// Startpfad läuft über die Statiken, nicht über `PREF_OVERRIDES`).
+fn sync_flag_statics(name: &str, value: &PrefValue) {
+    if let PrefValue::Bool(on) = value {
+        match name {
+            "dom_webgpu_enabled" => {
+                WEBGPU_ENABLED.store(*on, std::sync::atomic::Ordering::Relaxed);
+            }
+            "dom_indexeddb_enabled" => {
+                INDEXEDDB_ENABLED.store(*on, std::sync::atomic::Ordering::Relaxed);
+            }
+            "dom_intersection_observer_enabled" => {
+                IO_ENABLED.store(*on, std::sync::atomic::Ordering::Relaxed);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Liefert die prozess-weit einzige Servo-Instanz und baut sie beim ersten
 /// Aufruf. Ein zweites `ServoBuilder::build()` panics in Servos globalem
 /// `Opts`-OnceLock (`Already initialized`), daher teilen sich alle Views
@@ -1455,6 +1517,17 @@ fn shared_servo() -> Servo {
                 INDEXEDDB_ENABLED.load(std::sync::atomic::Ordering::Relaxed);
             prefs.dom_intersection_observer_enabled =
                 IO_ENABLED.load(std::sync::atomic::Ordering::Relaxed);
+            // Generische Praef-Eintraege (P17) vor dem build(): nach den
+            // Feldstatiken anwenden, damit auch hier der letzte Satz gewinnt.
+            // Namen und Typen sind beim Setzen pruefend validiert, das
+            // panicfreie set_value kann hier also nicht mehr scheitern.
+            let overrides = PREF_OVERRIDES
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            for (name, value) in overrides.iter() {
+                prefs.set_value(name, value.clone());
+            }
+            drop(overrides);
             ServoBuilder::default().preferences(prefs).build()
         })
         .clone()
@@ -1597,6 +1670,138 @@ pub extern "C" fn servo_webview_set_intersection_observer(enabled: i32) -> i32 {
 pub extern "C" fn servo_webview_set_has_selector(enabled: i32) -> i32 {
     stylo_static_prefs::set_pref!("layout.css.has-selector.enabled", enabled != 0);
     0
+}
+
+/// Generischer prozessweiter Pref-Schalter (P17): Servo-Pref **per
+/// Feldname** (nicht der Punktstil der servoshell-CLI;
+/// `layout.css.has-selector.enabled` z. B. ist kein Feld und hier
+/// unerreichbar — dafür existiert `servo_webview_set_has_selector`).
+/// Der Rohtext wird nach dem Feldtyp geparst (siehe
+/// `pref_value_for_type`). Wie die P15/P16-Schalter: vor dem ersten
+/// `servo_webview_create` über die Startliste in die Builder-Preferences,
+/// danach sofort über den Constellation-Pfad — bestehende Seiten brauchen
+/// ein Neuladen, wo die Pref bei Dokumentanlage gelesen wird. Die
+/// generierten `set_value`/`get_value`/`type_of` von Servos Preferences
+/// panicen bei unbekannten Namen und falschen Varianten; ein Panik über
+/// FFI würde den Host-Prozess abbrächen, darum prüfen `exists`/`type_of`
+/// vor jedem Zugriff vorab und `catch_unwind` fängt Restfälle ab.
+/// Rückgabe: `0` OK, `1` unbekannter Name (auch NULL/ungültiges UTF-8),
+/// `2` Wert passt nicht zum Feldtyp (oder Typ nicht unterstützt),
+/// `3` interner Fehler (gefangene Panik).
+///
+/// # Safety
+/// `name` und `value` müssen gültige Zeiger auf NUL-terminiertes UTF-8
+/// sein oder NULL.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_set_pref(
+    name: *const c_char,
+    value: *const c_char,
+) -> i32 {
+    if name.is_null() || value.is_null() {
+        return 1;
+    }
+    let (Ok(name_str), Ok(value_str)) = (
+        unsafe { CStr::from_ptr(name) }.to_str(),
+        unsafe { CStr::from_ptr(value) }.to_str(),
+    ) else {
+        return 1;
+    };
+    if !Preferences::exists(name_str) {
+        return 1;
+    }
+    let Some(parsed) = pref_value_for_type(Preferences::type_of(name_str), value_str) else {
+        return 2;
+    };
+    sync_flag_statics(name_str, &parsed);
+    let mut overrides = PREF_OVERRIDES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    match overrides.iter_mut().find(|(n, _)| n == name_str) {
+        Some(entry) => entry.1 = parsed.clone(),
+        None => overrides.push((name_str.to_string(), parsed.clone())),
+    }
+    drop(overrides);
+    let applied = panic::catch_unwind(AssertUnwindSafe(|| {
+        SHARED_SERVO.with(|cell| match cell.get() {
+            Some(servo) => servo.set_preference(name_str, parsed.clone()),
+            None => {
+                // Vor dem build(): direkt in die globalen Preferences
+                // (wirkt sofort auf praef::get-Leser); build() setzt sie
+                // sonst zurueck, deshalb zusaetzlich die Startliste.
+                let mut prefs = servo::prefs::get().clone();
+                prefs.set_value(name_str, parsed.clone());
+                servo::prefs::set(prefs);
+            }
+        });
+    }));
+    if applied.is_err() {
+        return 3;
+    }
+    0
+}
+
+/// Liest den aktuellen Wert eines Servo-Prefs (Feldname wie bei
+/// `servo_webview_set_pref`) als NUL-terminiertes UTF-8 in `buf`
+/// (höchstens `buf_len` Bytes): bool als `true|false`, Zahlen in
+/// kürzester Rund-Darstellung, Strings roh.
+/// Rückgabe: `0` OK, `1` unbekannter Name (auch NULL/ungültiges UTF-8
+/// oder `buf` NULL), `2` Puffer zu klein, `3` Werttyp nicht darstellbar
+/// (das eine Array-Pref).
+///
+/// # Safety
+/// `name` muss ein gültiger Zeiger auf NUL-terminiertes UTF-8 oder NULL
+/// sein; `buf` auf ein Feld von mindestens `buf_len` Bytes oder NULL.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_get_pref(
+    name: *const c_char,
+    buf: *mut c_char,
+    buf_len: usize,
+) -> i32 {
+    if name.is_null() || buf.is_null() {
+        return 1;
+    }
+    let Ok(name_str) = unsafe { CStr::from_ptr(name) }.to_str() else {
+        return 1;
+    };
+    if !Preferences::exists(name_str) {
+        return 1;
+    }
+    let read = panic::catch_unwind(AssertUnwindSafe(|| {
+        servo::prefs::get().get_value(name_str)
+    }));
+    let Ok(value) = read else {
+        return 3;
+    };
+    let Some(text) = pref_value_to_string(&value) else {
+        return 3;
+    };
+    let bytes = text.as_bytes();
+    if bytes.len() + 1 > buf_len {
+        return 2;
+    }
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr() as *const c_char, buf, bytes.len());
+        *buf.add(bytes.len()) = 0;
+    }
+    0
+}
+
+/// Prüft, ob ein Name ein Servo-Pref-Feld ist (siehe
+/// `servo_webview_set_pref`); `1` = ja, `0` = nein (auch bei
+/// NULL/ungültigem UTF-8). Panikt niemals.
+///
+/// # Safety
+/// `name` muss ein gültiger Zeiger auf NUL-terminiertes UTF-8 oder NULL
+/// sein.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_pref_exists(name: *const c_char) -> i32 {
+    if name.is_null() {
+        return 0;
+    }
+    match unsafe { CStr::from_ptr(name) }.to_str() {
+        Ok(s) => i32::from(Preferences::exists(s)),
+        Err(_) => 0,
+    }
 }
 
 // ---------------------------------------------------------------------------
