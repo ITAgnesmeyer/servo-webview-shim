@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace ServoWebViewExample
+namespace ServoWebView
 {
     /// <summary>
     /// P/Invoke-Deklarationen fuer <c>servo_webview_shim.dll</c> (siehe rust/src/lib.rs

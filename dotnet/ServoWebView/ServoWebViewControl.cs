@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace ServoWebViewExample
+namespace ServoWebView
 {
     /// <summary>
     /// WinForms-WebView auf Basis von servo_webview_shim.dll: rendert eine Seite
@@ -135,9 +135,11 @@ namespace ServoWebViewExample
             public int LoadStatus { get; init; }
         }
 
+        /// <summary>Handler-Signatur fuer <see cref="PageInfoChanged"/> (Gesamtstand der Seiten-Metadaten).</summary>
         public delegate void PageInfoChangedEventHandler(
             object? sender, PageInfoChangedEventArgs e);
 
+        /// <summary>Erzeugt die View; Servo laeuft erst, sobald ein Handle existiert (ab dem ersten Sichtbarwerden).</summary>
         public ServoWebViewControl()
         {
             // Tastatur/Fokus landen direkt beim Control (nicht beim Parent-Form).
@@ -178,6 +180,7 @@ namespace ServoWebViewExample
         // Lifecycle (handle-fest: uebersteht Handle-Neuerzeugung durch WinForms)
         // -------------------------------------------------------------------
 
+        /// <summary>Startet die WebView auf dem neuen HWND und den Pump-Timer.</summary>
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
@@ -185,6 +188,7 @@ namespace ServoWebViewExample
             _pumpTimer.Start();
         }
 
+        /// <summary>Baut die WebView ab, bevor WinForms das Handle zerstoert (Kindfenster sterben mit).</summary>
         protected override void OnHandleDestroyed(EventArgs e)
         {
             // Vor dem base-Aufruf: mit dem Handle sterben auch die Kindfenster
@@ -194,6 +198,7 @@ namespace ServoWebViewExample
             base.OnHandleDestroyed(e);
         }
 
+        /// <summary>Stoppt den Pump und gibt WebView samt Kindfenstern frei (idempotent ueber den base-Aufruf).</summary>
         protected override void Dispose(bool disposing)
         {
             if (disposing)
@@ -1200,6 +1205,7 @@ namespace ServoWebViewExample
         [DllImport("imm32.dll")]
         private static extern int ImmGetCompositionStringW(IntPtr hIMC, uint index, IntPtr buf, uint bufLen);
 
+        /// <summary>Windows-Botschaften: Seiten-Zeiger, Overlay-Scrollbars, DPI-Wechsel und IME.</summary>
         protected override void WndProc(ref Message m)
         {
             // WM_SETCURSOR: Die Seite wuenscht einen Zeiger (Hand ueber Links,
@@ -1388,6 +1394,7 @@ namespace ServoWebViewExample
             _ => Cursors.Arrow,          // Default, None und unbekannte Codes
         };
 
+        /// <summary>Nach Groessenwechsel: Overlay-Scrollbars und WebView-Flaeche nachziehen.</summary>
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
@@ -1404,6 +1411,7 @@ namespace ServoWebViewExample
         // -------------------------------------------------------------------
         // Maus
         // -------------------------------------------------------------------
+        /// <summary>Leitet die Mausposition (Client-Koordinaten) an die WebView weiter.</summary>
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
@@ -1414,6 +1422,7 @@ namespace ServoWebViewExample
             }
         }
 
+        /// <summary>Leitet Mausklicks (Taste + Position) an die WebView weiter.</summary>
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
@@ -1424,6 +1433,7 @@ namespace ServoWebViewExample
             }
         }
 
+        /// <summary>Leitet losgelassene Maustasten an die WebView weiter.</summary>
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
@@ -1434,6 +1444,7 @@ namespace ServoWebViewExample
             }
         }
 
+        /// <summary>Meldet das Verlassen der Flaeche; die Seite verliert Hover-Zeiger und -Status.</summary>
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
@@ -1441,6 +1452,7 @@ namespace ServoWebViewExample
                 NativeServo.servo_webview_notify_mouse_leave(_webView);
         }
 
+        /// <summary>Uebersetzt Rad-Drehungen in Scroll-Bewegungen der Seite.</summary>
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
@@ -1489,6 +1501,7 @@ namespace ServoWebViewExample
         /// <summary>Zurueck auf 100 %.</summary>
         public void ZoomReset() => ApplyZoom(0);
 
+        /// <summary>Reicht Tasten an die Seite; Strg +/-/0 sind als Zoom belegt und werden nicht durchgereicht.</summary>
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
@@ -1517,6 +1530,7 @@ namespace ServoWebViewExample
             }
         }
 
+        /// <summary>Reicht losgelassene Tasten an die Seite (die unterdrueckten Zoom-Tasten ausgenommen).</summary>
         protected override void OnKeyUp(KeyEventArgs e)
         {
             base.OnKeyUp(e);
@@ -1557,6 +1571,7 @@ namespace ServoWebViewExample
             }
         }
 
+        /// <summary>Uebergibt druckbare Zeichen an die Seite, solange keine IME-Komposition laeuft.</summary>
         protected override void OnKeyPress(KeyPressEventArgs e)
         {
             base.OnKeyPress(e);

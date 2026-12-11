@@ -9,6 +9,10 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\..\dotnet\ServoWebView\ServoWebView.csproj" />
+  </ItemGroup>
+
   <!-- Pfad zur per rust/build.ps1 erzeugten Shim-DLL.
        Reihenfolge der Herkunft: SERVO_SHIM_DLL (Direktangabe) > SERVO_ROOT >
        Convention "servo" eine Ebene ueber diesem Repo > Submodule external/servo.

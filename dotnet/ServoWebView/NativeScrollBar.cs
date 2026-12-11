@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace ServoWebViewExample
+namespace ServoWebView
 {
     /// <summary>
     /// Native Win32-Scrollbar (Kindfenster der Systemklasse "ScrollBar") als Overlay

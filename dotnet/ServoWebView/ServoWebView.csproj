@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- WinForms-WebView-Steuerung auf Basis von servo_webview_shim.dll.
+       Spaeter als NuGet-Paket geplant; die native DLL wird dafuer als
+       Runtime-Asset (runtimes/win-x64/native) mitgegeben — offene Schritte:
+       docs/plans.md, P10. Innerhalb dieses Repos nutzt die Beispiel-App
+       dieses Projekt per ProjectReference. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>ServoWebView</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <!-- Metadaten schon mal korrekt: dotnet pack erzeugt ein valables Paket,
+         veroeffentlicht wird bewusst noch nicht. -->
+    <PackageId>ServoWebView</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>servo-webview-shim contributors</Authors>
+    <Description>WinForms-WebView auf Basis von Servo (libservo): komplettes Hosting in einem UserControl — Rendering in eigenes HWND, Pump-Loop, Maus/Tastatur/IME, Overlay-Scrollbars, Kontextmenue, Select-Dropdowns, Tooltips, JS-Dialoge, Zoom, Vollbild, Multi-View.</Description>
+    <PackageTags>servo;webview;winforms;browser;embedding</PackageTags>
+    <PackageLicenseExpression>MPL-2.0</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/ITAgnesmeyer/servo-webview-shim</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+</Project>

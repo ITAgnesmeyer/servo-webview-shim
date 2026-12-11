@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="dotnet/ServoWebView/ServoWebView.csproj" />
+  <Project Path="example/ServoWebViewExample/ServoWebViewExample.csproj" />
+</Solution>
