@@ -4,9 +4,10 @@ Servo als eingebettete WebView in eine native Host-App (hier: **.NET / WinForms*
 ohne Browser-Shell, ohne Chromium/WebView2.
 
 Der Rust-Shim (`rust/`) baut Servo (`libservo`) zu einer `cdylib` mit schlankem
-C-ABI. Eine WinForms-Beispiel-App (`example/`) zeigt den kompletten Betrieb —
-als wiederverwendbares `ServoWebViewControl` (`UserControl`, rendert in sein
-eigenes `HWND`, in jedem Container nutzbar), das Formular ist nur dünner Host.
+C-ABI. Das WinForms-Control (`dotnet/ServoWebView/`, eigenes Projekt mit
+NuGet-Perspektive) enthält den kompletten Betrieb — ein `UserControl`, das in
+sein eigenes `HWND` rendert und in jedem Container nutzbar ist; die
+Beispiel-App (`example/`) ist nur dünner Host.
 Abgedeckt: Pump-basierter Eventloop, Rendering, Maus/Tastatur/Rad,
 Scrollbar (der Host zeichnet sie selbst — Servo kann das nicht upstream),
 Rechtsklick-Kontextmenü (Einträge von Servo, Popup vom Host), Hover-Mauszeiger
@@ -29,10 +30,13 @@ Browser-Shell (Tabs, History-Buttons) und nur die in
 rust/                     cdylib-Crate: Servo -> C-ABI
   build.ps1               Build-Skript (leitet Servo-/GStreamer-Pfade ab)
   .cargo/config.toml      Windows-Build-Einstellungen (wie Servo)
-example/ServoWebViewExample/   WinForms-Host (net10.0-windows)
+dotnet/ServoWebView/      WinForms-Control als eigenes Projekt (NuGet-Vorbild)
   ServoWebViewControl.cs  WebView als UserControl (in beliebigem Container)
-  MainForm.cs             dünnes Beispiel-Formular (Control + Dock=Fill)
+  NativeServo.cs          P/Invoke-Bindungen an servo_webview_shim.dll
   NativeScrollBar.cs      Overlay-Scrollbars (Win32-Klasse "ScrollBar")
+example/ServoWebViewExample/   Beispiel-Host (net10.0-windows, ProjectReference)
+  MainForm.cs             dünnes Beispiel-Formular (Control + Dock=Fill)
+servo-webview-shim.slnx   .NET-Solution (Control + Beispiel)
 docs/embedding.md         ABI, Thread-/Pixel-Konvention, Aufrufreihenfolge
 docs/plans.md             Arbeitsplan: Grenzen abbauen (Status je Schritt)
 ```
@@ -125,13 +129,14 @@ New-Item -ItemType Junction -Path D:\dev\servo -Target D:\anderswo\servo
 
 1. `rust/build.ps1` ausführen.
 2. `servo_webview_shim.dll` (plus GStreamer-`bin` im `PATH`) zur App kopieren.
-3. [`example/ServoWebViewExample/NativeServo.cs`](example/ServoWebViewExample/NativeServo.cs)
+3. [`dotnet/ServoWebView/NativeServo.cs`](dotnet/ServoWebView/NativeServo.cs)
    als P/Invoke-Vorlage nehmen und [`docs/embedding.md`](docs/embedding.md) beachten —
    insbesondere: alle Aufrufe vom UI-Thread, physische Pixel, `pump` periodisch
    aufrufen, Start-URL über `create` (nicht über `load_url`) übergeben.
-   Unter WinForms geht's kürzer: `ServoWebViewControl.cs` (plus
-   `NativeScrollBar.cs`) in das eigene Projekt übernehmen und das Control
-   platzieren — alles andere erledigt es selbst.
+   Unter WinForms geht's kürzer: auf das Projekt `dotnet/ServoWebView`
+   verweisen (ProjectReference; später als NuGet-Paket `ServoWebView`, siehe
+   `docs/plans.md` P10) und das `ServoWebViewControl` platzieren — alles
+   andere erledigt es selbst.
 
 Andere Hosts (Win32/C++, WPF, Avalonia …) funktionieren nach demselben Muster;
 die Beispiel-App ist bewusst minimalistisch gehalten.

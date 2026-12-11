@@ -181,6 +181,25 @@ generalisiert:
   vor dem Erstanlegen lohnt das Design von `target/`-Cache und
   Warmhalte-Schedule, weil ein Kaltstart praktisch ganz Servo baute.
 
+## P10 — ServoWebViewControl als eigenes Projekt → NuGet-Paket 🟨
+
+- Aufteilung umgesetzt: `ServoWebViewControl.cs`, `NativeServo.cs` und
+  `NativeScrollBar.cs` leben im eigenen Bibliotheksprojekt `dotnet/ServoWebView/`
+  (Namespace `ServoWebView`, `internal`-Kapselung der Bindungen beibehalten);
+  die Beispiel-App nutzt es per `ProjectReference`, die neue Solution
+  `servo-webview-shim.slnx` (Repo-Wurzel) baut beide. Umsetzung: Commit
+  `7fa1f0a`.
+- Für das NuGet-Paket (`PackageId ServoWebView`, MPL-2.0-Metadaten sind schon
+  vormarkiert; `dotnet pack` läuft) stehen noch aus:
+  - native `servo_webview_shim.dll` als Runtime-Asset (`runtimes/win-x64/native/`)
+    mitgeben — Entscheidung nötig, denn sie ist ~113 MB: direkt im Paket
+    (nuget.org erlaubt das, ist aber schwer) vs. separater
+    Download/Release-Asset + `ServoWebView.Native`-Metapaket;
+  - GStreamer-Runtime bei Laufzeit-Versorgung (README-Abschnitt oder
+    eigenes Verteil-Paket);
+  - Packaging-Test in CI (paketieren + Install in Frisch-Projekt), Feed-Wahl
+    (nuget.org vs. GitHub Packages), Versionierung zusammen mit dem Shim-ABI.
+
 ## Gesamt-Doku nach Abschluss ✅
 
 - README „Bekannte Grenzen / To-dos" gelichtet: erledigte Punkte sind zu
@@ -190,4 +209,5 @@ generalisiert:
 - `docs/embedding.md`: alle neuen Exporte in der ABI-Tabelle mit eigenen
   Abschnitten (Seiten-Metadaten, Embedder-Controls, Pump-Takt, Tastatur/IME,
   Vollbild, Neues Fenster, Mehrere WebViews); dieses plans.md durchgängig ✅
-  (P1–P8), P9 🟨 (Repo-Seite vorbereitet; `ci.yml` bewusst noch nicht).
+  (P1–P8), P9 🟨 (Repo-Seite vorbereitet; `ci.yml` bewusst noch nicht),
+  P10 🟨 (Aufteilung erfolgt, NuGet-Schritte offen).
