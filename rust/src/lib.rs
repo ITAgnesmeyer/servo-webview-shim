@@ -24,7 +24,8 @@ use raw_window_handle::{
     RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle, WindowHandle,
 };
 use servo::{
-    Code, ContextMenu, ContextMenuAction, ContextMenuItem, CreateNewWebViewRequest, Cursor,
+    Code, CompositionEvent, CompositionState, ContextMenu, ContextMenuAction, ContextMenuItem,
+    CreateNewWebViewRequest, Cursor,
     DevicePoint, EmbedderControl, EmbedderControlId, ImeEvent, InputEvent, JSValue, Key, KeyState,
     KeyboardEvent, LoadStatus, Location, MouseButton as ServoMouseButton, MouseButtonAction,
     MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, Modifiers, NamedKey, RenderingContext,
@@ -1928,6 +1929,13 @@ pub extern "C" fn servo_webview_notify_text_input(
 /// `kind`: 0 = Update (Kompositionstext; `sel_start`/`sel_end` = Byte-Offset
 /// der Hervorhebung, -1 = nur Caret am Ende), 1 = Commit (Text uebernehmen,
 /// Komposition beenden), 2 = Dismissed (Komposition verwerfen; `text` egal).
+///
+/// Registry-Stand (servo =0.9.0): Die IME-Erweiterung mit CARET-/SELECTION-
+/// Offsets (`ImeEvent::Update`) kam einen Tag nach dem 0.9.0-Snapshot in
+/// Servos main (PR #49443) und ist erst ab 0.10.0 im Paket. Bis dahin wird
+/// der Update-Fall auf das alte `ImeEvent::Composition(CompositionState::Update)`
+/// gemappt — Kompositionstext erscheint, nur die Caret-Hervorhebung fehlt.
+/// Die Signatur bleibt unveraendert, damit der Host-Code identisch ist.
 #[unsafe(no_mangle)]
 pub extern "C" fn servo_webview_notify_ime(
     handle: *mut ServoWebView,
@@ -1939,18 +1947,14 @@ pub extern "C" fn servo_webview_notify_ime(
     if handle.is_null() {
         return;
     }
+    let _ = (sel_start, sel_end); // in 0.9.0 noch ohne API-Pfad -> ignoriert
     let _ = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
         let obj = &mut *handle;
         let event = match kind {
-            0 => {
-                let s = ime_text(text);
-                let selection = if sel_start >= 0 && sel_end >= 0 {
-                    Some((sel_start as usize, sel_end as usize))
-                } else {
-                    None
-                };
-                ImeEvent::Update(s, selection)
-            }
+            0 => ImeEvent::Composition(CompositionEvent {
+                state: CompositionState::Update,
+                data: ime_text(text),
+            }),
             1 => ImeEvent::Commit(ime_text(text)),
             _ => ImeEvent::Dismissed,
         };

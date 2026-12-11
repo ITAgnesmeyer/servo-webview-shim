@@ -1,85 +1,50 @@
 <#
 .SYNOPSIS
-    Baut den Rust-Shim gegen einen lokalen Servo-Checkout.
+    Baut den Rust-Shim gegen das servo-Paket von crates.io (Zweig "registry-dep").
 
 .DESCRIPTION
-    Der Servo-Checkout ist eine Pfad-Dependency in Cargo.toml und muss daher an
-    dem Pfad liegen, den Cargo.toml deklariert (Konvention: "servo" eine Ebene
-    ueber diesem Repo). build.ps1 nutzt SERVO_ROOT zusaetzlich fuer das geteilte
-    target/-Verzeichnis und fuer das GStreamer-SDK (pkg-config).
+    Kein Servo-Checkout, keine Junctions, keine Rueckfallketten: Cargo zieht die
+    komplette Engine (~84 servo-Crates) von crates.io. Der Erstbau kompiliert die
+    ganze Grafik (mozjs/SpiderMonkey inklusive) und dauert deutlich laenger als
+    der Pfad-Build im main-Zweig, der ein fertiges target/ mitnutzt.
 
-    Gesucht wird der Servo-Checkout in dieser Reihenfolge:
-      1. Umgebungsvariable SERVO_ROOT
-      2. Convention: Ordner "servo" eine Ebene ueber diesem Repository
-      3. Repo-eigener Submodule external/servo (git submodule update --init)
-    Falls die deklarierte Pfad-Dependency "..\servo" fehlt, legt build.ps1 dort
-    eine Junction auf den gefundenen Checkout an (machbar, weil ein Checkout
-    genau einmal vorhanden sein muss; bestehende Pfade werden nie angefasst).
+    Media (Video/Audio) ist opt-in: -GStreamer erwartet ein separat installiertes
+    GStreamer-SDK (PKG_CONFIG-Pfade) und liefert zusaetzlich die Laufzeit-DLLs.
 
 .EXAMPLE
-    .\build.ps1                     # Release-Build
+    .\build.ps1                     # Release-Build ohne Media
     .\build.ps1 -ShimProfile debug
-    .\build.ps1 -NoGStreamer        # ohne Media-Backend, kein SDK noetig
+    .\build.ps1 -GStreamer          # mit media-gstreamer (SDK noetig)
 #>
 [CmdletBinding()]
 param(
     [ValidateSet('release', 'debug')] [string]$ShimProfile = 'release',
-    [switch]$NoGStreamer,
+    [switch]$GStreamer,
+    [string]$GStreamerSdk,
     [Parameter(ValueFromRemainingArguments)] [string[]]$CargoArgs
 )
 
 $ErrorActionPreference = 'Stop'
 
 # Hinweis: $Profile ist eine automatische PowerShell-Variable -> $ShimProfile.
-$repoRoot = Split-Path -Parent $PSScriptRoot
 
-# Servo-Checkout suchen: SERVO_ROOT > Konvention ..\servo > Submodule external/servo.
-$candidates = @()
-if ($env:SERVO_ROOT) { $candidates += $env:SERVO_ROOT }
-$candidates += (Join-Path (Split-Path -Parent $repoRoot) 'servo')
-$candidates += (Join-Path $repoRoot 'external\servo')
-$servoRoot = $null
-foreach ($c in $candidates) {
-    $r = (Resolve-Path -LiteralPath $c -ErrorAction SilentlyContinue).Path
-    if ($r -and (Test-Path (Join-Path $r 'components/servo/Cargo.toml'))) {
-        $servoRoot = $r
-        break
+if ($GStreamer) {
+    # GStreamer-SDK fuer das media-gstreamer-Feature: pkg-config muss die .pc-
+    # Dateien finden. Offizielles SDK: https://gstreamer.freedesktop.org/download/
+    if ($GStreamerSdk) {
+        if (-not (Test-Path (Join-Path $GStreamerSdk 'bin\pkg-config.exe'))) {
+            throw "Kein GStreamer-SDK unter '$GStreamerSdk' (bin\pkg-config.exe fehlt)."
+        }
+        $env:PKG_CONFIG = Join-Path $GStreamerSdk 'bin\pkg-config.exe'
+        $env:PKG_CONFIG_PATH = Join-Path $GStreamerSdk 'lib\pkgconfig'
     }
-}
-if (-not $servoRoot) {
-    throw "Servo-Checkout nicht gefunden (versucht: $($candidates -join ', ')). SERVO_ROOT setzen oder 'git submodule update --init external/servo' ausfuehren."
-}
-
-# Cargo.toml deklariert den Pfad der servo-Dependency; der muss existieren.
-$declaredDep = Join-Path $repoRoot '..\servo\components\servo\Cargo.toml'
-if (-not (Test-Path $declaredDep)) {
-    $declaredRoot = Join-Path $repoRoot '..\servo'
-    if (Test-Path -LiteralPath $declaredRoot) {
-        throw "Cargo-Pfad-Dependency nicht erfuellt: '$declaredRoot' existiert, enthaelt aber keinen Servo-Checkout. checkout-Pfad anpassen ('servo = { path = ... }' in Cargo.toml)."
+    elseif (-not $env:PKG_CONFIG_PATH) {
+        throw "-GStreamer ohne -GStreamerSdk: PKG_CONFIG_PATH muss auf das SDK zeigen (lib\pkgconfig)."
     }
-    # Pfad frei -> Junction auf den gefundenen Checkout anlegen (Submodule-Fall).
-    New-Item -ItemType Junction -Path $declaredRoot -Target $servoRoot | Out-Null
-    Write-Host "Junction angelegt: $declaredRoot -> $servoRoot"
-}
-
-# Gemeinsames Target-Verzeichnis mit Servo -> Wiederverwendung der Artefakte.
-$env:CARGO_TARGET_DIR = Join-Path $servoRoot 'target'
-Write-Host "Servo-Checkout: $servoRoot"
-
-if (-not $NoGStreamer) {
-    $sdk = Join-Path $servoRoot 'target\dependencies\gstreamer\1.0\msvc_x86_64'
-    if (Test-Path (Join-Path $sdk 'bin\pkg-config.exe')) {
-        $env:PKG_CONFIG = Join-Path $sdk 'bin\pkg-config.exe'
-        $env:PKG_CONFIG_PATH = Join-Path $sdk 'lib\pkgconfig'
-        Write-Host "GStreamer-SDK:  $sdk"
-    }
-    else {
-        Write-Warning "GStreamer-SDK nicht gefunden unter $sdk. Ein Servo-Build (x.py build) laedt es herunter, oder mit -NoGStreamer bauen."
-    }
-    $featureArgs = @()
+    $featureArgs = @('--features', 'media-gstreamer')
 }
 else {
-    $featureArgs = @('--no-default-features')
+    $featureArgs = @()
 }
 
 Push-Location $PSScriptRoot
@@ -92,7 +57,7 @@ try {
     & cargo @cmdArgs
     if ($LASTEXITCODE -ne 0) { throw "cargo build fehlgeschlagen ($LASTEXITCODE)" }
 
-    Write-Host "Fertig: $(Join-Path $env:CARGO_TARGET_DIR "$ShimProfile\servo_webview_shim.dll")"
+    Write-Host "Fertig: $PSScriptRoot\target\$ShimProfile\servo_webview_shim.dll"
 }
 finally {
     Pop-Location

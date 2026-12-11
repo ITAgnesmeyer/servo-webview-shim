@@ -10,17 +10,13 @@
   </PropertyGroup>
 
   <!-- Pfad zur per rust/build.ps1 erzeugten Shim-DLL.
-       Reihenfolge der Herkunft: SERVO_SHIM_DLL (Direktangabe) > SERVO_ROOT >
-       Convention "servo" eine Ebene ueber diesem Repo > Submodule external/servo.
-       ShimProfile = release|debug. -->
+       Zweig "registry-dep": Der Build kommt ohne Servo-Checkout aus, die DLL
+       liegt im Rust-Zielverzeichnis dieses Repos. Reihenfolge: SERVO_SHIM_DLL
+       (Direktangabe) > rust\target\<ShimProfile>. ShimProfile = release|debug. -->
   <PropertyGroup>
     <ShimProfile Condition="'$(ShimProfile)' == ''">release</ShimProfile>
-    <ServoRoot Condition="'$(ServoRoot)' == '' and '$(SERVO_ROOT)' != ''">$(SERVO_ROOT)</ServoRoot>
-    <ServoRoot Condition="'$(ServoRoot)' == ''">$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)..\..\..\servo'))</ServoRoot>
-    <!-- Rueckfall auf den Repo-eigenen Submodule, falls die Konvention leer ist. -->
-    <ServoRoot Condition="!Exists('$(ServoRoot)\components\servo\Cargo.toml') and Exists('$(MSBuildThisFileDirectory)..\..\external\servo\components\servo\Cargo.toml')">$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)..\..\external\servo'))</ServoRoot>
     <ServoShimDll Condition="'$(ServoShimDll)' == '' and '$(SERVO_SHIM_DLL)' != ''">$(SERVO_SHIM_DLL)</ServoShimDll>
-    <ServoShimDll Condition="'$(ServoShimDll)' == ''">$(ServoRoot)\target\$(ShimProfile)\servo_webview_shim.dll</ServoShimDll>
+    <ServoShimDll Condition="'$(ServoShimDll)' == ''">$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)..\..\rust\target\$(ShimProfile)\servo_webview_shim.dll'))</ServoShimDll>
   </PropertyGroup>
 
   <!-- Immer das frisch gebaute Rust-DLL in den Output kopieren (nach dem Build,
@@ -30,7 +26,7 @@
   </Target>
 
   <Target Name="WarnMissingServoShimDll" AfterTargets="Build" Condition="!Exists('$(ServoShimDll)')">
-    <Warning Text="servo_webview_shim.dll nicht gefunden: $(ServoShimDll). Zuerst rust/build.ps1 ausfuehren (oder SERVO_ROOT / SERVO_SHIM_DLL setzen)." />
+    <Warning Text="servo_webview_shim.dll nicht gefunden: $(ServoShimDll). Zuerst rust/build.ps1 ausfuehren (oder SERVO_SHIM_DLL setzen)." />
   </Target>
 
 </Project>

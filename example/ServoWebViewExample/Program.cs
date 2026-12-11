@@ -3,9 +3,12 @@ namespace ServoWebViewExample
     internal static class Program
     {
         /// <summary>
-        /// Die Shim-DLL bindet GStreamer dynamisch; dessen bin-Verzeichnis (aus dem
-        /// Servo-Checkout) muss VOR dem ersten Aufruf in den PATH, weil die DLL beim
-        /// ersten P/Invoke-Aufruf geladen wird.
+        /// Bei einem Build mit media-gstreamer bindet die Shim-DLL GStreamer
+        /// dynamisch; dessen bin-Verzeichnis muss VOR dem ersten Aufruf in den
+        /// PATH, weil die DLL beim ersten P/Invoke-Aufruf geladen wird.
+        /// Zweig "registry-dep": Kein Servo-Checkout als Lieferant, stattdessen
+        /// separat installiertes GStreamer (GSTREAMER_ROOT oder Standardpfade).
+        /// Ohne media-gstreamer-Feature ist alles harmlos, die DLL wird nicht benoetigt.
         /// </summary>
         [STAThread]
         static void Main(string[] args)
@@ -26,10 +29,8 @@ namespace ServoWebViewExample
 
         static void AddGStreamerToPath()
         {
-            foreach (string root in ServoRootCandidates())
+            foreach (string sdk in GStreamerSdkCandidates())
             {
-                string sdk = Path.Combine(root, "target", "dependencies", "gstreamer",
-                    "1.0", "msvc_x86_64");
                 string bin = Path.Combine(sdk, "bin");
                 if (!Directory.Exists(bin))
                 {
@@ -51,8 +52,8 @@ namespace ServoWebViewExample
                         $"servo_example_gstreamer_registry{StableHash(plugins)}.bin"));
                 return;
             }
-            // Kein SDK gefunden: Servo nutzt dann seinen eingebetteten Fallback;
-            // Videowiedergabe kann eingeschraenkt sein.
+            // Kein SDK gefunden: ohne media-gstreamer-Feature ist das egal; sonst
+            // faellt Servo auf eine Minimal-Init zurueck (Video eingeschraenkt).
         }
 
         /// <summary>
@@ -67,22 +68,18 @@ namespace ServoWebViewExample
             return "-" + Convert.ToHexString(bytes, 0, 4);
         }
 
-        static IEnumerable<string> ServoRootCandidates()
+        static IEnumerable<string> GStreamerSdkCandidates()
         {
-            string? fromEnv = Environment.GetEnvironmentVariable("SERVO_ROOT");
+            string? fromEnv = Environment.GetEnvironmentVariable("GSTREAMER_ROOT");
             if (!string.IsNullOrWhiteSpace(fromEnv))
             {
                 yield return fromEnv;
             }
 
-            // Von der App nach oben laufen und jeweils "servo" als Bruder sowie
-            // den Repo-eigenen Submodule "external/servo" versuchen.
-            var dir = new DirectoryInfo(AppContext.BaseDirectory);
-            for (int i = 0; i < 8 && dir is not null; i++)
+            // Standardziele des offiziellen GStreamer-Installers/Runtimes.
+            foreach (string drive in new[] { @"C:\Program Files", @"C:\Program Files (x86)", @"C:\" })
             {
-                yield return Path.Combine(dir.FullName, "servo");
-                yield return Path.Combine(dir.FullName, "external", "servo");
-                dir = dir.Parent;
+                yield return Path.Combine(drive, "gstreamer", "1.0", "msvc_x86_64");
             }
         }
     }

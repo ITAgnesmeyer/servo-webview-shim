@@ -4,24 +4,27 @@ version = "0.1.0"
 edition = "2024"
 description = "C-ABI shim that embeds Servo (libservo) into a native host window, e.g. a .NET/WinForms Form."
 license = "MPL-2.0"
-# Pfad-Dependency auf einen lokalen Servo-Checkout -> nicht veraeffentlichbar.
+# C-ABI-Shim ohne Bibliothek-Documentation am Crate -> nicht veraeffentlichbar.
 publish = false
 
 [lib]
 crate-type = ["cdylib"]
 
 [features]
-# Media-Backend von Servo. Erfordert das GStreamer-SDK aus dem Servo-Checkout
-# (wird von Servos x.py/xbuild automatisch geladen); ohne dieses Feature kann
-# der Shim ohne SDK gebaut werden, dann fehlt aber Video-Audio-Unterstützung.
-default = ["media-gstreamer"]
+# Media-Backend von Servo (opt-in; in Servos Registry-Default NICHT enthalten).
+# Erfordert das GStreamer-SDK zur Build-Zeit (PKG_CONFIG auf das SDK-Verzeichnis,
+# z. B. vom offiziellen GStreamer-Build) und die GStreamer-DLLs zur Laufzeit.
+# Ohne dieses Feature baut der Shim komplett aus crates.io — dann aber ohne
+# Video-/Audio-Wiedergabe.
+default = []
 media-gstreamer = ["servo/media-gstreamer"]
 
 [dependencies]
-# Servo als Pfad-Dependency: Checkout im Repository-Layout gemäss README
-# (standardmaessig "servo" eine Ebene ueber diesem Repo). Liegt dein Servo
-# woanders, hier den Pfad anpassen.
-servo = { path = "../../servo/components/servo" }
+# Servo als Registry-Paket (Zweig "registry-dep"): die libservo-Fassade inkl.
+# aller Engine-Crates kommt von crates.io, kein Servo-Checkout noetig.
+# Genaupinnt, weil die API zwischen Minor-Versionen springt (z. B. ImeEvent);
+# eroeffnet wird das Paket aus Servos main-Zweig im Monatsrhythmus.
+servo = { version = "=0.9.0" }
 raw-window-handle = "0.6"
 url = "2"
 dpi = "0.1"

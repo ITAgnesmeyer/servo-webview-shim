@@ -1,9 +1,9 @@
 # Windows-Build-Einstellungen, angelehnt an <servo>/.cargo/config.toml, damit
-# C++-Anteile (mozjs) und Linking identisch zum Servo-Checkout laufen.
+# C++-Anteile (mozjs) und Linking identisch zu Servos eigenem Build laufen.
 #
 # Nicht enthalten: PKG_CONFIG / PKG_CONFIG_PATH fuer das GStreamer-SDK. Diese
-# Pfade sind maschinenabhaengig und werden von rust/build.ps1 aus SERVO_ROOT
-# abgeleitet (siehe README).
+# Pfade sind maschinenabhaengig und werden von rust/build.ps1 (-GStreamerSdk)
+# gesetzt (siehe README).
 
 [target.x86_64-pc-windows-msvc]
 linker = "lld-link.exe"
