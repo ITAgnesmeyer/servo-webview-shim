@@ -20,8 +20,9 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 | `servo_webview_notify_mouse_button(handle, button, x, y, down)` | `button`: 0 Primär, 1 Mitte, 2 Sekundär. |
 | `servo_webview_notify_mouse_leave(handle)` | Zeiger hat das Fenster verlassen. |
 | `servo_webview_notify_wheel(handle, x, y, dx, dy)` | Scroll in Pixeln (`WheelMode::DeltaPixel`); WinForms-Delta: `delta / 120 * 76`. |
-| `servo_webview_notify_key(handle, vk, down, repeat, modifiers)` | Win32-Virtual-Key-Code; `modifiers`: 1 Strg, 2 Shift, 4 Alt, 8 Win. |
+| `servo_webview_notify_key(handle, vk, down, repeat, modifiers)` | Win32-Virtual-Key-Code; `repeat` = 1 bei Auto-Wiederholung (Taste gehalten); `modifiers`: 1 Strg, 2 Shift, 4 Alt, 8 Win. |
 | `servo_webview_notify_text_input(handle, text)` | Druckbare Zeichen / IME-Commits als `ImeEvent::Commit`. |
+| `servo_webview_notify_ime(handle, kind, text, sel_start, sel_end)` | IME-Komposition: `kind` 0 = Update (`text` + Hervorhebungs-Byte-Offsets, `-1` = Caret am Ende), 1 = Commit, 2 = Dismissed. `text` = UTF-8, bei Dismissed `NULL`. |
 | `servo_webview_scroll_metrics(handle, *mut ServoScrollMetrics) -> int` | Letzte Scroll-Metriken in CSS-Pixeln abholen. `0` = gültig, `1` = Seite liefert noch keine, `<0` = Fehler. |
 | `servo_webview_scroll_to(handle, x, y)` | Dokument absolut scrollen (CSS-Pixel), z. B. aus einer Host-Scrollbar. `0` = OK. |
 | `servo_webview_cursor(handle) -> int` | Von der Seite gewuenschter Mauszeiger als `Cursor`-Codewert (`1` Default, `2` Hand/Link, `9` I-Beam, ...); änderungsgetrieben, Aktualisierung im `pump`. `<0` = Fehler. |
@@ -115,6 +116,25 @@ animiert oder kürzlich Eingabe kam (Nachlauf 1 s, damit Navigation und
 Eingaben reaktionsschnell bleiben), sonst **60 ms**. Im Idle mißt der Rauchtest
 ~1 % Kerndruck statt ~8 % (CSS-Animation an/aus); die Animation selbst bleibt
 mit 16 ms flüssig.
+
+## Tastatur: Wiederholung und IME
+
+Reine Zeichen kommen als `ImeEvent::Commit` (über `notify_text_input`),
+Sondertasten als `KeyboardEvent` aus der VK-Tabelle (`notify_key`). Das
+Wiederholungs-Flag (`event.repeat` auf der Seite) speist der Host aus dem
+lParam-Bit 30 von `WM_KEYDOWN` („Taste war schon unten“) — WinForms'
+`KeyEventArgs` bietet dafür keine Property, also greift das Control die
+Botschaft in `WndProc` ab und merkt sie sich für den `OnKeyDown`-Durchreich.
+
+Für IME-Komposition (Fernost-Editoren, aber auch Totentasten mit Auswahl)
+übersetzt der Host `WM_IME_COMPOSITION`: `GCS_COMPSTR` wird zu
+`servo_webview_notify_ime(kind = 0)` (Caret-Position als UTF-8-Byte-Offset,
+UTF-16-Index → Byte umgerechnet), `GCS_RESULTSTR` zu `kind = 1` (Commit) — der
+direkt nachfolgende `WM_CHAR` wird unterdrückt, sonst wäre das Ergebnis
+doppelt. Escape/Abbruch (`lParam = 0`) meldet `kind = 2`. Solange eine
+Komposition läuft, lässt der Host `OnKeyPress` für Servo ruhen.
+Grenze: Ohne installierte fernöstliche IME ist der Pfad nur statisch geprüft;
+normales Tippen inkl. Umlaute und der Repeat-Pfad sind im Rauchtest abgedeckt.
 
 ## Link-Hover (Status-Text)
 

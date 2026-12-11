@@ -53,6 +53,15 @@ namespace ServoWebViewExample
         private int _modalDepth;
         // Letzter Servo gemeldeter Fokus-Zustand (nur Uebergaben melden).
         private bool _focusNotified;
+        // IME: laeuft gerade eine Komposition (dann keine KeyPress-Zeichen an
+        // Servo — die Ergebnisse kommen als Update/Commit aus dem IME-Pfad).
+        private bool _imeComposing;
+        // Ein WM_CHAR direkt nach einem Kommit-Ergebnis unterdruecken (der IME
+        // wiederholt das Ergebnis sonst als einzelne Tasten).
+        private bool _imeSwallowChar;
+        // Repeat-Bit des gerade abgearbeiteten WM_KEYDOWN (lParam Bit 30):
+        // WinForms' KeyEventArgs kennt IsRepeat nicht, also hier abgreifen.
+        private bool _keyDownRepeat;
         private string? _url;
         private string? _pageTitle;
         // Zoom-Stufenleiter (Firefox-artig): Faktor = 1.2^_zoomStep; dient als
@@ -616,7 +625,7 @@ namespace ServoWebViewExample
                     list.Focus();
                 }));
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 _selectPopup = null;
             }
@@ -1055,10 +1064,26 @@ namespace ServoWebViewExample
         private const int WM_SETFOCUS = 0x0007;
         private const int WM_KILLFOCUS = 0x0008;
         private const int WM_DPICHANGED = 0x02E0;
+        private const int WM_IME_COMPOSITION = 0x010F;
+        private const int WM_IME_ENDCOMPOSITION = 0x010E;
+        private const int WM_KEYDOWN = 0x0100;
+        private const int WM_SYSKEYDOWN = 0x0104;
         private const int HTCLIENT = 1;
+        private const uint GCS_COMPSTR = 0x0008;
+        private const uint GCS_RESULTSTR = 0x0800;
+        private const uint GCS_CURSORPOS = 0x0080;
 
         [DllImport("user32.dll")]
         private static extern IntPtr SetCursor(IntPtr hCursor);
+
+        [DllImport("imm32.dll")]
+        private static extern IntPtr ImmGetContext(IntPtr hwnd);
+
+        [DllImport("imm32.dll")]
+        private static extern bool ImmReleaseContext(IntPtr hwnd, IntPtr hIMC);
+
+        [DllImport("imm32.dll")]
+        private static extern int ImmGetCompositionStringW(IntPtr hIMC, uint index, IntPtr buf, uint bufLen);
 
         protected override void WndProc(ref Message m)
         {
@@ -1117,7 +1142,106 @@ namespace ServoWebViewExample
                     NativeServo.servo_webview_set_focused(_webView, focused ? 1 : 0);
                 }
             }
+            // IME-Komposition (Fernost-Editoren, Totentasten mit Umlaut-Auswahl):
+            // Update/Commit an Servo melden; base.WndProc laeuft danach weiter,
+            // damit der IME sein Kandidatenfenster normal platziert.
+            if (m.Msg == WM_IME_COMPOSITION && HasWebView)
+            {
+                HandleImeComposition(m.LParam);
+            }
+            else if (m.Msg == WM_IME_ENDCOMPOSITION)
+            {
+                _imeComposing = false;
+            }
+            // Repeat-Bit (lParam Bit 30 = "Taste war schon vorher unten") fuer
+            // OnKeyDown abgreifen — KeyEventArgs hat dafuer keine Property.
+            if (m.Msg is WM_KEYDOWN or WM_SYSKEYDOWN)
+            {
+                _keyDownRepeat = (m.LParam.ToInt64() & 0x4000_0000L) != 0;
+                base.WndProc(ref m);
+                _keyDownRepeat = false;
+                return;
+            }
             base.WndProc(ref m);
+        }
+
+        /// <summary>Holt einen IME-Zeichenstring (UTF-16, NUL-terminiert) aus dem Kontext.</summary>
+        private static string? ImmCompString(IntPtr hIMC, uint index)
+        {
+            int bytes = ImmGetCompositionStringW(hIMC, index, IntPtr.Zero, 0);
+            if (bytes <= 0)
+            {
+                return null;
+            }
+            IntPtr buf = Marshal.AllocHGlobal(bytes);
+            try
+            {
+                int got = ImmGetCompositionStringW(hIMC, index, buf, (uint)bytes);
+                if (got <= 0)
+                {
+                    return null;
+                }
+                string s = Marshal.PtrToStringUni(buf, got / 2) ?? string.Empty;
+                int nul = s.IndexOf('\0');
+                return nul >= 0 ? s[..nul] : s;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buf);
+            }
+        }
+
+        /// <summary>Character-Index (UTF-16) -> Byte-Offset in derselben Zeichenkette als UTF-8.</summary>
+        private static int Utf8ByteOffset(string s, int charIndex)
+        {
+            int clamped = Math.Clamp(charIndex, 0, s.Length);
+            return System.Text.Encoding.UTF8.GetByteCount(s.AsSpan(0, clamped));
+        }
+
+        /// <summary>Setzt einen String als NUL-terminiertes UTF-8 fuer den Shim-Export um.</summary>
+        private static byte[] Utf8Z(string s) => [.. System.Text.Encoding.UTF8.GetBytes(s), 0];
+
+        private void HandleImeComposition(IntPtr flags)
+        {
+            long f = flags.ToInt64();
+            IntPtr hIMC = ImmGetContext(Handle);
+            if (hIMC == IntPtr.Zero)
+            {
+                return;
+            }
+            try
+            {
+                if ((f & GCS_RESULTSTR) != 0)
+                {
+                    string? result = ImmCompString(hIMC, GCS_RESULTSTR);
+                    if (!string.IsNullOrEmpty(result))
+                    {
+                        NativeServo.servo_webview_notify_ime(_webView, 1, Utf8Z(result), -1, -1);
+                        _imeComposing = false;
+                        _imeSwallowChar = true;
+                    }
+                }
+                else if ((f & GCS_COMPSTR) != 0)
+                {
+                    string comp = ImmCompString(hIMC, GCS_COMPSTR) ?? string.Empty;
+                    int raw = ImmGetCompositionStringW(hIMC, GCS_CURSORPOS, IntPtr.Zero, 0);
+                    int caret = (short)(raw & 0xFFFF); // LOWORD, -1 = "unbekannt"
+                    int offset = caret < 0 ? comp.Length : Utf8ByteOffset(comp, caret);
+                    NativeServo.servo_webview_notify_ime(
+                        _webView, 0, Utf8Z(comp), offset, offset);
+                    _imeComposing = comp.Length > 0;
+                }
+                else if (f == 0)
+                {
+                    // Abbruch ohne Text (z. B. Escape-Handling des IME).
+                    NativeServo.servo_webview_notify_ime(_webView, 2, null, -1, -1);
+                    _imeComposing = false;
+                }
+            }
+            finally
+            {
+                ImmReleaseContext(Handle, hIMC);
+            }
         }
 
         /// <summary>
@@ -1263,8 +1387,13 @@ namespace ServoWebViewExample
                 return;
             }
             if (HasWebView)
+            {
                 MarkInput();
-            NativeServo.servo_webview_notify_key(_webView, (uint)e.KeyCode, 1, 0, ModifierBits(e));
+                // _keyDownRepeat: KF-Wiederholungsbit aus WM_KEYDOWN — halten
+                // einer Taste (Autorepeat von Entf/Rücktasten) wirkt erst damit.
+                NativeServo.servo_webview_notify_key(
+                    _webView, (uint)e.KeyCode, 1, _keyDownRepeat ? 1 : 0, ModifierBits(e));
+            }
         }
 
         protected override void OnKeyUp(KeyEventArgs e)
@@ -1276,8 +1405,10 @@ namespace ServoWebViewExample
                 return;
             }
             if (HasWebView)
+            {
                 MarkInput();
-            NativeServo.servo_webview_notify_key(_webView, (uint)e.KeyCode, 0, 0, ModifierBits(e));
+                NativeServo.servo_webview_notify_key(_webView, (uint)e.KeyCode, 0, 0, ModifierBits(e));
+            }
         }
 
         /// <summary>
@@ -1308,11 +1439,20 @@ namespace ServoWebViewExample
         protected override void OnKeyPress(KeyPressEventArgs e)
         {
             base.OnKeyPress(e);
+            if (_imeComposing || _imeSwallowChar)
+            {
+                // Wahrend einer IME-Komposition (oder direkt nach ihrem ueber
+                // den IME-Pfad kommitierten Ergebnis) darf das Zeichen Servo
+                // nicht zweimal erreichen.
+                _imeSwallowChar = false;
+                e.Handled = true;
+                return;
+            }
             if (HasWebView && !char.IsControl(e.KeyChar))
             {
-                // Druckbare Zeichen inkl. Umlaute/IME -> als Text-Commit an Servo.
+                // Druckbare Zeichen inkl. Umlaute -> als Text-Commit an Servo.
                 MarkInput();
-            NativeServo.servo_webview_notify_text_input(_webView, e.KeyChar.ToString());
+                NativeServo.servo_webview_notify_text_input(_webView, e.KeyChar.ToString());
                 e.Handled = true;
             }
         }

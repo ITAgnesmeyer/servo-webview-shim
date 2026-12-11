@@ -67,6 +67,13 @@ namespace ServoWebViewExample
             IntPtr handle,
             [MarshalAs(UnmanagedType.LPUTF8Str)] string text);
 
+        /// <summary>IME-Ereignis: kind 0 = Update (Kompositionstext, sel-Byte-
+        /// Offsete, -1 = Caret am Ende), 1 = Commit, 2 = Dismissed. text = NUL-
+        /// terminiertes UTF-8 (byte[]), bei Dismissed null.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void servo_webview_notify_ime(
+            IntPtr handle, int kind, byte[]? text, int selStart, int selEnd);
+
         // --- Scrollbar-Metrik (Servo malt selbst keine Scrollbars) ---
         /// <summary>Mirror von <c>ServoScrollMetrics</c> (rust/src/lib.rs, #[repr(C)]).</summary>
         [StructLayout(LayoutKind.Sequential)]

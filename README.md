@@ -144,7 +144,10 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   Servos öffentliche API dem Embedder nicht), sondern adaptiv: 16 ms bei
   Animation oder frischer Eingabe, 60 ms im Idle (`servo_webview_animating`).
 - Multi-WebView pro Prozess ist nicht getestet (Servo-Instanz pro Shim-Handle).
-- Fokus-/IME-Behandlung ist rudimentär (`KeyPress` → Commit, VK-Tabelle für Sondertasten).
+- Tastatur/IME: Sondertasten per VK-Tabelle, Zeichen als Commit; Auto-Wiederholung
+  (`event.repeat`) und IME-Komposition (`WM_IME_COMPOSITION` → Update/Commit/
+  Dismissed) sind gebridgt — der IME-Pfad ist mangels installierter fernöstlicher
+  IME nur statisch geprüft.
 - CI ist nicht eingerichtet (würde einen Servo-Checkout brauchen, z. B. als
   vorbereiteten Runner-Cache).
 
