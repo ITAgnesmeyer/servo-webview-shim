@@ -484,6 +484,81 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
     kompiliert der Shim ohne wgpu-Stapel (kleinere DLL), der Export bleibt
     dann folgenlos (Pref ohne Implementierung).
 
+## P16 - Web-Kompatibilität: IndexedDB und `:has()`-Selector ⬜
+
+- **Machbarkeit geklärt (Dez 2026, Quellen-Check):** Zwei gemeldete Lücken
+  (tagesschau.de: `SyntaxError: 'a:has(>.header__logo)' is an invalid
+  selector`; ardsounds.de: `Unable to use indexed DB`):
+  - `:has()`: Stylo hat `:has()` vollständig (Parser-Variante `Has` +
+    `relative_selector.rs`, Invalidation-Flags; Servos Layout-Elemente
+    implementieren `has_selector_flags` u. a.). Gate ist aber **Stylos
+    statische Pref `layout.css.has-selector.enabled`** (Standard `false`,
+    stylo_static_prefs/preferences.toml:43), und Servos Brücke in
+    `components/config/prefs.rs` (set(), Zeilen 50–95) mappt diesen Key
+    **nicht** — in Servos Preferences gibt es kein Feld dazu,
+    `set_preference` kommt also nicht dran. Der Shim kann die statische Pref
+    selbst schreiben: direkte Abhängigkeit auf `stylo_static_prefs` (git,
+    identische Rev wie in servo/Cargo.toml) — Cargo eint die Crate-Instanz,
+    das `set_pref!`-Macro (macro_export) schreibt auf dasselbe prozessweite
+    `AtomicBool`. Der Selektor-Parser prüft die Pref bei jedem Parse
+    (`style/servo/selector_parser.rs:605`); Servos Parse-Cache speichert nur
+    Erfolge, ein Umschalten wirkt also ab dem nächsten Parse.
+  - IndexedDB: Komplett implementiert — DOM-Seite
+    (`components/script/dom/indexeddb`: IDBFactory … IDBTransaction),
+    Backend (`components/storage/indexeddb` mit SQLite-Engine, rusqlite ist
+    unbedingte Abhängigkeit, kein Cargo-Feature-Gate). Es fehlt nur Servos
+    Pref `dom_indexeddb_enabled` (Standard `false`): das WebIDL-Attribut
+    `window.indexedDB` ist mit `[Pref="dom_indexeddb_enabled"]` gegatet
+    (dann nicht exponiert), und `obtain_storage_key` versagt ebenfalls
+    (globalscope.rs:387). Genau das Zwei-Pfade-Muster von P15
+    (Builder-Preferences + `set_preference`), nur ohne Feature-Ebene.
+    Daten landen ohne `storage_directory`-Opt im temporären Datenverzeichnis
+    (`DataDirectory::temporary_with_fallback`, servo.rs:1092).
+  - Ardsounds' `Cookie not found` ist eine Meldung der Token-Bibliothek der
+    Seite (warn, nicht fatal); tödlich fürs Laden ist das IndexedDB-Fehlschlagen.
+- **Design:**
+  - Shim: zwei neue prozessweite Exports (ohne Handle, analog
+    `servo_webview_set_webgpu`):
+    - `servo_webview_set_indexeddb(int) -> int`: statische Variable
+      `INDEXEDDB_ENABLED` für den Startpfad (Builder-Preferences in
+      `shared_servo()`) + `Servo::set_preference("dom_indexeddb_enabled",
+      Bool)` für den Laufzeitpfad.
+    - `servo_webview_set_has_selector(int) -> int`: Aufruf von
+      `stylo_static_prefs::set_pref!("layout.css.has-selector.enabled", …)`;
+      wirkt ab dem nächsten Selektor-Parse (kein Build-Pfad nötig —
+      Atomics sind jederzeit gültig). Cargo.toml: neue Git-Dependency
+      `stylo_static_prefs` mit demselben Rev-String wie servo/Cargo.toml,
+      mit Sync-Hinweis im Kommentar.
+  - .NET: statische Properties `ServoWebViewControl.IndexedDbEnabled` und
+    `ServoWebViewControl.CssHasSelectorEnabled` (beide prozessweit,
+    Standard `false` wie Servos Defaults); Bindungen in `NativeServo`.
+    Beispiel: setzt **beide per Default an** (die gemeldeten Seiten sollen es
+    zeigen), abschaltbar über `SERVO_INDEXEDDB=0` / `SERVO_CSS_HAS=0`.
+- **Schritte:**
+  1. Shim: Cargo-Dependency, Statik + zwei Exports, Builder-Pref;
+     `rust/build.ps1`; Code-Commit.
+  2. .NET: Bindungen, Properties, Beispiel-Defaults; Code-Commit.
+  3. Test + Doku: Rauchtests (Eval-Proben: `indexedDB.open`+`put` ->
+     `IDB-OK`/Fehler; `querySelector('p:has(>b)')` -> `HAS-OK`; je mit/ohne
+     Schalter; danach tagesschau.de und ardsounds.de live, Fehlerfreiheit
+     per DevTools-Konsolen-Ereignissen oder Eval-Proben); README
+     (Features/Grenzen), `docs/embedding.md` (ABI-Tabelle + Abschnitt
+     „Web-Kompatibilität“), hier ✅. Doku-Commit.
+- **Grenzen (mit der Umsetzung zu dokumentieren):**
+  - Beide Schalter sind prozessweit für alle Views; bei geladenen Seiten
+    wirkt IndexedDB erst ab dem nächsten Dokument (Bindings lesen die Pref
+    bei Anlage), `:has()` ab dem nächsten Selektor-Parse — für ganze
+    Seitenbilder ist je ein Neuladen nötig.
+  - IndexedDB schreibt ins temporäre Datenverzeichnis (Servos
+    `storage_directory`-Opt ist nicht durchgereicht) — persistence ist
+    damit begrenzt und ein Profil gibt es nicht.
+  - `:has()` bleibt nach Servo-Kriterien „experimentell“; der
+    `stylo_static_prefs`-Rev im Shim muss mit dem Servo-Checkout
+    übereinstimmen, sonst entstehen zwei Crate-Instanzen und der Schalter
+    schreibt ins Leere.
+  - Getestet wird über die beiden gemeldeten Seiten; generische
+    Web-IDL-Konformität der Implementierungen ist nicht unser Maßstab.
+
 ## Gesamt-Doku nach Abschluss ✅
 
 - README „Bekannte Grenzen / To-dos" gelichtet: erledigte Punkte sind zu
