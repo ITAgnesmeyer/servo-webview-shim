@@ -17,6 +17,15 @@ namespace ServoWebViewExample
         private NativeServo.ContextMenuCallback? _contextMenuCallback;
         private ContextMenuStrip? _contextMenu;
         private bool _contextMenuAnswered;
+        // Status-Text (Link-Hover): auch hier Haendler-Instanz aufbewahren.
+        private NativeServo.StatusCallback? _statusCallback;
+        private string _baseTitle = string.Empty;
+
+        /// <summary>
+        /// Feuert beim Hover ueber einen Link: Argument = Link-Ziel als URL,
+        /// null wenn die Maus den Link verlaesst. Laeuft auf dem UI-Thread.
+        /// </summary>
+        public event Action<string?>? LinkHovered;
 
         public MainForm(string initialUrl)
         {
@@ -54,6 +63,14 @@ namespace ServoWebViewExample
             // sie als moduslose ContextMenuStrip und antworten mit der Auswahl.
             _contextMenuCallback = OnContextMenuRequested;
             NativeServo.servo_webview_set_context_menu_callback(_webView, _contextMenuCallback, IntPtr.Zero);
+
+            // Link-Hover: Servo meldet das Link-Ziel als Status-Text (und null beim
+            // Verlassen). Der Host zeigt es hier im Fenstertitel; beliebig waere
+            // z. B. auch eine Statusleiste ueber das Event LinkHovered.
+            _statusCallback = OnStatusText;
+            NativeServo.servo_webview_set_status_callback(_webView, _statusCallback, IntPtr.Zero);
+            _baseTitle = Text;
+            LinkHovered += LinkHoveredShowsInTitle;
 
             // Servo hat keinen eigenen EventLoop (kein winit): Der Host treibt ihn.
             _pumpTimer = new System.Windows.Forms.Timer();
@@ -272,6 +289,35 @@ namespace ServoWebViewExample
             strip.Dispose();
         }
 
+        // -------------------------------------------------------------------
+        // Link-Hover (Status-Text)
+        // -------------------------------------------------------------------
+
+        /// <summary>Ruft der Shim aus dem Pump-Aufruf (UI-Thread) auf.</summary>
+        private void OnStatusText(IntPtr userData, IntPtr statusUtf8)
+        {
+            string? url = statusUtf8 == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(statusUtf8);
+            if (IsDisposed || !IsHandleCreated)
+            {
+                return;
+            }
+            // Aus dem Shim-Callback heraus nichts synchron zurueck aufrufen: asynchron.
+            try
+            {
+                BeginInvoke(() => LinkHovered?.Invoke(url));
+            }
+            catch (InvalidOperationException)
+            {
+                // Fenster wurde gerade geschlossen.
+            }
+        }
+
+        /// <summary>Beispiel-Verwendung des Events: Link-Ziel im Fenstertitel zeigen.</summary>
+        private void LinkHoveredShowsInTitle(string? url)
+        {
+            Text = url is null ? _baseTitle : $"{_baseTitle} - {url}";
+        }
+
         // WM_VSCROLL/WM_HSCROLL der Kind-Scrollbars landen beim Parent-Fenster.
         protected override void WndProc(ref Message m)
         {
@@ -471,6 +517,7 @@ namespace ServoWebViewExample
 
             if (HasWebView)
             {
+                NativeServo.servo_webview_set_status_callback(_webView, null, IntPtr.Zero);
                 NativeServo.servo_webview_destroy(_webView);
                 _webView = IntPtr.Zero;
             }

@@ -124,5 +124,18 @@ namespace ServoWebViewExample
         /// <summary>Antwort auf das offene Menue; action_id &lt; 0 = abgebrochen. 0 = ok.</summary>
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern int servo_webview_context_menu_select(IntPtr handle, int actionId);
+
+        // --- Status-Text (Link-Hover) ---
+        /// <summary>
+        /// Wird aus dem Pump-Aufruf (UI-Thread) heraus aufgerufen. statusUtf8
+        /// ist der UTF-8-Text (z. B. Link-Ziel beim Hover), gueltig NUR innerhalb
+        /// des Callbacks; IntPtr.Zero = Status zurueckgesetzt.
+        /// </summary>
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void StatusCallback(IntPtr userData, IntPtr statusUtf8);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_status_callback(
+            IntPtr handle, StatusCallback? callback, IntPtr userData);
     }
 }

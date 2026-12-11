@@ -67,12 +67,14 @@ impl HasWindowHandle for HostWindow {
 
 /// `WebViewDelegate`: merkt dem Host, dass ein neuer Frame gemalt werden kann
 /// (wird in `servo_webview_pump` abgearbeitet), leitet Kontextmenue- und
-/// Schliess-Anfragen an die Host-Bruecke (`HostMenu`) weiter und fuehrt den
-/// Cursor-Wunsch der Seite nach.
+/// Schliess-Anfragen an die Host-Bruecke (`HostMenu`) weiter, fuehrt den
+/// Cursor-Wunsch der Seite nach und meldet Status-Text-Aenderungen
+/// (Link-Hover) an `HostStatus`.
 struct FrameDelegate {
     frame_ready: Rc<Cell<bool>>,
     menu: Rc<HostMenu>,
     cursor: Rc<Cell<u32>>,
+    status: Rc<HostStatus>,
 }
 
 impl WebViewDelegate for FrameDelegate {
@@ -83,6 +85,11 @@ impl WebViewDelegate for FrameDelegate {
     fn notify_cursor_changed(&self, _webview: WebView, cursor: Cursor) {
         // Laeuft auf dem Host-Thread (waehrend `pump`); billige Zellen-Aktualisierung.
         self.cursor.set(cursor as u32);
+    }
+
+    fn notify_status_text_changed(&self, _webview: WebView, status: Option<String>) {
+        // Link-Hover: Servo meldet das Ziel als Status-Text (None = kein Link mehr).
+        self.status.changed(status.as_deref());
     }
 
     fn show_embedder_control(&self, _webview: WebView, control: EmbedderControl) {
@@ -247,6 +254,35 @@ impl HostMenu {
     }
 }
 
+/// Bruecke fuer Servos Status-Text (Link-Hover): haelft den Host-Callback und
+/// liefert Aenderungen direkt auf dem Host-Thread (im `pump`) nach.
+struct HostStatus {
+    callback: Cell<Option<ServoStatusCallback>>,
+    user_data: Cell<*mut c_void>,
+}
+
+impl HostStatus {
+    fn new() -> Self {
+        Self {
+            callback: Cell::new(None),
+            user_data: Cell::new(std::ptr::null_mut()),
+        }
+    }
+
+    fn changed(&self, status: Option<&str>) {
+        let Some(callback) = self.callback.get() else {
+            return;
+        };
+        // Null-terminierter UTF-8-Text, nur fuer die Dauer des Aufrufs gueltig.
+        let text = status.map(|s| CString::new(s).unwrap_or_default());
+        let ptr = match &text {
+            Some(c) => c.as_ptr(),
+            None => std::ptr::null(),
+        };
+        callback(self.user_data.get(), ptr);
+    }
+}
+
 /// Positionseintrag fuer den Host; Layout-Mirror in der C#-Beispiel-App.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -272,6 +308,11 @@ pub type ServoContextMenuCallback = extern "C" fn(
     x: i32,
     y: i32,
 );
+
+/// Host-Callback fuer Status-Text-Aenderungen (z. B. Link-Ziel bei Hover).
+/// `status` ist UTF-8, **nur waehrend des Callbacks gueltig**; null bedeutet
+/// "Status zurueckgesetzt" (die Maus liegt nicht mehr auf einem Link).
+pub type ServoStatusCallback = extern "C" fn(user_data: *mut c_void, status: *const c_char);
 
 /// Scroll-Zustands des Dokuments in CSS-Pixeln, abgefragt über JS (Servo malt
 /// selbst keine Scrollbar und liefert diese Werte nicht über die API).
@@ -327,6 +368,8 @@ pub struct ServoWebView {
     menu: Rc<HostMenu>,
     /// Cursor-Wunsch der Seite als Diskriminante von `Cursor` (Delegate schreibt mit).
     cursor: Rc<Cell<u32>>,
+    /// Status-Text-Bridge (Link-Hover), Delegate und Export teilen die Instanz.
+    status: Rc<HostStatus>,
 }
 
 impl ServoWebView {
@@ -387,10 +430,12 @@ impl ServoWebView {
         let frame_ready = Rc::new(Cell::new(false));
         let menu = Rc::new(HostMenu::new());
         let cursor = Rc::new(Cell::new(Cursor::Default as u32));
+        let status = Rc::new(HostStatus::new());
         let delegate = Rc::new(FrameDelegate {
             frame_ready: frame_ready.clone(),
             menu: menu.clone(),
             cursor: cursor.clone(),
+            status: status.clone(),
         });
 
         let mut builder = WebViewBuilder::new(
@@ -420,6 +465,7 @@ impl ServoWebView {
             metrics_tick: Cell::new(0),
             menu,
             cursor,
+            status,
         })
     }
 
@@ -675,6 +721,42 @@ pub extern "C" fn servo_webview_cursor(handle: *mut ServoWebView) -> i32 {
         obj.cursor.get() as i32
     }));
     result.unwrap_or(-3)
+}
+
+// ---------------------------------------------------------------------------
+// Status-Text (Link-Hover)
+// ---------------------------------------------------------------------------
+
+/// Registriert den Callback fuer Status-Text-Aenderungen; die aendert Servo
+/// u. a. beim Hover ueber einen Link (`status` = Ziel-URL, null = kein Link).
+/// Ohne Registrierung bleibt der Hinweis durch. Rueckgabe: 0 = ok.
+///
+/// # Safety
+/// `callback` muss ein gueltiger Funktionszeiger (oder null) sein; `user_data`
+/// wird unveraendert an den Callback weitergegeben und muss dort gueltig sein,
+/// solange es registriert ist.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_set_status_callback(
+    handle: *mut ServoWebView,
+    callback: Option<ServoStatusCallback>,
+    user_data: *mut c_void,
+) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.status.callback.set(callback);
+        obj.status.user_data.set(if callback.is_some() {
+            user_data
+        } else {
+            std::ptr::null_mut()
+        });
+    }));
+    if result.is_err() {
+        return -3;
+    }
+    0
 }
 
 // ---------------------------------------------------------------------------

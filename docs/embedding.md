@@ -25,6 +25,7 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 | `servo_webview_scroll_metrics(handle, *mut ServoScrollMetrics) -> int` | Letzte Scroll-Metriken in CSS-Pixeln abholen. `0` = gültig, `1` = Seite liefert noch keine, `<0` = Fehler. |
 | `servo_webview_scroll_to(handle, x, y)` | Dokument absolut scrollen (CSS-Pixel), z. B. aus einer Host-Scrollbar. `0` = OK. |
 | `servo_webview_cursor(handle) -> int` | Von der Seite gewuenschter Mauszeiger als `Cursor`-Codewert (`1` Default, `2` Hand/Link, `9` I-Beam, ...); änderungsgetrieben, Aktualisierung im `pump`. `<0` = Fehler. |
+| `servo_webview_set_status_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für Status-Text-Änderungen, z. B. Link-Ziel bei Hover (`NULL` = abmelden). `0` = OK. |
 | `servo_webview_set_context_menu_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für Rechtsklick-Menüs (`NULL` = abmelden). `0` = OK. |
 | `servo_webview_context_menu_select(handle, action_id) -> int` | Antwort auf das offene Menü: Index des gewählten Eintrags, `<0` = abgebrochen. `0` = OK, `1` = kein Menü offen. |
 
@@ -89,6 +90,28 @@ Updates prüfen!): `0` None, `1` Default, `2` Pointer/Hand, `3` ContextMenu,
 `22` SResize, `23` SeResize, `24` SwResize, `25` WResize, `26` EwResize,
 `27` NsResize, `28` NeswResize, `29` NwseResize, `30` ColResize, `31` RowResize,
 `32` AllScroll, `33` ZoomIn, `34` ZoomOut.
+
+## Link-Hover (Status-Text)
+
+Bewegt sich die Maus über einen Link, meldet Servo das Ziel als **Status-Text**
+(`EmbedderMsg::Status`, `WebViewDelegate::notify_status_text_changed`) — wie bei
+klassischen Browsern in der Statusleiste; verlässt der Zeiger den Link, kommt
+`None`. Der Shim reicht das 1:1 an den registrierten
+`ServoStatusCallback(user_data, status)` weiter, **synchron während `pump`**
+(UI-Thread); `status` ist null-terminiertes UTF-8 und nur während des Callbacks
+gültig (kopieren), `NULL` = „kein Link mehr überfahren“. Ohne registrierten
+Callback fällt der Hinweis unter den Tisch.
+
+Das Beispiel zeigt zwei Verwendungen: den Callback als .NET-Event
+`MainForm.LinkHovered` (`Action<string?>`, null beim Verlassen) und als
+Beispiel-Abnehmer den Fenstertitel, der beim Hover die Link-URL anhängt
+(`_baseTitle` + `" - " + url`). Eine Statusleiste (`StatusStrip`) wäre die
+alternativ übliche Stelle. Der Callback wird vor `servo_webview_destroy` mit
+`NULL` abgemeldet; der Host-Handler ruft aus dem Callback-Stack heraus nur
+asynchron (`BeginInvoke`) zurück in die Fensterverwaltung.
+
+Hinweis: Auch `window.status` (JS) läuft über denselben Kanal; Seiten, die
+davon Gebrauch machen, erscheinen im Event ebenfalls.
 
 ## Aufrufreihenfolge
 
