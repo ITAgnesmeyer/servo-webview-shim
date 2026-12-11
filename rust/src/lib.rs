@@ -1423,6 +1423,14 @@ thread_local! {
 static WEBGPU_ENABLED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+/// Prozessweiter IndexedDB-Schalter (Servos Pref `dom_indexeddb_enabled` ist
+/// global, Bindings und Storage-Key pruefen sie bei Dokumentanlage). Wirkt
+/// wie der WebGPU-Schalter: vor dem ersten `servo_webview_create` ueber die
+/// Builder-Preferences, danach sofort ueber `Servo::set_preference`;
+/// bestehende Seiten brauchen ein Neuladen.
+static INDEXEDDB_ENABLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 /// Liefert die prozess-weit einzige Servo-Instanz und baut sie beim ersten
 /// Aufruf. Ein zweites `ServoBuilder::build()` panics in Servos globalem
 /// `Opts`-OnceLock (`Already initialized`), daher teilen sich alle Views
@@ -1431,10 +1439,12 @@ fn shared_servo() -> Servo {
     SHARED_SERVO.with(|cell| {
         cell.get_or_init(|| {
             // Der Builder setzt beim build() die globalen Preferences (und
-            // wuerde sie sonst zurueck auf Standard drehen), also muss der
-            // WebGPU-Schalter hier mitgegeben werden.
+            // wuerde sie sonst zurueck auf Standard drehen), also muessen die
+            // Schalter hier mitgegeben werden.
             let mut prefs = Preferences::default();
             prefs.dom_webgpu_enabled = WEBGPU_ENABLED.load(std::sync::atomic::Ordering::Relaxed);
+            prefs.dom_indexeddb_enabled =
+                INDEXEDDB_ENABLED.load(std::sync::atomic::Ordering::Relaxed);
             ServoBuilder::default().preferences(prefs).build()
         })
         .clone()
@@ -1513,6 +1523,44 @@ pub extern "C" fn servo_webview_set_webgpu(enabled: i32) -> i32 {
             }
         });
     }));
+    0
+}
+
+/// Prozessweiter Schalter fuer IndexedDB (Servos Pref `dom_indexeddb_enabled`;
+/// programmatischer Key = Feldname, in der servoshell-CLI als
+/// `--pref dom.indexeddb.enabled` zugaenglich - Punkte stehen fuer
+/// Unterstriche); `1` = an, `0` = aus, immer Rueckgabe `0`. Vor dem ersten
+/// `servo_webview_create` gesetzt wirkt er beim Start (Builder-Preferences),
+/// danach sofort ueber `Servo::set_preference` - bestehende Seiten muessen
+/// dafuer neu geladen werden, die `window.indexedDB`-Bindings und der
+/// Storage-Key lesen die Pref bei Dokumentanlage. Anders als WebGPU braucht
+/// es dafuer kein Cargo-Feature: die Implementierung (DOM-Seite und
+/// SQLite-Backend) ist immer einkompiliert. Ohne `storage_directory`-Opt
+/// landen die Daten im temporaeren Datenverzeichnis.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_set_indexeddb(enabled: i32) -> i32 {
+    let on = enabled != 0;
+    INDEXEDDB_ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
+    let _ = panic::catch_unwind(AssertUnwindSafe(|| {
+        SHARED_SERVO.with(|cell| {
+            if let Some(servo) = cell.get() {
+                servo.set_preference("dom_indexeddb_enabled", PrefValue::Bool(on));
+            }
+        });
+    }));
+    0
+}
+
+/// Prozessweiter Schalter fuer den CSS-Selector `:has()` (stylo_static_prefs
+/// `layout.css.has-selector.enabled`); `1` = an, `0` = aus, immer Rueckgabe
+/// `0`. Servos Preferences-Struktur kennt diesen Key nicht (er ist nicht
+/// gebridged), deshalb schreibt der Export direkt in Stylos prozessweite
+/// statische Pref (identische git-Rev der Dependency, siehe Cargo.toml).
+/// Wirkt ab dem naechsten Selektor-Parse - fuer `querySelector` sofort,
+/// geladene Seiten brauchen fuer das ganze Seitenbild ein Neuladen.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_set_has_selector(enabled: i32) -> i32 {
+    stylo_static_prefs::set_pref!("layout.css.has-selector.enabled", enabled != 0);
     0
 }
 

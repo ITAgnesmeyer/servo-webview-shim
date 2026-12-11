@@ -7092,6 +7092,7 @@ dependencies = [
  "raw-window-handle",
  "rustls",
  "servo",
+ "stylo_static_prefs",
  "url",
 ]
 
