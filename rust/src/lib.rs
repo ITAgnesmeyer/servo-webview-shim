@@ -29,7 +29,8 @@ use servo::{
     DevicePoint, EmbedderControl, EmbedderControlId, ImeEvent, InputEvent, JSValue,
     JavaScriptErrorInfo, JavaScriptEvaluationError, Key, KeyState,
     KeyboardEvent, LoadStatus, Location, MouseButton as ServoMouseButton, MouseButtonAction,
-    MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, Modifiers, NamedKey, RenderingContext,
+    MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, Modifiers, NamedKey, PrefValue,
+    Preferences, RenderingContext,
     SelectElementOptionOrOptgroup, Servo, ServoBuilder, SimpleDialog, UserContentManager, UserScript,
     WebView, WebViewBuilder,
     WebViewDelegate, WheelDelta, WheelEvent, WheelMode, WebViewPoint, WindowRenderingContext,
@@ -1414,14 +1415,29 @@ thread_local! {
     static SHARED_SERVO: std::cell::OnceCell<Servo> = const { std::cell::OnceCell::new() };
 }
 
+/// Prozessweiter WebGPU-Schalter (Servos Pref `dom_webgpu_enabled` ist
+/// global). Wirken zwei Wege: vor dem ersten `servo_webview_create` ueber die
+/// Builder-Preferences, danach sofort ueber `Servo::set_preference` (der
+/// Constellation-Pfad; bestehende Seiten brauchen ein Neuladen, weil die
+/// Bindings die Pref nur bei Dokumentanlage lesen).
+static WEBGPU_ENABLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 /// Liefert die prozess-weit einzige Servo-Instanz und baut sie beim ersten
 /// Aufruf. Ein zweites `ServoBuilder::build()` panics in Servos globalem
 /// `Opts`-OnceLock (`Already initialized`), daher teilen sich alle Views
 /// diese Instanz; `Drop` des Kerns laeuft erst beim letzten Handle.
 fn shared_servo() -> Servo {
     SHARED_SERVO.with(|cell| {
-        cell.get_or_init(|| ServoBuilder::default().build())
-            .clone()
+        cell.get_or_init(|| {
+            // Der Builder setzt beim build() die globalen Preferences (und
+            // wuerde sie sonst zurueck auf Standard drehen), also muss der
+            // WebGPU-Schalter hier mitgegeben werden.
+            let mut prefs = Preferences::default();
+            prefs.dom_webgpu_enabled = WEBGPU_ENABLED.load(std::sync::atomic::Ordering::Relaxed);
+            ServoBuilder::default().preferences(prefs).build()
+        })
+        .clone()
     })
 }
 
@@ -1471,6 +1487,33 @@ pub extern "C" fn servo_webview_destroy(handle: *mut ServoWebView) {
         // Box rekonstruieren -> Drop von WebView/Servo/RenderingContext läuft.
         drop(Box::from_raw(handle));
     }));
+}
+
+/// Prozessweiter Schalter fuer WebGPU (Servos Pref `dom_webgpu_enabled`;
+/// programmatischer Key = Feldname, in der servoshell-CLI als
+/// `--pref dom.webgpu.enabled` zugaenglich — Punkte stehen fuer Unterstriche);
+/// `1` = an, `0` = aus, immer Rueckgabe `0`. Vor dem ersten
+/// `servo_webview_create` gesetzt wirkt er beim Start (Builder-Preferences),
+/// danach sofort ueber `Servo::set_preference` — bestehende Seiten muessen
+/// dafuer neu geladen werden, die Bindings lesen die Pref nur bei
+/// Dokumentanlage. Voraussetzung ist ein Shim-Build mit Cargo-Feature
+/// "webgpu" (Standard); ohne dieses Feature bleibt der Schalter folgenlos.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_set_webgpu(enabled: i32) -> i32 {
+    let on = enabled != 0;
+    WEBGPU_ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
+    // Laeuft Servo schon, hilft nur der Laufzeit-Pfad: build() wuerde die
+    // globalen Preferences sonst auf seinen Builder-Stand zuruecksetzen.
+    let _ = panic::catch_unwind(AssertUnwindSafe(|| {
+        SHARED_SERVO.with(|cell| {
+            if let Some(servo) = cell.get() {
+                // Pref-Namen sind bei Servo die Feldnamen der Preferences-
+                // Struktur (kein Punktstil wie in der servoshell-CLI).
+                servo.set_preference("dom_webgpu_enabled", PrefValue::Bool(on));
+            }
+        });
+    }));
+    0
 }
 
 // ---------------------------------------------------------------------------

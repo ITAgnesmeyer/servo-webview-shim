@@ -14,8 +14,13 @@ crate-type = ["cdylib"]
 # Media-Backend von Servo. Erfordert das GStreamer-SDK aus dem Servo-Checkout
 # (wird von Servos x.py/xbuild automatisch geladen); ohne dieses Feature kann
 # der Shim ohne SDK gebaut werden, dann fehlt aber Video-Audio-Unterstützung.
-default = ["media-gstreamer"]
+default = ["media-gstreamer", "webgpu"]
 media-gstreamer = ["servo/media-gstreamer"]
+# WebGPU einkompilieren (Servos "webgpu"-Feature: wgpu-Stack + components/
+# webgpu). Laeuft trotzdem erst, wenn der Host den Schalter setzt
+# (servo_webview_set_webgpu / ServoWebViewControl.WebGpuEnabled), weil Servos
+# Pref dom.webgpu.enabled standardmaessig aus ist.
+webgpu = ["servo/webgpu"]
 
 [dependencies]
 # Servo als Pfad-Dependency: Checkout im Repository-Layout gemäss README
