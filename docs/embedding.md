@@ -11,7 +11,7 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 |---|---|
 | `servo_webview_create(hwnd, w, h, scale, url) -> handle` | Erzeugt Servo + WebView auf dem gegebenen `HWND`. `url` darf `NULL` sein. Bei Fehler `NULL`. |
 | `servo_webview_destroy(handle)` | WebView + Servo herunterfahren und Speicher freigeben. |
-| `servo_webview_pump(handle)` | Einen Eventloop-Tick ausführen und (bei neuem Frame) malen/präsentieren. **Muss periodisch aufgerufen werden** (Timer ≈ 16 ms), sonst passiert nichts. |
+| `servo_webview_pump(handle)` | Einen Eventloop-Tick ausführen und (bei neuem Frame) malen/präsentieren. **Muss periodisch aufgerufen werden** (Timer, anfangs ≈ 16 ms; siehe „Pump-Takt“), sonst passiert nichts. |
 | `servo_webview_resize(handle, w, h)` | Neue Client-Größe in physischen Pixeln. |
 | `servo_webview_set_scale(handle, scale)` | Neuer HiDPI-Faktor (`deviceDpi / 96`). |
 | `servo_webview_load_url(handle, url) -> int` | Navigation. `0` = OK, sonst Fehlercode (1 = ungültige URL, 2 = handle `NULL`). Für die **Start-URL** `create` verwenden, nicht `load_url` (siehe unten). |
@@ -25,6 +25,7 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 | `servo_webview_scroll_metrics(handle, *mut ServoScrollMetrics) -> int` | Letzte Scroll-Metriken in CSS-Pixeln abholen. `0` = gültig, `1` = Seite liefert noch keine, `<0` = Fehler. |
 | `servo_webview_scroll_to(handle, x, y)` | Dokument absolut scrollen (CSS-Pixel), z. B. aus einer Host-Scrollbar. `0` = OK. |
 | `servo_webview_cursor(handle) -> int` | Von der Seite gewuenschter Mauszeiger als `Cursor`-Codewert (`1` Default, `2` Hand/Link, `9` I-Beam, ...); änderungsgetrieben, Aktualisierung im `pump`. `<0` = Fehler. |
+| `servo_webview_animating(handle) -> int` | `1` = die Seite animiert gerade (`notify_animating_changed`), `0` = stabil; der Host steuert daraus sein Pump-Intervall. Änderung wirkt mit dem nächsten `pump`. `<0` = Fehler. |
 | `servo_webview_zoom(handle) -> float` | Aktueller Seitenzoom (`1.0` = 100 %). `<0` = Fehler. |
 | `servo_webview_set_zoom(handle, scale) -> float` | Seitenzoom absolut setzen; Servo klemmt auf `0.1..10.0` und layoutet neu. Rückgabe = tatsächlich gesetzter Faktor, `<0` = Fehler. |
 | `servo_webview_set_status_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für Status-Text-Änderungen, z. B. Link-Ziel bei Hover (`NULL` = abmelden). `0` = OK. |
@@ -99,6 +100,21 @@ Updates prüfen!): `0` None, `1` Default, `2` Pointer/Hand, `3` ContextMenu,
 `22` SResize, `23` SeResize, `24` SwResize, `25` WResize, `26` EwResize,
 `27` NsResize, `28` NeswResize, `29` NwseResize, `30` ColResize, `31` RowResize,
 `32` AllScroll, `33` ZoomIn, `34` ZoomOut.
+
+## Pump-Takt (adaptiv)
+
+Der Shim hat keinen vsync — `spin_event_loop` braucht Aufrufe von außen, aber
+gemalt wird ohnehin nur bei neuem Frame (`notify_new_frame_ready`). Starr 60 Hz
+zu pumpen ist daher verschenkte CPU. Servo meldet über
+`WebViewDelegate::notify_animating_changed`, ob die Seite gerade animiert
+(CSS-Animationen, `requestAnimationFrame`, Videos); der Shim puffert das Flag
+und gibt es mit `servo_webview_animating` billig lesbar zurück.
+
+Das Beispiel fährt den Timer dadurch adaptiv: **16 ms** solange die Seite
+animiert oder kürzlich Eingabe kam (Nachlauf 1 s, damit Navigation und
+Eingaben reaktionsschnell bleiben), sonst **60 ms**. Im Idle mißt der Rauchtest
+~1 % Kerndruck statt ~8 % (CSS-Animation an/aus); die Animation selbst bleibt
+mit 16 ms flüssig.
 
 ## Link-Hover (Status-Text)
 

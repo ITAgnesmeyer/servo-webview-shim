@@ -97,6 +97,10 @@ namespace ServoWebViewExample
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern int servo_webview_cursor(IntPtr handle);
 
+        /// <summary>1 = Seite animiert (schnell pumpen), 0 = idle, &lt;0 = Fehler.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_animating(IntPtr handle);
+
         // --- Zoom (Seitenzoom) ---
         /// <summary>Aktueller Seitenzoom (1.0 = 100 %); &lt;0 = Fehler.</summary>
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]

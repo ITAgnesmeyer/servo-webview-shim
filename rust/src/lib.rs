@@ -77,6 +77,7 @@ struct FrameDelegate {
     status: Rc<HostStatus>,
     meta: Rc<HostMeta>,
     controls: Rc<HostControls>,
+    animating: Rc<Cell<bool>>,
 }
 
 impl WebViewDelegate for FrameDelegate {
@@ -87,6 +88,12 @@ impl WebViewDelegate for FrameDelegate {
     fn notify_cursor_changed(&self, _webview: WebView, cursor: Cursor) {
         // Laeuft auf dem Host-Thread (waehrend `pump`); billige Zellen-Aktualisierung.
         self.cursor.set(cursor as u32);
+    }
+
+    fn notify_animating_changed(&self, _webview: WebView, animating: bool) {
+        // Seite will (keine) kontinuierliche Frames mehr; der Host steuert daraus
+        // sein Pump-Intervall (siehe `servo_webview_animating`).
+        self.animating.set(animating);
     }
 
     fn notify_status_text_changed(&self, _webview: WebView, status: Option<String>) {
@@ -811,6 +818,9 @@ pub struct ServoWebView {
     /// Embedder-Controls-Bridge (Dropdown/Tooltip/Dialog), Delegate und
     /// Exporte teilen die Instanz.
     controls: Rc<HostControls>,
+    /// true, solange die Seite animiert (`notify_animating_changed`); der Host
+    /// hält daraus sein Pump-Intervall klein.
+    animating: Rc<Cell<bool>>,
 }
 
 impl ServoWebView {
@@ -874,6 +884,7 @@ impl ServoWebView {
         let status = Rc::new(HostStatus::new());
         let meta = Rc::new(HostMeta::new());
         let controls = Rc::new(HostControls::new());
+        let animating = Rc::new(Cell::new(false));
         let delegate = Rc::new(FrameDelegate {
             frame_ready: frame_ready.clone(),
             menu: menu.clone(),
@@ -881,6 +892,7 @@ impl ServoWebView {
             status: status.clone(),
             meta: meta.clone(),
             controls: controls.clone(),
+            animating: animating.clone(),
         });
 
         let mut builder = WebViewBuilder::new(
@@ -913,6 +925,7 @@ impl ServoWebView {
             status,
             meta,
             controls,
+            animating,
         })
     }
 
@@ -1166,6 +1179,22 @@ pub extern "C" fn servo_webview_cursor(handle: *mut ServoWebView) -> i32 {
     let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
         let obj = &*handle;
         obj.cursor.get() as i32
+    }));
+    result.unwrap_or(-3)
+}
+
+/// Meldet, ob die Seite gerade animiert (`notify_animating_changed`): 1 =
+/// animiert (moeglichst schnell pumpen), 0 = stabil (weniger often pumpen
+/// reicht). Aenderung wirkt mit dem naechsten `pump`-Aufruf. Rueckgabe <0 =
+/// Fehler.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_animating(handle: *mut ServoWebView) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.animating.get() as i32
     }));
     result.unwrap_or(-3)
 }

@@ -24,6 +24,13 @@ namespace ServoWebViewExample
     {
         private IntPtr _webView;
         private readonly System.Windows.Forms.Timer _pumpTimer;
+        // Adaptiver Pump-Takt (P4): 16 ms, solange die Seite animiert oder kurz
+        // nach Eingaben; im Idle genuegen 60 ms — gemalt wird ohnehin nur bei
+        // neuem Frame, das Intervall steuert nur die Eventloop-Ticks.
+        private const int FastPumpMs = 16;
+        private const int SlowPumpMs = 60;
+        private const int InputGraceMs = 1000;
+        private long _lastInputTicks;
         private NativeScrollBar? _vScroll;
         private NativeScrollBar? _hScroll;
         // Kontextmenue/Status: Die Delegate muessen Lebenszeit haben (Funktionspointer im Shim).
@@ -102,7 +109,7 @@ namespace ServoWebViewExample
         {
             // Tastatur/Fokus landen direkt beim Control (nicht beim Parent-Form).
             TabStop = true;
-            _pumpTimer = new System.Windows.Forms.Timer { Interval = 16 }; // ~60 FPS
+            _pumpTimer = new System.Windows.Forms.Timer { Interval = FastPumpMs };
             _pumpTimer.Tick += PumpTick;
         }
 
@@ -261,6 +268,26 @@ namespace ServoWebViewExample
                 NativeServo.servo_webview_pump(_webView);
                 UpdateScrollbars();
                 UpdateCursor();
+                // Takt neu bewerten: animiert die Seite, oder war kurz vorher
+                // Eingabe? Sonst auf Idle-Drossel gehen.
+                bool fast = NativeServo.servo_webview_animating(_webView) != 0 ||
+                    Environment.TickCount64 - _lastInputTicks < InputGraceMs;
+                int want = fast ? FastPumpMs : SlowPumpMs;
+                if (_pumpTimer.Interval != want)
+                {
+                    _pumpTimer.Interval = want;
+                }
+            }
+        }
+
+        /// <summary>Eingabe ist gekommen: zurueck auf schnellen Takt (der naechste
+        /// Idle-Tick in PumpTick drosselt wieder, wenn nichts mehr animiert).</summary>
+        private void MarkInput()
+        {
+            _lastInputTicks = Environment.TickCount64;
+            if (_pumpTimer.Interval != FastPumpMs)
+            {
+                _pumpTimer.Interval = FastPumpMs;
             }
         }
 
@@ -300,6 +327,7 @@ namespace ServoWebViewExample
         {
             if (HasWebView)
             {
+                MarkInput();
                 NativeServo.servo_webview_scroll_to(_webView, x, y);
             }
         }
@@ -1141,21 +1169,30 @@ namespace ServoWebViewExample
         {
             base.OnMouseMove(e);
             if (HasWebView)
+            {
+                MarkInput();
                 NativeServo.servo_webview_notify_mouse_move(_webView, e.X, e.Y);
+            }
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
             if (HasWebView)
+            {
+                MarkInput();
                 NativeServo.servo_webview_notify_mouse_button(_webView, ButtonId(e.Button), e.X, e.Y, 1);
+            }
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
             if (HasWebView)
+            {
+                MarkInput();
                 NativeServo.servo_webview_notify_mouse_button(_webView, ButtonId(e.Button), e.X, e.Y, 0);
+            }
         }
 
         protected override void OnMouseLeave(EventArgs e)
@@ -1188,6 +1225,7 @@ namespace ServoWebViewExample
             }
             // WinForms-Delta: 120 pro Raste; Servo erwartet Pixel (servoshell: 76 px/Zeile).
             float px = e.Delta / 120f * 76f;
+            MarkInput();
             NativeServo.servo_webview_notify_wheel(_webView, e.X, e.Y, 0f, px);
         }
 
@@ -1225,7 +1263,8 @@ namespace ServoWebViewExample
                 return;
             }
             if (HasWebView)
-                NativeServo.servo_webview_notify_key(_webView, (uint)e.KeyCode, 1, 0, ModifierBits(e));
+                MarkInput();
+            NativeServo.servo_webview_notify_key(_webView, (uint)e.KeyCode, 1, 0, ModifierBits(e));
         }
 
         protected override void OnKeyUp(KeyEventArgs e)
@@ -1237,7 +1276,8 @@ namespace ServoWebViewExample
                 return;
             }
             if (HasWebView)
-                NativeServo.servo_webview_notify_key(_webView, (uint)e.KeyCode, 0, 0, ModifierBits(e));
+                MarkInput();
+            NativeServo.servo_webview_notify_key(_webView, (uint)e.KeyCode, 0, 0, ModifierBits(e));
         }
 
         /// <summary>
@@ -1271,7 +1311,8 @@ namespace ServoWebViewExample
             if (HasWebView && !char.IsControl(e.KeyChar))
             {
                 // Druckbare Zeichen inkl. Umlaute/IME -> als Text-Commit an Servo.
-                NativeServo.servo_webview_notify_text_input(_webView, e.KeyChar.ToString());
+                MarkInput();
+            NativeServo.servo_webview_notify_text_input(_webView, e.KeyChar.ToString());
                 e.Handled = true;
             }
         }

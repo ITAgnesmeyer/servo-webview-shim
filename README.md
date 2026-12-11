@@ -140,7 +140,9 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   Menü-Eintrag kann der Host über die öffentlichen `ZoomIn/Out/Reset`-Methoden
   selbst bauen; Pinch-Gesten (`InputEvent::Gesture`) sind nicht gebridgt. Der
   Zoom überlebt Navigationen.
-- Resize/DPI: Rendering folgt, aber es gibt keinen vsync-getriebenen Pump-Modus.
+- Resize/DPI: Rendering folgt. Der Pump ist nicht vsync-getrieben (das liefert
+  Servos öffentliche API dem Embedder nicht), sondern adaptiv: 16 ms bei
+  Animation oder frischer Eingabe, 60 ms im Idle (`servo_webview_animating`).
 - Multi-WebView pro Prozess ist nicht getestet (Servo-Instanz pro Shim-Handle).
 - Fokus-/IME-Behandlung ist rudimentär (`KeyPress` → Commit, VK-Tabelle für Sondertasten).
 - CI ist nicht eingerichtet (würde einen Servo-Checkout brauchen, z. B. als
