@@ -516,8 +516,23 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
     (`DataDirectory::temporary_with_fallback`, servo.rs:1092).
   - Ardsounds' `Cookie not found` ist eine Meldung der Token-Bibliothek der
     Seite (warn, nicht fatal); tödlich fürs Laden ist das IndexedDB-Fehlschlagen.
+  - **Nachtrag (Live-Test ardsounds):** Nach IndexedDB + `:has()` bleibt als
+    dritter Blocker `IntersectionObserver is not defined` (Next.js-Pfade
+    der Seite crashen damit in einen "Application error"-Bildschirm). Auch
+    das ist bei Servo fertig implementiert (`components/script/dom/
+    intersectionobserver/`, Layout-Anbindung in `layout_impl.rs`) und nur
+    per Pref `dom_intersection_observer_enabled` (Standard `false`)
+    ausgeblendet — dasselbe Ein-Pref-Muster wie IndexedDB.
+  - **Fund für später:** Servos `Preferences::default()` blendet etliche
+    weitere implementierte APIs per Pref aus (`dom_web_animations_enabled`,
+    `dom_webgl2_enabled`, `layout_css_container_queries_enabled`,
+    `layout_css_backdrop_filter_enabled`, `dom_fontface_enabled`,
+    `dom_adoptedstylesheet_enabled`, `dom_sanitizer_enabled`,
+    `viewport_meta_enabled`, …). Bewusst NICHT pauschal angeschaltet: Servo
+    gategt damit unfertige Features, pauschales Aktivieren droht Rendering-
+    Regressionen. Kandidat für ein späteres P17 (generischer Pref-Schalter).
 - **Design:**
-  - Shim: zwei neue prozessweite Exports (ohne Handle, analog
+  - Shim: prozessweite Exports (ohne Handle, analog
     `servo_webview_set_webgpu`):
     - `servo_webview_set_indexeddb(int) -> int`: statische Variable
       `INDEXEDDB_ENABLED` für den Startpfad (Builder-Preferences in
@@ -529,26 +544,36 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
       Atomics sind jederzeit gültig). Cargo.toml: neue Git-Dependency
       `stylo_static_prefs` mit demselben Rev-String wie servo/Cargo.toml,
       mit Sync-Hinweis im Kommentar.
-  - .NET: statische Properties `ServoWebViewControl.IndexedDbEnabled` und
-    `ServoWebViewControl.CssHasSelectorEnabled` (beide prozessweit,
+    - `servo_webview_set_intersection_observer(int) -> int`: wie IndexedDB
+      (Statik `IO_ENABLED` + Builder-Pref
+      `dom_intersection_observer_enabled` + `set_preference`); ergänzt im
+      Nachtrag, damit ardsounds.de durchstartet.
+  - .NET: statische Properties `ServoWebViewControl.IndexedDbEnabled`,
+    `ServoWebViewControl.CssHasSelectorEnabled` und
+    `ServoWebViewControl.IntersectionObserverEnabled` (alle prozessweit,
     Standard `false` wie Servos Defaults); Bindungen in `NativeServo`.
-    Beispiel: setzt **beide per Default an** (die gemeldeten Seiten sollen es
-    zeigen), abschaltbar über `SERVO_INDEXEDDB=0` / `SERVO_CSS_HAS=0`.
+    Beispiel: setzt **alle per Default an** (die gemeldeten Seiten sollen es
+    zeigen), abschaltbar über `SERVO_INDEXEDDB=0` / `SERVO_CSS_HAS=0` /
+    `SERVO_IO=0`.
 - **Schritte:**
   1. Shim: Cargo-Dependency, Statik + zwei Exports, Builder-Pref;
-     `rust/build.ps1`; Code-Commit.
-  2. .NET: Bindungen, Properties, Beispiel-Defaults; Code-Commit.
+     `rust/build.ps1`; Code-Commit. (fertig)
+  2. .NET: Bindungen, Properties, Beispiel-Defaults; Code-Commit. (fertig)
+  2b. Shim + .NET: IntersectionObserver-Schalter (Nachtrag, Pattern wie
+     IndexedDB); je ein Code-Commit.
   3. Test + Doku: Rauchtests (Eval-Proben: `indexedDB.open`+`put` ->
-     `IDB-OK`/Fehler; `querySelector('p:has(>b)')` -> `HAS-OK`; je mit/ohne
+     `IDB-OK`/Fehler; `querySelector('p:has(>b)')` -> `HAS-OK`;
+     `new IntersectionObserver(...).observe(...)` -> `IO-OK`; je mit/ohne
      Schalter; danach tagesschau.de und ardsounds.de live, Fehlerfreiheit
-     per DevTools-Konsolen-Ereignissen oder Eval-Proben); README
+     per UserScript-Fehler-Hook); README
      (Features/Grenzen), `docs/embedding.md` (ABI-Tabelle + Abschnitt
      „Web-Kompatibilität“), hier ✅. Doku-Commit.
 - **Grenzen (mit der Umsetzung zu dokumentieren):**
-  - Beide Schalter sind prozessweit für alle Views; bei geladenen Seiten
-    wirkt IndexedDB erst ab dem nächsten Dokument (Bindings lesen die Pref
-    bei Anlage), `:has()` ab dem nächsten Selektor-Parse — für ganze
-    Seitenbilder ist je ein Neuladen nötig.
+  - Alle Schalter sind prozessweit für alle Views; bei geladenen Seiten
+    wirken IndexedDB und IntersectionObserver erst ab dem nächsten
+    Dokument (Bindings lesen die Pref bei Anlage), `:has()` ab dem
+    nächsten Selektor-Parse — für ganze Seitenbilder ist je ein Neuladen
+    nötig.
   - IndexedDB schreibt ins temporäre Datenverzeichnis (Servos
     `storage_directory`-Opt ist nicht durchgereicht) — persistence ist
     damit begrenzt und ein Profil gibt es nicht.
