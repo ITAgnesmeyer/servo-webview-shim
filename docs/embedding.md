@@ -43,6 +43,10 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 | `servo_webview_set_tooltip_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für Tooltips (`NULL` = abmelden). `0` = OK. |
 | `servo_webview_set_dialog_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für `alert`/`confirm`/`prompt` (`NULL` = abmelden). `0` = OK. |
 | `servo_webview_dialog_response(handle, control_id, accepted, text) -> int` | Antwort auf einen Dialog: `accepted != 0` = OK, Text nur bei `prompt` (`NULL` = Vorbelegung behalten). `0` = OK. |
+| `servo_webview_evaluate_js(handle, script) -> u64` | Script im aktiven Dokument auswerten (asynchron, P11). Rückgabe = Auswertungs-Id (`>= 1`; `0` = abgelehnt); das Ergebnis kommt genau einmal in einem späteren `pump` beim Eval-Callback an. |
+| `servo_webview_set_eval_callback(handle, cb, user_data) -> int` | Registriert den Ergebnis-Callback `cb(user_data, eval_id, ok, json)`; `json` (UTF-8-Payload, siehe „JS-Auswertung") ist **nur während des Callbacks** gültig (`NULL` = abmelden, nachlaufende Ergebnisse werden verworfen). `0` = OK. |
+| `servo_webview_add_user_script(handle, source) -> u32` | UserScript eintragen, das in jedes **neu ladende** Dokument injiziert wird (ab der nächsten Navigation, wie WebView2). Rückgabe = Id (`>= 1`; `0` = abgelehnt). Das Message-Kanal-Brückenskript hängt der Shim selbst schon bei `create` an. |
+| `servo_webview_remove_user_script(handle, id) -> int` | Eingetragenes UserScript entfernen (ab der nächsten Navigation). `0` = OK, `-2` = unbekannte Id. |
 
 ## Kontextmenü (Rechtsklick)
 
@@ -291,6 +295,49 @@ zurück), und `WM_SETFOCUS`/`WM_KILLFOCUS` melden Fokuswechsel nur bei echten
 Dropdown (Workaround für servo/servo#50239, das sich dort über einen
 Zweit-Klick öffnet).
 
+## JS-Auswertung und Message-Kanal
+
+**JS-Auswertung (P11).** `servo_webview_evaluate_js` lässt einen Script-Text
+im Realm des aktiven Dokuments auswerten (Servo:
+`WebView::evaluate_javascript`); das Ergebnis erreicht den Host
+**genau einmal** in einem späteren `pump` über den mit
+`servo_webview_set_eval_callback` registrierten Callback. Der JSON-Payload
+(UTF-8, nur während des Callbacks gültig) hat zwei Formen:
+
+```
+Erfolg:  {"ok":true,"undefined":bool,"value":…}
+Fehler:  {"ok":false,"kind":"document-not-found|compilation|evaluation|
+          internal|webview-not-ready|serialization","message":…
+          [,"filename":…,"line":…,"column":…,"stack":…]}
+```
+
+`value` serialisiert Servos `JSValue` WebDriver-artig: Primitive/Arrays/
+Objekte als JSON, DOM-Knoten und Funktionen nur als Platzhalter
+(`{"node":"…","reference":"…"}`), nicht-endlliche Zahlen als `null`.
+Läuft während der Auswertung eine Navigation los, meldet der Callback
+`webview-not-ready` (Konvention wie Servo selbst).
+
+**Message-Kanal (P12).** Servo hat keinen Host↔Seite-Kanal; der Shim baut
+ihn auf die Auswertung obendrauf. Bei `create` hängt der Shim ein
+festes Brückenskript an den `UserContentManager` **vor** `build()` —
+der Constellation-Snapshot der Skriptliste entsteht bei der Pipeline-Anlage,
+nur so trifft die Brücke auch die Start-URL. Es definiert (idempotent) die
+WebView2-Fassade `window.chrome.webview`: `postMessage(obj)` und
+`postMessageAsJson(text)` legen `{"v":nachricht}` in eine Queue, `__drain()`
+liefert sie als JSON-Text eines Arrays; `addEventListener("message", fn)`
+nimmt Host-Nachrichten entgegen, `__hostMessage(json)` stellt den Umschlag
+als Event zu.
+
+- Host→Seite: der Host ruft `__hostMessage` über `evaluate_js` auf.
+- Seite→Host: der Host pollt `__drain()` im Pump-Takt (Latenz = ein Tick;
+  Stau nur, solange der Pump steht, z. B. in modalen Dialogen).
+- Transport ist **JSON**, kein strukturiertes Klonen: Funktionen/undefined
+  fallen weg, Datum wird String; iframes bekommen die Fassade ebenfalls,
+  ohne Frame-Kennung in den Messages.
+- `servo_webview_add_user_script`/`remove_user_script` tragen eigene
+  Skripte nach; sie wirken (wie bei WebView2) erst ab der nächsten
+  Navigation.
+
 ## Beispiel-Host: `ServoWebViewControl` (UserControl)
 
 
@@ -302,13 +349,16 @@ beliebige Container setzen (`Form`-Client, `Panel`, `SplitContainer`, `TabPage`,
 docking-fähige Fenster); ein `Form` mit `Dock = Fill` ist davon nicht bevorzugt.
 Das Beispiel-`MainForm` ist ein dünner Host: Control erzeugen, `Url` setzen,
 `LinkHovered`/`PageInfoChanged` auf den Fenstertitel ziehen, bei `PageClosed`
-schließen, Fokus geben.
+schließen, Fokus geben; nach dem ersten Complete demonstriert es den
+Message-Kanal mit einem Echo-Roundtrip (Antwort als `M:...` im Titel).
 
 API des Controls: `Url` (vor dem ersten Handle-Aufbau = Start-URL, danach =
 Navigation; folgt Seitennavigationen nach), `IsReady`, `PageTitle`, `IsLoading`,
 Events `LinkHovered`, `PageInfoChanged`, `PageClosed` und
 `InitializationFailed`, Methoden `ZoomIn`/`ZoomOut`/`ZoomReset` (für
-Toolbar-Buttons o. ä.).
+Toolbar-Buttons o. ä.) sowie `EvaluateJavaScriptAsync` (Task-Ergebnis als
+`ServoJsResult`), `PostWebMessage`/`PostWebMessageAsJson` + Event
+`WebMessageReceived` und `AddUserScript`/`RemoveUserScript` (P11/P12).
 
 Lifecycle-Hinweis: WinForms kann das Handle eines Controls neu erzeugen
 (Sichtbarkeitswechsel, Parent-Wechsel, manche Style-Änderungen). Eine WebView

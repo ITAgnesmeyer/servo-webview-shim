@@ -200,7 +200,7 @@ generalisiert:
   - Packaging-Test in CI (paketieren + Install in Frisch-Projekt), Feed-Wahl
     (nuget.org vs. GitHub Packages), Versionierung zusammen mit dem Shim-ABI.
 
-## P11 — JavaScript aus dem Control auswerten 🟨
+## P11 — JavaScript aus dem Control auswerten ✅
 
 - **Machbarkeit geklärt (Dez 2026, Quellenlage geprüft):**
   Servo liefert `WebView::evaluate_javascript(script, callback)` (webview.rs
@@ -218,8 +218,7 @@ generalisiert:
     Fehler `{"ok":false,"kind":"document-not-found|compilation|evaluation|
     internal|webview-not-ready|serialization","message":…,"filename":…,
     "line":…,"column":…,"stack":…}`; DOM-Referenzen `{"node":"…"}`.
-    Mapping des `JSValue` von Hand (nicht serde-getaggnet), `serde_json` im
-    Shim.
+    Mapping des `JSValue` von Hand serialisiert (kein `serde_json` im Shim).
   - Threads/Firing: Callback läuft im Engine-Eventloop, also während
     `pump` auf dem UI-Thread; der Abschluss erfolgt **genau einmal** (beide
     Fehlerpfade — keine Pipeline, toter Event-Loop — senden `Finish…` an den
@@ -228,40 +227,47 @@ generalisiert:
     `TaskCompletionSource` pro Id (Dictionary); beim Control-Abbau offene
     Tasks cancellen. `ServoJsResult`: `IsSuccess`, `IsUndefined`, `Value`
     (JsonElement), `ErrorKind`, `Message`, `Stack`.
-- Umsetzung: Shim-Brücke (Commit `?`), .NET-Seite (Commit `?`).
+- Umsetzung: Shim-Brücke (Commit `0538468`), .NET-Seite (Commit `f7f8a9b`;
+  Rauchtest: `{t: document.title, n: 1 + 2, ok: true}` lieferte auf
+  example.org korrekt als JSON zurück).
 
-## P12 — Message-Kanal à la WebView2 (`chrome.webview`) 🟨
+## P12 — Message-Kanal à la WebView2 (`chrome.webview`) ✅
 
 - **Machbarkeit geklärt:** Servo hat keinen Host↔Seite-Message-Kanal;
   baubar auf P11 plus `UserContentManager.add_script(UserScript)` — Servos
   Script-Injection pro Dokument (Re-Exporte `servo::UserScript`,
-  `servo::UserContentManager` bestätigt; `WebView::user_content_manager()`).
-- **Design:**
+  `servo::UserContentManager` bestätigt; `WebViewBuilder::user_content_manager`).
+- **Design (Umsetzung leicht modifiziert, s. u.):**
   - ABI: `servo_webview_add_user_script(handle, source) -> u32` (Id; 0 =
     Fehler) und `servo_webview_remove_user_script(handle, id)`; Injection
     läuft zur Laufzeit des jeweiligen Dokuments an, sobald dessen `head`
     existiert (dom/userscripts.rs: `load_script` → Delayed-Task) —
     Skripte im `head` der Seite können der Fassade also zuvorkommen;
     Protokoll dazu: Brückenskript ist idempotent (`__servoBridge`-Flag).
-  - Bridge-Skript (C#-Konstante, pro View via add_user_script + einmaligem
-    Eval in die already live Seite): definiert `window.chrome.webview` mit
-    `postMessage(object)` / `postMessageAsJson(string)` (pushen `{"v":…}`
-    JSON-Zeichenketten in `window.__servoHostQueue`) sowie
-    `addEventListener/removeEventListener/_recv` für den `message`-Event.
-  - Host→Seite: `evaluate_js` mit Aufruf von `chrome.webview._recv(<json>)`.
-  - Seite→Host: Poll `__servoHostQueue.splice(0)` im schnellen Pump-Takt;
-    Rückgabe = Array von JSON-Dokumenten → `WebMessageReceived(ServoJson:
-    JsonElement)` pro Eintrag. Latenz = ein Pump-Tick; Stau nur, solange der
-    Pump steht (Modal-Dialoge).
-  - Control-API: `bool EnableHostMessaging` (default an), Event
-    `WebMessageReceived`, `PostWebMessage(object)` / `PostWebMessageAsJson
-    (string)`; kein strukturiertes Klonen (JSON-Transport), Funktionen/
-    Transferables/DOM-Knoten in Messages scheitern am `JSON.stringify` der
-    Seite.
+  - Bridge-Skript: definiert `window.chrome.webview` mit
+    `postMessage(object)` / `postMessageAsJson(string)` (legen `{"v":…}`
+    in eine Queue; `__drain()` liefert sie als JSON-Text) sowie
+    `addEventListener/removeEventListener` für den `message`-Event;
+    Host→Seite stellt `__hostMessage(json)` das Event zu.
+  - Host→Seite: `evaluate_js` mit Aufruf von `__hostMessage(<json>)`.
+  - Seite→Host: Poll `__drain()` im Pump-Takt, ein offener Poller;
+    Rückgabe = Array von Umschlägen → `WebMessageReceived` pro Eintrag.
+    Latenz = ein Pump-Tick; Stau nur, solange der Pump steht (Modal-Dialoge).
+  - Control-API: Event `WebMessageReceived` (Poll nur bei Abonnent),
+    `PostWebMessage(object)` / `PostWebMessageAsJson(string)`,
+    `AddUserScript`/`RemoveUserScript`; kein strukturiertes Klonen
+    (JSON-Transport), Funktionen/Transferables/DOM-Knoten in Messages
+    scheitern am `JSON.stringify` der Seite.
   - Frames: Injection gilt pro Window — iframes bekommen die Fassade
-    ebenfalls; Messages kommen first-release ohne Frame-Kennung an.
-- Umsetzung: Shim (add/remove user script), Control (Bridge + Poller),
-  Beispiel-Demo (Round-Trip im Fenstertitel). Commits `?`.
+    ebenfalls; Messages kommen ohne Frame-Kennung an.
+- Abweichung vom Erst-Design: Das Brückenskript liegt als Konstante im
+  **Shim** und wird bei `create` vor `build()` an den UserContentManager
+  gehängt — ein Nachreichen vom Control aus wäre dem Constellation-Snapshot
+  (Pipeline-Anlage der Start-URL) ins Rennen gefallen. Property
+  `EnableHostMessaging` entfällt (Poll-Pflicht bereits aus dem Event).
+- Umsetzung: Shim (Commits `ffb626d`), Control + Demo im Beispiel
+  (Commit `f4efddd`; Rauchtest: Echo-Roundtrip ergab
+  `M:{"echo":{"hello":"world","n":7}}` im Fenstertitel).
 
 ## Gesamt-Doku nach Abschluss ✅
 
@@ -273,5 +279,5 @@ generalisiert:
   Abschnitten (Seiten-Metadaten, Embedder-Controls, Pump-Takt, Tastatur/IME,
   Vollbild, Neues Fenster, Mehrere WebViews); dieses plans.md durchgängig ✅
   (P1–P8), P9 🟨 (Repo-Seite vorbereitet; `ci.yml` bewusst noch nicht),
-  P10 🟨 (Aufteilung erfolgt, NuGet-Schritte offen), P11/P12 ⬜ (JS-Eval und
-  Message-Kanal: Machbarkeit geklärt, Umsetzung steht aus).
+  P10 🟨 (Aufteilung erfolgt, NuGet-Schritte offen), P11/P12 ✅ (JS-Eval
+  und Message-Kanal sind fertig; Restgrenzen in `docs/embedding.md`).

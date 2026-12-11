@@ -16,7 +16,9 @@ z. B. für Statusleiste oder Fenstertitel), Seiten-Metadaten (URL/Titel/Ladestat
 folgen der Navigation per Events), `window.close()`/Crash-Signal, Zoom
 (Strg +/-/0 und Strg+Mausrad), Resize und DPI-Wechsel, Vollbild
 (`requestFullscreen`/Esc), `<select>`-Dropdowns, Tooltips und `alert`/
-`confirm`/`prompt`-Dialoge sowie Tastatur-Wiederholung und IME-Komposition;
+`confirm`/`prompt`-Dialoge, Tastatur-Wiederholung und IME-Komposition sowie
+JS-Auswertung aus dem Host (`EvaluateJavaScriptAsync`) und ein
+WebView2-artiger Message-Kanal (`window.chrome.webview`, `PostWebMessage`);
 mehrere WebViews pro Prozess teilen sich die eine Servo-Instanz (`--two`).
 
 **Status:** funktionsfähiger Prototyp. Rendering, Navigation (inkl. HTTPS),
@@ -174,6 +176,12 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   (`event.repeat`) und IME-Komposition (`WM_IME_COMPOSITION` → Update/Commit/
   Dismissed) sind gebridgt — der IME-Pfad ist mangels installierter fernöstlicher
   IME nur statisch geprüft.
+- JS-Auswertung und Message-Kanal: Ergebnisse werden WebDriver-artig
+  serialisiert (DOM-Knoten/Funktionen nur als Platzhalter); der Kanal
+  transportiert JSON statt strukturiertes Klonen (Funktionen/undefined
+  fallen weg, iframes teilen sich die Fassade ohne Frame-Kennung) und
+  eigene UserSkripte wirken — wie bei WebView2 — erst ab der nächsten
+  Navigation (die interne Brücke ausgenommen, sie gilt ab der Start-URL).
 - CI ist noch nicht eingerichtet, aber das Repo ist inzwischen dafür
   selbstgenügsam: Servo liegt als Git-Submodule `external/servo` (auf den Pin
   oben festgenagelt) im Repo, und die Skripte finden ihn dort automatisch als
