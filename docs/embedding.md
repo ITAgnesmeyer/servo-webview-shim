@@ -47,12 +47,12 @@ selbst aus (Clipboard über `DefaultClipboardDelegate`/arboard). „In neuem
 WebView öffnen“-Einträge filtert der Shim, da dieser Host genau ein WebView hat.
 Ohne registrierten Callback antwortet der Shim automatisch mit dismiss.
 
-Das Beispiel (`MainForm.cs`) zeigt die Umsetzung als moduslose
+Das Beispiel (`ServoWebViewControl.cs`) zeigt die Umsetzung als moduslose
 `ContextMenuStrip`; sie wird per `BeginInvoke` **hinter** den laufenden
 Maus-Event geschoben, damit das Rechtsklick-Mouse-Up nicht ins offene Menü
-fällt, und nach dem `Show` an die Fensterinnenseite geklemmt (Servos Anker
-kann sonst über Scrollbar/Fensterrand hinausragen). Die Overlay-Scrollbars des
-Hosts bleiben dabei einfach sichtbare Kindfenster: Das Popup ist ein eigenes
+fällt, und nach dem `Show` an die Innenseite des Gastfensters geklemmt (Servos
+Anker kann sonst über Scrollbar/Controlrand hinausragen). Die Overlay-Scrollbars
+des Controls bleiben dabei einfach sichtbare Kindfenster: Das Popup ist ein eigenes
 Top-Level-Fenster und überdeckt sie nur, wo es sie überdeckt.
 
 ## Scrollbars
@@ -78,11 +78,11 @@ Editierfeldern. Der Shim merkt sich den letzten Wert (Diskriminante des
 ein Navigationswechsel setzt ihn auf `Default` zurueck.
 
 Der Host wendet den Wert in seiner `WM_SETCURSOR`-Bearbeitung an (Client-Treffer
-nur dort; Titel-Leiste und Kindfenster wie die Overlay-Scrollbars behalten ihr
-Standardverhalten). Da `WM_SETCURSOR` mit dem Stand **vor** dem aktuellen
+nur dort; Titel-Leiste des Gastfensters und Kindfenster wie die Overlay-Scrollbars
+behalten ihr Standardverhalten). Da `WM_SETCURSOR` mit dem Stand **vor** dem aktuellen
 Mouse-Move antwortet, prüft das Beispiel zusätzlich in jedem Pump-Tick, ob sich
 der Code geändert hat, und ruft dann sofort `SetCursor` — so erscheint die Hand
-ohne zweite Mausbewegung (siehe `MainForm.cs`, `UpdateCursor`).
+ohne zweite Mausbewegung (siehe `ServoWebViewControl.cs`, `UpdateCursor`).
 
 Codewerte (= Deklarationsreihenfolge von `embedder_traits::Cursor`; bei Servo-
 Updates prüfen!): `0` None, `1` Default, `2` Pointer/Hand, `3` ContextMenu,
@@ -105,8 +105,9 @@ gültig (kopieren), `NULL` = „kein Link mehr überfahren“. Ohne registrierte
 Callback fällt der Hinweis unter den Tisch.
 
 Das Beispiel zeigt zwei Verwendungen: den Callback als .NET-Event
-`MainForm.LinkHovered` (`Action<string?>`, null beim Verlassen) und als
-Beispiel-Abnehmer den Fenstertitel, der beim Hover die Link-URL anhängt
+`ServoWebViewControl.LinkHovered` (`Action<string?>`, null beim Verlassen) und,
+als Beispiel-Abnehmer im dünnen Host-Formular, den Fenstertitel, der beim Hover
+die Link-URL anhängt
 (`_baseTitle` + `" - " + url`). Eine Statusleiste (`StatusStrip`) wäre die
 alternativ übliche Stelle. Der Callback wird vor `servo_webview_destroy` mit
 `NULL` abgemeldet; der Host-Handler ruft aus dem Callback-Stack heraus nur
@@ -124,7 +125,7 @@ Servo klemmt intern auf 0.1..10.0; der Shim gibt den geltenden Wert zurück
 dem nächsten `pump`.
 
 Das Beispiel belegt `Strg`+`+`/`-`/`0` (beide Varianten: `Oemplus`/`OemMinus`
-und Ziffernblock `Add`/`Subtract`): der Host führt eine Stufenleiter
+und Ziffernblock `Add`/`Subtract`): das Control führt eine Stufenleiter
 `1.2^n` (Firefox-Schritt), setzt den Sollwert absolut — so addiert sich kein
 Rundungsfehler aus `×1.2`/`÷1.2` — und synchronisiert `n` aus dem von Servo
 gemeldeten Wert. Die Tasten werden **verbraucht** (kein `notify_key` an die
@@ -133,11 +134,35 @@ Pinch) sind nicht eingebaut; der Zoom gilt pro WebView und überlebt
 Navigationen — wer „pro Seite 100 %“ will, setzt in seiner
 `load_url`-Stelle `set_zoom(1.0)`.
 
+## Beispiel-Host: `ServoWebViewControl` (UserControl)
+
+Die ganze Host-Logik (Erzeugung, Pump, Resize/DPI, Eingabe, Scrollbars,
+Kontextmenü, Cursor, Link-Hover, Zoom) steckt im Beispiel in einem wiederverwendbaren
+`UserControl`, das in **sein eigenes** HWND rendert — es lässt sich daher in
+beliebige Container setzen (`Form`-Client, `Panel`, `SplitContainer`, `TabPage`,
+docking-fähige Fenster); ein `Form` mit `Dock = Fill` ist davon nicht bevorzugt.
+Das Beispiel-`MainForm` ist ein dünner Host: Control erzeugen, `Url` setzen,
+`LinkHovered` auf den Fenstertitel ziehen, Fokus geben.
+
+API des Controls: `Url` (vor dem ersten Handle-Aufbau = Start-URL, danach =
+Navigation), `IsReady`, Events `LinkHovered` und `InitializationFailed`,
+Methoden `ZoomIn`/`ZoomOut`/`ZoomReset` (für Toolbar-Buttons o. ä.).
+
+Lifecycle-Hinweis: WinForms kann das Handle eines Controls neu erzeugen
+(Sichtbarkeitswechsel, Parent-Wechsel, manche Style-Änderungen). Eine WebView
+hängt aber an genau einem HWND, deshalb baut das Control sie in
+`OnHandleCreated` auf und in `OnHandleDestroyed` ab (die hinterlegte `Url`
+überlebt); wer das selbst macht, muss `servo_webview_destroy` **vor** dem
+Handle-Untergang aufrufen. Tastatur und Zeiger erreichen das Control direkt
+(Fokus via `TabStop`/`Focus()`), `WM_VSCROLL` der Overlay-Scrollbars kommt als
+Kindfenster-Nachricht ebenfalls in seinem `WndProc` an.
+
 ## Aufrufreihenfolge
 
 ```
 Prozessstart: GStreamer-bin in PATH (falls Feature media-gstreamer)
-  -> servo_webview_create  (im OnShown/After-Create des Fensters)
+  -> servo_webview_create  (sobald das HWND des Gastfensters/Controls existiert;
+     Beispiel: ServoWebViewControl.OnHandleCreated)
   -> pump in einer Schleife (Timer, vsync o. ä.)
   -> Eingabe-/Geometrie-Events bei Bedarf
   -> servo_webview_destroy (vor dem Schliessen des Fensters)

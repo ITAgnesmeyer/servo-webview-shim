@@ -4,8 +4,10 @@ Servo als eingebettete WebView in eine native Host-App (hier: **.NET / WinForms*
 ohne Browser-Shell, ohne Chromium/WebView2.
 
 Der Rust-Shim (`rust/`) baut Servo (`libservo`) zu einer `cdylib` mit schlankem
-C-ABI. Eine WinForms-Beispiel-App (`example/`) zeigt den kompletten Betrieb:
-Fenster-Hosting über `HWND`, Pump-basierter Eventloop, Rendering, Maus/Tastatur/Rad,
+C-ABI. Eine WinForms-Beispiel-App (`example/`) zeigt den kompletten Betrieb —
+als wiederverwendbares `ServoWebViewControl` (`UserControl`, rendert in sein
+eigenes `HWND`, in jedem Container nutzbar), das Formular ist nur dünner Host.
+Abgedeckt: Pump-basierter Eventloop, Rendering, Maus/Tastatur/Rad,
 Scrollbar (der Host zeichnet sie selbst — Servo kann das nicht upstream),
 Rechtsklick-Kontextmenü (Einträge von Servo, Popup vom Host), Hover-Mauszeiger
 (Hand über Links, I-Beam über Text), Link-Hover-Event (Ziel-URL als Status-Text,
@@ -24,6 +26,8 @@ rust/                     cdylib-Crate: Servo -> C-ABI
   build.ps1               Build-Skript (leitet Servo-/GStreamer-Pfade ab)
   .cargo/config.toml      Windows-Build-Einstellungen (wie Servo)
 example/ServoWebViewExample/   WinForms-Host (net10.0-windows)
+  ServoWebViewControl.cs  WebView als UserControl (in beliebigem Container)
+  MainForm.cs             dünnes Beispiel-Formular (Control + Dock=Fill)
   NativeScrollBar.cs      Overlay-Scrollbars (Win32-Klasse "ScrollBar")
 docs/embedding.md         ABI, Thread-/Pixel-Konvention, Aufrufreihenfolge
 ```
@@ -107,6 +111,9 @@ New-Item -ItemType Junction -Path D:\dev\servo -Target D:\anderswo\servo
    als P/Invoke-Vorlage nehmen und [`docs/embedding.md`](docs/embedding.md) beachten —
    insbesondere: alle Aufrufe vom UI-Thread, physische Pixel, `pump` periodisch
    aufrufen, Start-URL über `create` (nicht über `load_url`) übergeben.
+   Unter WinForms geht's kürzer: `ServoWebViewControl.cs` (plus
+   `NativeScrollBar.cs`) in das eigene Projekt übernehmen und das Control
+   platzieren — alles andere erledigt es selbst.
 
 Andere Hosts (Win32/C++, WPF, Avalonia …) funktionieren nach demselben Muster;
 die Beispiel-App ist bewusst minimalistisch gehalten.

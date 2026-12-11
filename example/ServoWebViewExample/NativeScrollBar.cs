@@ -7,8 +7,9 @@ namespace ServoWebViewExample
     /// über dem Client-Bereich. Servo malt selbst keine Scrollbars; Grösse und
     /// Position kommen aus <c>servo_webview_scroll_metrics</c> (CSS-Pixel).
     ///
-    /// Die Scrollbar schickt WM_VSCROLL/WM_HSCROLL an das Parent-Fenster; dessen
-    /// <c>WndProc</c> muss sie an <see cref="ProcessMessage"/> weitergeben.
+    /// Die Scrollbar schickt WM_VSCROLL/WM_HSCROLL an ihr Parent-Fenster (Form
+    /// oder UserControl); dessen <c>WndProc</c> muss sie an
+    /// <see cref="ProcessMessage"/> weitergeben.
     /// </summary>
     internal sealed class NativeScrollBar : IDisposable
     {
