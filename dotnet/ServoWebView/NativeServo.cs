@@ -68,6 +68,16 @@ namespace ServoWebView
         public static extern int servo_webview_pref_exists(
             [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
 
+        /// Persistentes Speicherziel (Profil) vor dem ersten Control setzen
+        /// (Servos Opts.storage_directory, P18): IndexedDB, Web Storage,
+        /// Caches und Cookies ueberleben dort den Prozessneustart. Das
+        /// Verzeichnis wird beim Aufruf angelegt. Rueckgabe: 0=OK,
+        /// 1=ungueltiger Pfad, 2=Verzeichnis nicht anlegbar, 3=zu spaet
+        /// (Servo schon gebaut).
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_storage_dir(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string path);
+
         // --- Eventloop / Geometrie ---
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern void servo_webview_pump(IntPtr handle);

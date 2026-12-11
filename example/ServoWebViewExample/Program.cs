@@ -44,6 +44,23 @@ namespace ServoWebViewExample
                 }
             }
 
+            // P18: persistentes Profil (Speicherziel fuer IndexedDB, Web
+            // Storage, Caches, Cookies). Default ist ein Ordner unter
+            // %LOCALAPPDATA%; SERVO_DATA_DIR uebersteuert den Pfad, mit
+            // SERVO_DATA_DIR="" bleibt alles beim temporaeren Verzeichnis
+            // (Daten ueberleben keinen Neustart).
+            string? profileDir = Environment.GetEnvironmentVariable("SERVO_DATA_DIR");
+            if (profileDir is null)
+            {
+                profileDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "ServoWebViewExample", "profile");
+            }
+            if (profileDir.Length > 0)
+            {
+                ServoWebView.ServoWebViewControl.StorageDirectory = profileDir;
+            }
+
             string url = args.FirstOrDefault(a => a != TwoSwitch)
                 ?? Environment.GetEnvironmentVariable("SERVO_EXAMPLE_URL")
                 ?? "https://servo.org/";

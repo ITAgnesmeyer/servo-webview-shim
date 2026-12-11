@@ -190,6 +190,49 @@ namespace ServoWebView
             return NativeServo.servo_webview_pref_exists(name) != 0;
         }
 
+        private static string? _storageDirectory;
+
+        /// <summary>
+        /// Das persistente Speicherziel (Profil) des Prozesses — Servos
+        /// `Opts.storage_directory`: IndexedDB, Web Storage, Caches und
+        /// Cookies landen in diesem Verzeichnis und ueberleben dort den
+        /// Prozessneustart (ohne Angabe ist es ein temporaeres
+        /// Verzeichnis). Nur vor der ersten Control-Erzeugung wirksam —
+        /// Servos Opts sind einmalig initialisiert; spaetere Aenderungen
+        /// wirken erst im naechsten Prozess. Das Verzeichnis wird beim
+        /// Setzen angelegt; absolute Pfade empfohlen.
+        /// </summary>
+        public static string? StorageDirectory
+        {
+            get => _storageDirectory;
+            set
+            {
+                ArgumentNullException.ThrowIfNull(value);
+                if (_storageDirectory == value)
+                {
+                    return;
+                }
+                TrySetStorageDirectory(value);
+            }
+        }
+
+        /// <summary>
+        /// Wie <see cref="StorageDirectory"/>, meldet aber zurueck, ob die
+        /// Setzung wirksam wurde (false = ungueltiger Pfad oder Servo schon
+        /// gebaut). Ein Leeren ist nicht vorgesehen — Servo-Opts sind
+        /// prozesseinmalig.
+        /// </summary>
+        public static bool TrySetStorageDirectory(string path)
+        {
+            ArgumentNullException.ThrowIfNull(path);
+            if (NativeServo.servo_webview_set_storage_dir(path) != 0)
+            {
+                return false;
+            }
+            _storageDirectory = path;
+            return true;
+        }
+
         private IntPtr _webView;
         private readonly System.Windows.Forms.Timer _pumpTimer;
         // Adaptiver Pump-Takt (P4): 16 ms, solange die Seite animiert oder kurz
