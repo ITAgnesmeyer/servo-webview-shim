@@ -145,6 +145,7 @@ generalisiert:
   `window.open()`-Button erhöhen den Zähler (N:1/N:2), `window.open()` gibt
   `null` zurück, es entsteht genau ein Fenster; P3-P6-Rauchtests grün.
 - Doku: embedding.md (ABI-Zeile + Abschnitt), README-Grenze aktualisiert.
+- Umsetzung: Commit `7882ef6`.
 
 ## P8 — Multi-WebView pro Prozess (getestet statt „ungetestet“) ⬜
 
