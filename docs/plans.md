@@ -110,6 +110,7 @@ generalisiert:
   `event.repeat` false/true und löscht), Umlaute ä/ö als Unicode-Tasten.
   IME-Pfad rauchfrei: keine fernöstliche IME installiert (nur statische Prüfung).
 - Risiko: mittel.
+- Umsetzung: Commit `26514ce`.
 
 ## P6 — Vollbild (`notify_fullscreen_state_changed`) ⬜
 
