@@ -157,8 +157,9 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   (`event.repeat`) und IME-Komposition (`WM_IME_COMPOSITION` → Update/Commit/
   Dismissed) sind gebridgt — der IME-Pfad ist mangels installierter fernöstlicher
   IME nur statisch geprüft.
-- CI ist nicht eingerichtet (würde einen Servo-Checkout brauchen, z. B. als
-  vorbereiteten Runner-Cache).
+- CI-Workflow liegt im Repo (`.github/workflows/ci.yml`: Windows-Job mit
+  Servo-Checkout auf Pin, Cache, Shim- und Beispiel-Build) — wegen fehlendem
+  Remote aber **ungetestet**; der Erstbau ist ohne Cache extrem lang.
 
 ## Lizenz
 

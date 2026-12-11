@@ -163,13 +163,16 @@ generalisiert:
   leben und links weiter tippen; P3–P7-Rauchtests gegengeprüft (grün).
 - Umsetzung: Commit `8e531d7`.
 
-## P9 — CI ⬜
+## P9 — CI ✅ (ready, untested)
 
-- `.github/workflows/ci.yml`: Windows-Jobs (sparse Servo-Checkout auf Pin,
-  `actions/cache` auf `target/`, `build.ps1`, `dotnet build`, optional `cargo clippy`
-  im Shim-Crate); Trigger: push/PR + wöchentlich + `workflow_dispatch`.
-- Repo hat **kein Remote** — Workflow ist damit unbelegt; als „ready, untested“
-  in README kennzeichnen (ehrliche Grenze statt „CI ist fertig“).
+- `.github/workflows/ci.yml`: Windows-Job — Shim-Checkout, Servo-Checkout auf
+  Pin `5ea3cfe82a7` (via Junction auf den Cargo-Convention-Pfad `..\servo`),
+  `actions/cache` auf `target/`, `rust/build.ps1`, Clippy-Hinweis-Job
+  (`continue-on-error`), `dotnet build -warnaserror`; Trigger push/PR,
+  wöchentlich (Montag) und manuell. GUI-Smoke-Tests laufen bewusst nicht
+  (braucht interaktive Session).
+- Repo hat **kein Remote** ⇒ Workflow nie ausgeführt — „ready, untested" steht
+  ebenso in den README-Grenzen. YAML-Syntax ist geprüft.
 
 ## Gesamt-Doku nach Abschluss
 
