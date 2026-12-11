@@ -161,6 +161,7 @@ generalisiert:
 - Verifikation: Rauchtest `p8_smoke.ps1` — beide Views tippen unabhängig
   (Werte akkumulieren getrennt), `window.close()` rechts lässt den Prozess
   leben und links weiter tippen; P3–P7-Rauchtests gegengeprüft (grün).
+- Umsetzung: Commit `8e531d7`.
 
 ## P9 — CI ⬜
 
