@@ -25,7 +25,8 @@ use raw_window_handle::{
 };
 use servo::{
     Code, ContextMenu, ContextMenuAction, ContextMenuItem, CreateNewWebViewRequest, Cursor,
-    DevicePoint, EmbedderControl, EmbedderControlId, ImeEvent, InputEvent, JSValue, Key, KeyState,
+    DevicePoint, EmbedderControl, EmbedderControlId, ImeEvent, InputEvent, JSValue,
+    JavaScriptErrorInfo, JavaScriptEvaluationError, Key, KeyState,
     KeyboardEvent, LoadStatus, Location, MouseButton as ServoMouseButton, MouseButtonAction,
     MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, Modifiers, NamedKey, RenderingContext,
     SelectElementOptionOrOptgroup, Servo, ServoBuilder, SimpleDialog, WebView, WebViewBuilder,
@@ -672,6 +673,165 @@ impl HostNewWindow {
     }
 }
 
+/// Bruecke fuer JS-Auswertungen vom Host: haelt den Host-Callback; jedes
+/// `servo_webview_evaluate_js` liefert sein Ergebnis genau einmal in einem
+/// spaeteren `pump` nach. Ist der Callback abgemeldet (Host-Dispose), werden
+/// spaeter einlaufende Ergebnisse bewusst verworfen.
+struct HostEval {
+    callback: Cell<Option<ServoEvalCallback>>,
+    user_data: Cell<*mut c_void>,
+}
+
+impl HostEval {
+    fn new() -> Self {
+        Self {
+            callback: Cell::new(None),
+            user_data: Cell::new(std::ptr::null_mut()),
+        }
+    }
+
+    /// Wandelt Servos Ergebnis in JSON um und meldet es, solange der Host noch
+    /// registriert ist.
+    fn finish(&self, eval_id: u64, result: Result<JSValue, JavaScriptEvaluationError>) {
+        let Some(callback) = self.callback.get() else {
+            return;
+        };
+        let (ok, payload) = match result {
+            Ok(value) => (1, eval_success_json(&value)),
+            Err(error) => (0, eval_error_json(&error)),
+        };
+        let fallback = "{\"ok\":false,\"kind\":\"internal\"}";
+        let cstr = CString::new(payload).unwrap_or_else(|_| {
+            CString::new(fallback).expect("statischer String ohne NUL")
+        });
+        callback(self.user_data.get(), eval_id, ok, cstr.as_ptr());
+    }
+}
+
+/// Schreibt `s` als JSON-Zeichenkette (mit Anführungszeichen und Escapes) an `out` an.
+fn json_push_string(out: &mut String, s: &str) {
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+/// Schreibt eine DOM-/Frame-Referenz (Servo liefert nur Platzhalter-Strings) als
+/// `{"node": "...", "reference": "..."}`.
+fn json_push_node(out: &mut String, kind: &str, reference: &str) {
+    out.push_str("{\"node\":");
+    json_push_string(out, kind);
+    out.push_str(",\"reference\":");
+    json_push_string(out, reference);
+    out.push('}');
+}
+
+/// Schreibt einen `JSValue` (Servos WebDriver-artige Serialisierung) als JSON an
+/// `out` an. Nicht endliche Zahlen werden zu `null`, da JSON sie nicht kennt.
+fn jsvalue_to_json(out: &mut String, value: &JSValue) {
+    match value {
+        JSValue::Undefined | JSValue::Null => out.push_str("null"),
+        JSValue::Boolean(b) => out.push_str(if *b { "true" } else { "false" }),
+        JSValue::Number(n) => {
+            if n.is_finite() {
+                out.push_str(&n.to_string());
+            } else {
+                out.push_str("null");
+            }
+        }
+        JSValue::String(s) => json_push_string(out, s),
+        JSValue::Element(r) => json_push_node(out, "element", r),
+        JSValue::ShadowRoot(r) => json_push_node(out, "shadow-root", r),
+        JSValue::Frame(r) => json_push_node(out, "frame", r),
+        JSValue::Window(r) => json_push_node(out, "window", r),
+        JSValue::Array(items) => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                jsvalue_to_json(out, item);
+            }
+            out.push(']');
+        }
+        JSValue::Object(entries) => {
+            out.push('{');
+            for (i, (key, item)) in entries.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                json_push_string(out, key);
+                out.push(':');
+                jsvalue_to_json(out, item);
+            }
+            out.push('}');
+        }
+    }
+}
+
+/// Erfolgsumschlag: `{"ok":true,"undefined":bool,"value":...}`.
+fn eval_success_json(value: &JSValue) -> String {
+    let mut out = String::from("{\"ok\":true,");
+    out.push_str(if matches!(value, JSValue::Undefined) {
+        "\"undefined\":true,"
+    } else {
+        "\"undefined\":false,"
+    });
+    out.push_str("\"value\":");
+    jsvalue_to_json(&mut out, value);
+    out.push('}');
+    out
+}
+
+/// zusaetzliche Fehlerfelder aus Servos JS-Fehlerinfo (Zeile/Spalt/Stack).
+fn json_push_error_info(out: &mut String, info: &JavaScriptErrorInfo) {
+    out.push_str(",\"message\":");
+    json_push_string(out, &info.message);
+    out.push_str(",\"filename\":");
+    json_push_string(out, &info.filename);
+    out.push_str(&format!(",\"line\":{}", info.line_number));
+    out.push_str(&format!(",\"column\":{}", info.column));
+    out.push_str(",\"stack\":");
+    match &info.stack {
+        Some(stack) => json_push_string(out, stack),
+        None => out.push_str("null"),
+    }
+}
+
+/// Fehlerumschlag: `{"ok":false,"kind":"...","message":...}` (Felder je nach Art).
+fn eval_error_json(error: &JavaScriptEvaluationError) -> String {
+    let mut out = String::from("{\"ok\":false,\"kind\":");
+    match error {
+        JavaScriptEvaluationError::DocumentNotFound => json_push_string(&mut out, "document-not-found"),
+        JavaScriptEvaluationError::CompilationFailure => json_push_string(&mut out, "compilation"),
+        JavaScriptEvaluationError::InternalError => json_push_string(&mut out, "internal"),
+        JavaScriptEvaluationError::WebViewNotReady => json_push_string(&mut out, "webview-not-ready"),
+        JavaScriptEvaluationError::EvaluationFailure(info) => {
+            json_push_string(&mut out, "evaluation");
+            match info {
+                Some(info) => json_push_error_info(&mut out, info),
+                None => out.push_str(",\"message\":null"),
+            }
+        }
+        JavaScriptEvaluationError::SerializationError(reason) => {
+            json_push_string(&mut out, "serialization");
+            out.push_str(",\"message\":");
+            json_push_string(&mut out, &format!("{reason:?}"));
+        }
+    }
+    out.push('}');
+    out
+}
+
 /// Seiten-Metadaten-Bridge (URL/Titel/Ladestatus) plus Geschlossen/Crash.
 /// Puffert die letzten Werte, damit jede Aenderung den kombinierten Callback
 /// mit vollstaehigem Stand feuern kann (Muster wie `HostStatus`: Strings nur
@@ -831,6 +991,17 @@ pub type ServoDialogCallback = extern "C" fn(
     default_text: *const c_char,
 );
 
+/// Host-Callback fuer das Ergebnis einer JS-Auswertung: `eval_id` = Rueckgabe
+/// von `servo_webview_evaluate_js`; `ok` = 1 (Ergebniswert) oder 0 (Fehler);
+/// `json` ist der Payload als UTF-8 und **nur waehrend des Callbacks gueltig**
+/// (Konvention wie Status/PageInfo). Laeuft waehrend `pump` auf dem Host-Thread.
+pub type ServoEvalCallback = extern "C" fn(
+    user_data: *mut c_void,
+    eval_id: u64,
+    ok: i32,
+    json: *const c_char,
+);
+
 /// Scroll-Zustands des Dokuments in CSS-Pixeln, abgefragt über JS (Servo malt
 /// selbst keine Scrollbar und liefert diese Werte nicht über die API).
 #[repr(C)]
@@ -905,6 +1076,10 @@ pub struct ServoWebView {
     fullscreen: Rc<HostFullscreen>,
     /// Bridge fuer `window.open`-Anfragen (`request_create_new`).
     new_window: Rc<HostNewWindow>,
+    /// JS-Evaluations-Bridge (Ergebnis-Callback), Exporte teilen die Instanz.
+    eval: Rc<HostEval>,
+    /// Laufende Nummer der JS-Auswertungen (Id im Ergebnis-Callback).
+    eval_next_id: Cell<u64>,
 }
 
 impl ServoWebView {
@@ -973,6 +1148,7 @@ impl ServoWebView {
         let animating = Rc::new(Cell::new(false));
         let fullscreen = Rc::new(HostFullscreen::new());
         let new_window = Rc::new(HostNewWindow::new());
+        let eval = Rc::new(HostEval::new());
         let delegate = Rc::new(FrameDelegate {
             frame_ready: frame_ready.clone(),
             menu: menu.clone(),
@@ -1018,6 +1194,8 @@ impl ServoWebView {
             animating,
             fullscreen,
             new_window,
+            eval,
+            eval_next_id: Cell::new(0),
         })
     }
 
@@ -1269,6 +1447,68 @@ pub extern "C" fn servo_webview_scroll_to(
         Ok(None) => -2,
         Err(_) => -3,
     }
+}
+
+// ---------------------------------------------------------------------------
+// JavaScript-Auswertung vom Host (asynchron; Ergebnis per Callback)
+// ---------------------------------------------------------------------------
+
+/// Laesst `script` im Kontext des aktiven Dokuments auswerten. Asynchron:
+/// Rueckgabe = Auswertungs-Id (>= 1; 0 = abgelehnt, z. B. ohne gueltigen UTF-8-Text),
+/// das Ergebnis kommt genau einmal in einem spaeteren `pump` beim Callback aus
+/// `servo_webview_set_eval_callback` an. Bei Navigationen mitten im Lauf meldet
+/// der Callback den Fehler "webview-not-ready" (Konvention wie Servo selbst).
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_evaluate_js(
+    handle: *mut ServoWebView,
+    script: *const c_char,
+) -> u64 {
+    if handle.is_null() || script.is_null() {
+        return 0;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &mut *handle;
+        let script = CStr::from_ptr(script).to_str().ok()?;
+        let id = obj.eval_next_id.get() + 1;
+        obj.eval_next_id.set(id);
+        let eval = obj.eval.clone();
+        obj.webview.evaluate_javascript(script.to_string(), move |result| {
+            eval.finish(id, result);
+        });
+        Some(id)
+    }));
+    result.ok().flatten().unwrap_or(0)
+}
+
+/// Registriert den Callback fuer JS-Ergebnisse (`NULL` = abmelden; nachlaufende
+/// Ergebnisse werden dann verworfen). Rueckgabe: 0 = ok.
+///
+/// # Safety
+/// `callback` muss ein gueltiger Funktionszeiger (oder null) sein; `user_data`
+/// wird unveraendert an den Callback weitergegeben und muss dort gueltig sein,
+/// solange es registriert ist.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_set_eval_callback(
+    handle: *mut ServoWebView,
+    callback: Option<ServoEvalCallback>,
+    user_data: *mut c_void,
+) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.eval.callback.set(callback);
+        obj.eval.user_data.set(if callback.is_some() {
+            user_data
+        } else {
+            std::ptr::null_mut()
+        });
+    }));
+    if result.is_err() {
+        return -3;
+    }
+    0
 }
 
 // ---------------------------------------------------------------------------
