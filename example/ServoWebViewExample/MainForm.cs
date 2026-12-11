@@ -20,6 +20,12 @@ namespace ServoWebViewExample
         // Status-Text (Link-Hover): auch hier Haendler-Instanz aufbewahren.
         private NativeServo.StatusCallback? _statusCallback;
         private string _baseTitle = string.Empty;
+        // Zoom-Stufenleiter (Firefox-artig): Faktor = 1.2^_zoomStep; dient als
+        // Rundungsanker, der Sollwert wird immer direkt aus der Stufe berechnet.
+        private int _zoomStep;
+        private const float ZoomFactor = 1.2f;
+        private const float MinZoom = 0.1f;   // Servos eigener Clamp (paint)
+        private const float MaxZoom = 10.0f;
 
         /// <summary>
         /// Feuert beim Hover ueber einen Link: Argument = Link-Ziel als URL,
@@ -474,6 +480,22 @@ namespace ServoWebViewExample
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
+            // Browser-Shortcut: Strg +/-/0 zoomt die View (Stufe bleibt beim
+            // Host, damit kein Rundungs-Drift entsteht); die Taste erreicht
+            // die Seite nicht.
+            if (e.Control && !e.Alt && ZoomKeyStep(e.KeyCode) is int step)
+            {
+                if (step == 0)
+                {
+                    ApplyZoom(0);
+                }
+                else
+                {
+                    ApplyZoom(_zoomStep + step);
+                }
+                e.Handled = e.SuppressKeyPress = true;
+                return;
+            }
             if (HasWebView)
                 NativeServo.servo_webview_notify_key(_webView, (uint)e.KeyCode, 1, 0, ModifierBits(e));
         }
@@ -481,8 +503,38 @@ namespace ServoWebViewExample
         protected override void OnKeyUp(KeyEventArgs e)
         {
             base.OnKeyUp(e);
+            // Zu den unterdrueckten Zoom-Tasten gehoert kein KeyUp an die Seite.
+            if (ZoomKeyStep(e.KeyCode) is not null)
+            {
+                return;
+            }
             if (HasWebView)
                 NativeServo.servo_webview_notify_key(_webView, (uint)e.KeyCode, 0, 0, ModifierBits(e));
+        }
+
+        /// <summary>
+        /// +1 = eine Stufe rein, -1 = raus, 0 = zurueck auf 100 %; null =
+        /// keine Zoom-Taste. VK_OEM_PLUS (Oemplus) liegt auf DE-Tastaturen
+        /// auch auf der +-Taste (ohne Shift), VK_ADD auf der Zifferntaste.
+        /// </summary>
+        private static int? ZoomKeyStep(Keys key) => key switch
+        {
+            Keys.OemMinus or Keys.Subtract => -1,
+            Keys.Add or Keys.Oemplus => 1,
+            Keys.D0 or Keys.NumPad0 => 0,
+            _ => null,
+        };
+
+        /// <summary>Setzt die Zoom-Stufe (1.2^step, in Servos Bereich geklemmt).</summary>
+        private void ApplyZoom(int step)
+        {
+            float target = MathF.Pow(ZoomFactor, step);
+            float applied = NativeServo.servo_webview_set_zoom(_webView, target);
+            if (applied > 0f)
+            {
+                // Tatsaechlich gesetzten Wert (nach Servos Clamping) zuruecklesen.
+                _zoomStep = (int)Math.Round(MathF.Log(applied) / MathF.Log(ZoomFactor));
+            }
         }
 
         protected override void OnKeyPress(KeyPressEventArgs e)

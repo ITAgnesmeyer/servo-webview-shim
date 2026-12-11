@@ -97,6 +97,18 @@ namespace ServoWebViewExample
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern int servo_webview_cursor(IntPtr handle);
 
+        // --- Zoom (Seitenzoom) ---
+        /// <summary>Aktueller Seitenzoom (1.0 = 100 %); &lt;0 = Fehler.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern float servo_webview_zoom(IntPtr handle);
+
+        /// <summary>
+        /// Setzt den Seitenzoom absolut; Servo klemmt auf 0.1..10.0.
+        /// Rueckgabe: tatsaechlich gesetzter Faktor, &lt;0 = Fehler.
+        /// </summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern float servo_webview_set_zoom(IntPtr handle, float scale);
+
         // --- Kontextmenue (Rechtsklick) ---
         /// <summary>Mirror von <c>ServoContextMenuItem</c> (rust/src/lib.rs, #[repr(C)]).</summary>
         [StructLayout(LayoutKind.Sequential)]

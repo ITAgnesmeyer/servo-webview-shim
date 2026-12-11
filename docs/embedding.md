@@ -25,6 +25,8 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 | `servo_webview_scroll_metrics(handle, *mut ServoScrollMetrics) -> int` | Letzte Scroll-Metriken in CSS-Pixeln abholen. `0` = gültig, `1` = Seite liefert noch keine, `<0` = Fehler. |
 | `servo_webview_scroll_to(handle, x, y)` | Dokument absolut scrollen (CSS-Pixel), z. B. aus einer Host-Scrollbar. `0` = OK. |
 | `servo_webview_cursor(handle) -> int` | Von der Seite gewuenschter Mauszeiger als `Cursor`-Codewert (`1` Default, `2` Hand/Link, `9` I-Beam, ...); änderungsgetrieben, Aktualisierung im `pump`. `<0` = Fehler. |
+| `servo_webview_zoom(handle) -> float` | Aktueller Seitenzoom (`1.0` = 100 %). `<0` = Fehler. |
+| `servo_webview_set_zoom(handle, scale) -> float` | Seitenzoom absolut setzen; Servo klemmt auf `0.1..10.0` und layoutet neu. Rückgabe = tatsächlich gesetzter Faktor, `<0` = Fehler. |
 | `servo_webview_set_status_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für Status-Text-Änderungen, z. B. Link-Ziel bei Hover (`NULL` = abmelden). `0` = OK. |
 | `servo_webview_set_context_menu_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für Rechtsklick-Menüs (`NULL` = abmelden). `0` = OK. |
 | `servo_webview_context_menu_select(handle, action_id) -> int` | Antwort auf das offene Menü: Index des gewählten Eintrags, `<0` = abgebrochen. `0` = OK, `1` = kein Menü offen. |
@@ -112,6 +114,24 @@ asynchron (`BeginInvoke`) zurück in die Fensterverwaltung.
 
 Hinweis: Auch `window.status` (JS) läuft über denselben Kanal; Seiten, die
 davon Gebrauch machen, erscheinen im Event ebenfalls.
+
+## Zoom (Seitenzoom)
+
+`WebView::set_page_zoom` ist die API der Wahl für Tastatur-Zoom (Layout ändert
+sich, `devicePixelRatio` folgt; Pinch-Zoom wäre die rein visuelle Variante).
+Servo klemmt intern auf 0.1..10.0; der Shim gibt den geltenden Wert zurück
+(`servo_webview_zoom`/`servo_webview_set_zoom`). Der neue Frame erscheint mit
+dem nächsten `pump`.
+
+Das Beispiel belegt `Strg`+`+`/`-`/`0` (beide Varianten: `Oemplus`/`OemMinus`
+und Ziffernblock `Add`/`Subtract`): der Host führt eine Stufenleiter
+`1.2^n` (Firefox-Schritt), setzt den Sollwert absolut — so addiert sich kein
+Rundungsfehler aus `×1.2`/`÷1.2` — und synchronisiert `n` aus dem von Servo
+gemeldeten Wert. Die Tasten werden **verbraucht** (kein `notify_key` an die
+Seite, wie im Browser). Weitere Zoom-Auslöser (Ctrl+Wheel, Menü-Einträge,
+Pinch) sind nicht eingebaut; der Zoom gilt pro WebView und überlebt
+Navigationen — wer „pro Seite 100 %“ will, setzt in seiner
+`load_url`-Stelle `set_zoom(1.0)`.
 
 ## Aufrufreihenfolge
 

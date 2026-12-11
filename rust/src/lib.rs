@@ -724,6 +724,40 @@ pub extern "C" fn servo_webview_cursor(handle: *mut ServoWebView) -> i32 {
 }
 
 // ---------------------------------------------------------------------------
+// Zoom (Seitenzoom)
+// ---------------------------------------------------------------------------
+
+/// Liest den aktuellen Seitenzoom (1.0 = 100 %). Rueckgabe: >0 Faktor,
+/// <0 = Fehler.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_zoom(handle: *mut ServoWebView) -> f32 {
+    if handle.is_null() {
+        return -1.0;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.webview.page_zoom()
+    }));
+    result.unwrap_or(-3.0)
+}
+
+/// Setzt den Seitenzoom absolut (1.0 = 100 %); Servo klemmt den Wert auf den
+/// gueltigen Bereich (0.1..10.0) und layoutet die Seite neu. Rueckgabe:
+/// tatsaechlich gesetzter Faktor (nach Clamping), <0 = Fehler.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_set_zoom(handle: *mut ServoWebView, scale: f32) -> f32 {
+    if handle.is_null() || !scale.is_finite() {
+        return -1.0;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.webview.set_page_zoom(scale);
+        obj.webview.page_zoom()
+    }));
+    result.unwrap_or(-3.0)
+}
+
+// ---------------------------------------------------------------------------
 // Status-Text (Link-Hover)
 // ---------------------------------------------------------------------------
 
