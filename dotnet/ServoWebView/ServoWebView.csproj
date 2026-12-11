@@ -32,4 +32,10 @@
     <None Include="README.md" Pack="true" PackagePath="/" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Inspect-Seite der Mini-DevTools (P13); laeuft als data: URL in einem
+         eigenen ServoWebViewControl, deshalb hier eingebettet. -->
+    <EmbeddedResource Include="DevTools.html" />
+  </ItemGroup>
+
 </Project>

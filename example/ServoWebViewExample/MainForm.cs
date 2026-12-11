@@ -75,6 +75,9 @@ namespace ServoWebViewExample
             // Fenster-Anfrage (window.open/_blank): Zähler im Titel — die Anfrage
             // selbst hat der Shim schon verworfen, URL liefert Servo nicht.
             w.NewWindowRequested += () => { _newWindowCount++; RefreshTitle(); };
+            // DevTools-Anfrage (P13): F12 oder Strg+Umschalt+I oeffnet/schliesst
+            // das Mini-DevTools-Panel; ohne Abonnent ginge die Taste an die Seite.
+            w.DevToolsRequested += () => ServoDevTools.Toggle(w);
             // Message-Kanal-Demo (P11/P12): nach dem ersten Complete eine
             // Echo-Anhörerin in der Seite installieren und eine Nachricht
             // hinschicken; die Antwort erscheint als M:... im Titel.

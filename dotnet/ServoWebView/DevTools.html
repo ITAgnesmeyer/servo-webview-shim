@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Servo Mini-DevTools</title>
+<style>
+  body{margin:0;height:100vh;display:flex;flex-direction:column;background:#1e1e1e;
+       color:#d4d4d4;font:13px/1.5 Consolas,"Courier New",monospace}
+  #bar{display:flex;gap:8px;align-items:center;padding:4px 8px;background:#2d2d30;
+       border-bottom:1px solid #3f3f46;flex:none}
+  #url{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#9cdcfe}
+  #bar button{background:#37373d;color:#d4d4d4;border:1px solid #3f3f46;font:inherit;
+              padding:1px 8px;cursor:pointer}
+  #bar button:hover{background:#45494e}
+  #log{flex:1;overflow:auto;padding:6px 8px;white-space:pre-wrap;word-break:break-word}
+  .l{margin:0 0 2px 0}
+  .t{color:#808080;margin-right:6px}
+  .f{color:#808080;font-style:italic}
+  .info{color:#9cdcfe} .warn{color:#d7ba7d} .error{color:#f48771} .debug{color:#c586c0}
+  .cmd{color:#dcdcaa} .res{color:#6a9955} .sys{color:#808080}
+  #row{display:flex;align-items:center;border-top:1px solid #3f3f46;background:#252526;flex:none}
+  #row b{padding:0 6px;color:#dcdcaa}
+  #in{flex:1;background:#252526;color:#d4d4d4;border:0;outline:none;font:inherit;padding:5px 0}
+</style>
+</head>
+<body>
+<div id="bar">
+  <span id="url">warte auf Ziel…</span>
+  <button id="reload">Neu laden</button>
+  <button id="clear">Leeren</button>
+</div>
+<div id="log"></div>
+<div id="row"><b>&gt;</b><input id="in" spellcheck="false"
+     placeholder="Ausdruck im Ziel auswerten, Enter = ausfuehren"></div>
+<script>
+(function () {
+  'use strict';
+  var q = window.chrome && window.chrome.webview;
+  var log = document.getElementById('log');
+  var inEl = document.getElementById('in');
+  var urlEl = document.getElementById('url');
+  var nextId = 1, targetUrl = null;
+
+  function line(cls, text, frameUrl) {
+    var d = document.createElement('div');
+    d.className = 'l ' + cls;
+    var t = document.createElement('span');
+    t.className = 't';
+    t.textContent = new Date().toLocaleTimeString();
+    d.appendChild(t);
+    d.appendChild(document.createTextNode(text));
+    if (frameUrl && frameUrl !== targetUrl) {
+      var f = document.createElement('span');
+      f.className = 'f';
+      f.textContent = '  @ ' + frameUrl;
+      d.appendChild(f);
+    }
+    log.appendChild(d);
+    while (log.childNodes.length > 1000) { log.removeChild(log.firstChild); }
+    log.scrollTop = log.scrollHeight;
+  }
+  function post(m) { if (q) { q.postMessage(m); } }
+  function fmtResult(r) {
+    if (r.ok) {
+      if (r['undefined']) { return 'undefined'; }
+      var v = r.value;
+      return (typeof v === 'string') ? v : JSON.stringify(v);
+    }
+    var s = r.kind + ': ' + (r.message || '(ohne Text)');
+    if (r.stack) { s += '\n' + r.stack; }
+    if (r.filename) { s += '\n  in ' + r.filename + ':' + (r.line || 0); }
+    return s;
+  }
+
+  if (!q) {
+    line('error', 'Keine chrome.webview-Bridge — dieses Fenster haengt nicht an einem Servo-Shim.');
+    return;
+  }
+  q.addEventListener('message', function (e) {
+    var m = e.data;
+    if (!m) { return; }
+    if (m.devtools === 'log') {
+      var cls = ({ info: 'info', warn: 'warn', error: 'error', debug: 'debug' })[m.level] || 'log';
+      line(cls, '[' + m.level + '] ' + (m.args || []).join(' '), m.url);
+    } else if (m.ev === 'hello') {
+      targetUrl = m.url || null;
+      urlEl.textContent = targetUrl || 'kein Ziel';
+      line('sys', 'verbunden' + (m.title ? ' — ' + m.title : ''));
+    } else if (m.ev === 'detached') {
+      line('sys', 'Ziel geschlossen' + (m.reason ? ': ' + m.reason : ''));
+    } else if (m.ev === 'eval') {
+      var r = m.result || {};
+      line(r.ok ? 'res' : 'error', fmtResult(r));
+    }
+  });
+  document.getElementById('reload').addEventListener('click', function () {
+    post({ cmd: 'reload' });
+  });
+  document.getElementById('clear').addEventListener('click', function () {
+    log.textContent = '';
+  });
+  inEl.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      var expr = inEl.value;
+      inEl.value = '';
+      if (expr.trim() !== '') {
+        line('cmd', '> ' + expr);
+        post({ cmd: 'eval', id: nextId++, expr: expr });
+      }
+    }
+  });
+
+  line('sys', 'Mini-DevTools: Konsole ab jetzt (keine Historie), Ausdrucke laufen im Ziel.');
+  post({ cmd: 'ready' });
+  inEl.focus();
+})();
+</script>
+</body>
+</html>
