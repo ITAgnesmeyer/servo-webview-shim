@@ -484,7 +484,7 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
     kompiliert der Shim ohne wgpu-Stapel (kleinere DLL), der Export bleibt
     dann folgenlos (Pref ohne Implementierung).
 
-## P16 - Web-Kompatibilität: IndexedDB und `:has()`-Selector ⬜
+## P16 - Web-Kompatibilität: IndexedDB, `:has()` und IntersectionObserver ✅
 
 - **Machbarkeit geklärt (Dez 2026, Quellen-Check):** Zwei gemeldete Lücken
   (tagesschau.de: `SyntaxError: 'a:has(>.header__logo)' is an invalid
@@ -601,4 +601,11 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   und synchrones `NewWindowRequested`; Grenzen in `docs/embedding.md`).
   P15 ✅ (WebGPU einkompiliert; prozessweiter Schalter
   `servo_webview_set_webgpu` / `ServoWebViewControl.WebGpuEnabled`;
-  Grenzen in `docs/embedding.md`).
+  Grenzen in `docs/embedding.md`),
+  P16 ✅ (Web-Kompatibilität: IndexedDB-, `:has()`- und
+  IntersectionObserver-Schalter (`servo_webview_set_indexeddb` /
+  `servo_webview_set_has_selector` /
+  `servo_webview_set_intersection_observer` bzw.
+  `ServoWebViewControl.IndexedDbEnabled` / `CssHasSelectorEnabled` /
+  `IntersectionObserverEnabled`); tagesschau.de und ardsounds.de laufen
+  fehlerfrei; Grenzen in `docs/embedding.md`).

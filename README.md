@@ -24,6 +24,7 @@ neuen ABI); `window.open`/`target=_blank` öffnet echte Zusatzfenster
 (synchrones `NewWindowRequested`-Event, Bibliotheks-Default-Popup oder
 `AcceptNewWindow` ins eigene Control);
 WebGPU ist einkompiliert und prozessweit schaltbar — standardmäßig aus (`ServoWebViewControl.WebGpuEnabled`);
+für Web-Kompatibilität sind IndexedDB, der `:has()`-Selector und IntersectionObserver prozessweit schaltbar — im Beispiel standardmäßig an (`ServoWebViewControl.IndexedDbEnabled` / `CssHasSelectorEnabled` / `IntersectionObserverEnabled`);
 mehrere WebViews pro Prozess teilen sich die eine Servo-Instanz (`--two`).
 
 **Status:** funktionsfähiger Prototyp. Rendering, Navigation (inkl. HTTPS),
@@ -175,6 +176,17 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   sonst sofort für neue Dokumente (geladene Seiten brauchen ein Neuladen).
   Die Backend-Wahl übernimmt wgpu automatisch; Servos
   `dom_webgpu_wgpu_backend` ist nicht durchgereicht.
+- Web-Kompatibilität: IndexedDB, `:has()`-Selector und IntersectionObserver
+  sind bei Servo implementiert, aber per Pref standardmäßig aus; das Beispiel
+  schaltet sie prozessweit **an** (`SERVO_INDEXEDDB=0` / `SERVO_CSS_HAS=0` /
+  `SERVO_IO=0` setzt sie zurück). Grenzen: IndexedDB-Daten landen nur im
+  temporären Verzeichnis (kein Profil; Servos `storage_directory`-Opt ist
+  nicht durchgereicht) und `window.indexedDB` erscheint erst im nächsten
+  Dokument (Neuladen), `:has()` bleibt experimentell und braucht im Shim
+  eine Stylo-Abhängigkeit mit identischer Rev wie der Servo-Checkout. Weitere
+  Servo-Freigabeflaggen (WebGL2, Web Animations, Container Queries,
+  backdrop-filter …) sind bewusst nicht an — die Gates markieren bei Servo
+  Unfertiges.
 - Zoom: Tastatur (Strg +/-/0) und Strg+Mausrad sind angebunden. Eigenen
   Menü-Eintrag kann der Host über die öffentlichen `ZoomIn/Out/Reset`-Methoden
   selbst bauen; Pinch-Gesten (`InputEvent::Gesture`) sind nicht gebridgt. Der

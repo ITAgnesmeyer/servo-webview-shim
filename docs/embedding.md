@@ -12,6 +12,9 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 | `servo_webview_create(hwnd, w, h, scale, url) -> handle` | Erzeugt ein WebView auf dem gegebenen `HWND`; die Servo-Instanz selbst wird pro Prozess nur einmal gebaut und von allen Handles geteilt. `url` darf `NULL` sein. Bei Fehler `NULL`. |
 | `servo_webview_destroy(handle)` | WebView herunterfahren und Speicher freigeben; die geteilte Servo-Instanz fährt erst beim letzten Handle herunter. |
 | `servo_webview_set_webgpu(enabled) -> int` | Prozessweiter WebGPU-Schalter (Servo-Pref `dom_webgpu_enabled`), kein Handle-Argument: `1` = an. Vor dem ersten `create` gesetzt wirkt er beim Start, danach sofort für neue Dokumente (siehe Abschnitt „WebGPU“). `0` = OK. |
+| `servo_webview_set_indexeddb(enabled) -> int` | Prozessweiter IndexedDB-Schalter (Servo-Pref `dom_indexeddb_enabled`), kein Handle-Argument: `1` = an. Timing wie `set_webgpu`, aber ohne Cargo-Feature (Implementierung immer einkompiliert); siehe Abschnitt „Web-Kompatibilität“. `0` = OK. |
+| `servo_webview_set_intersection_observer(enabled) -> int` | Prozessweiter IntersectionObserver-Schalter (Servo-Pref `dom_intersection_observer_enabled`), `1` = an; betrifft die Exponierung der Schnittstelle (siehe „Web-Kompatibilität“). `0` = OK. |
+| `servo_webview_set_has_selector(enabled) -> int` | Prozessweiter `:has()`-Schalter (stylo_static_prefs `layout.css.has-selector.enabled`, von Servo nicht gebridged — der Export schreibt Stylos statische Pref direkt); wirkt ab dem nächsten Selektor-Parse. `0` = OK. |
 | `servo_webview_pump(handle)` | Einen Eventloop-Tick ausführen und (bei neuem Frame) malen/präsentieren. **Muss periodisch aufgerufen werden** (Timer, anfangs ≈ 16 ms; siehe „Pump-Takt“), sonst passiert nichts. |
 | `servo_webview_resize(handle, w, h)` | Neue Client-Größe in physischen Pixeln. |
 | `servo_webview_set_scale(handle, scale)` | Neuer HiDPI-Faktor (`deviceDpi / 96`). |
@@ -218,6 +221,55 @@ durchgereicht.
 Das WinForms-Control stellt den Schalter als statische Property
 `ServoWebViewControl.WebGpuEnabled` bereit (statisch, weil Servos Pref
 prozess-global ist); das Beispiel setzt sie über `SERVO_WEBGPU=1`.
+
+## Web-Kompatibilität (IndexedDB, `:has()`, IntersectionObserver)
+
+Wenn moderne Seiten bei Servo scheitern, liegt das meist nicht an fehlendem
+Code, sondern an Servos Freigabe-Schaltern: Die API ist implementiert, aber
+standardmäßig aus. Drei davon hat der Shim als prozessweite Schalter (alle
+standardmäßig aus, Muster wie WebGPU: vor dem ersten `create` über die
+Builder-Preferences, danach über `set_preference`); bestehende Seiten brauchen
+dafür je ein Neuladen. Der Zeitpunkt, wann ein Umschalten im laufenden Dokument
+sichtbar wird, unterscheidet sich pro API (getestet):
+
+- `servo_webview_set_indexeddb(1|0)` (Pref `dom_indexeddb_enabled`): exponiert
+  `window.indexedDB` und erlaubt den Storage-Key für IDB-Transaktionen; die
+  Daten landen im temporären Servo-Datenverzeichnis (Servos
+  `storage_directory`-Opt ist nicht durchgereicht, ein Profil gibt es nicht).
+  Wirkt erst ab dem nächsten Dokument — in einem geladenen bleibt das
+  Attribut `undefined`.
+- `servo_webview_set_intersection_observer(1|0)` (Pref
+  `dom_intersection_observer_enabled`): exponiert die
+  `IntersectionObserver`-Schnittstelle; im Test war der Konstruktor auch im
+  offenen Dokument sofort erreichbar. Die Einträge rechnen die Schnittmenge
+  gegen das Viewport-Rechteck (`window.innerWidth`/`innerHeight`), das
+  Control-speist die Größe über `resize`/`set_scale` ein.
+- `servo_webview_set_has_selector(1|0)`: schreibt Stylos statische Pref
+  `layout.css.has-selector.enabled` direkt — Servo bridged diesen Key nicht in
+  seine `Preferences`, `set_preference` kommt also nicht daran. Der Shim hängt
+  dafür selbst an `stylo_static_prefs` (git, **dieselbe Rev** wie in
+  `servo/Cargo.toml`; Cargo eint beide zu einer Crate-Instanz, nur dann
+  schreibt `set_pref!` auf dasselbe Atomic, das `style` beim Selektor-Parse
+  liest — bei abweichender Rev schreibt der Schalter ins Leere). Da die Pref
+  bei jedem Parse geprüft wird und Servos Parse-Cache nur Erfolge speichert,
+  wirkt das Umschalten ab dem nächsten Selektor-Parse (`querySelector` sofort,
+  ganze Seitenbilder nach Neuladen). Nach Servo-Kriterien bleibt `:has()`
+  experimentell.
+
+Das WinForms-Control stellt die Schalter als statische Properties
+`ServoWebViewControl.IndexedDbEnabled`,
+`ServoWebViewControl.CssHasSelectorEnabled` und
+`ServoWebViewControl.IntersectionObserverEnabled` bereit; das Beispiel setzt
+alle drei **per Default an** (dafür ist die Web-Kompatibilität da), abschaltbar
+über `SERVO_INDEXEDDB=0` / `SERVO_CSS_HAS=0` / `SERVO_IO=0`.
+
+Es gibt weitere implementierte, aber per Pref ausgeschaltete APIs bei Servo
+(z. B. `dom_web_animations_enabled`, `dom_webgl2_enabled`,
+`layout_css_container_queries_enabled`, `layout_css_backdrop_filter_enabled`,
+`dom_fontface_enabled`); diese Pref-Gates markieren nach Servos Kriterien
+Unfertiges, ein pauschales Anschalten droht Rendering-Regressionen — sie sind
+bewusst nicht durchgereicht (Kandidat für einen generischen Pref-Schalter,
+siehe `docs/plans.md`).
 
 ## Mehrere WebViews pro Prozess
 
@@ -438,7 +490,7 @@ Abonnent laufen die Tasten an die Seite), Methoden
 Toolbar-Buttons o. ä.) sowie `EvaluateJavaScriptAsync` (Task-Ergebnis als
 `ServoJsResult`), `PostWebMessage`/`PostWebMessageAsJson` + Event
 `WebMessageReceived` und `AddUserScript`/`RemoveUserScript` (P11/P12).
-Dazu die Bibliotheksklasse `ServoDevTools` (`Open`/`Toggle`/`Close`, P13). Und `ServoWebViewControl.WebGpuEnabled` (statische Property) schaltet WebGPU prozess-weit ein oder aus (P15, siehe „WebGPU“).
+Dazu die Bibliotheksklasse `ServoDevTools` (`Open`/`Toggle`/`Close`, P13). Und `ServoWebViewControl.WebGpuEnabled` (statische Property) schaltet WebGPU prozess-weit ein oder aus (P15, siehe „WebGPU“); `IndexedDbEnabled`, `CssHasSelectorEnabled` und `IntersectionObserverEnabled` (ebenfalls statische Properties) die Web-Kompatibilitäts-Schalter (P16, siehe dort).
 
 Lifecycle-Hinweis: WinForms kann das Handle eines Controls neu erzeugen
 (Sichtbarkeitswechsel, Parent-Wechsel, manche Style-Änderungen). Eine WebView
