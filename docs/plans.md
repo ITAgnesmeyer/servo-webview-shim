@@ -180,6 +180,10 @@ generalisiert:
 - Bewusst noch nicht getan: die `ci.yml` selbst (Auftrag des Nutzers) — und
   vor dem Erstanlegen lohnt das Design von `target/`-Cache und
   Warmhalte-Schedule, weil ein Kaltstart praktisch ganz Servo baute.
+- Ergänzend Experimentzweig `registry-dep` (ab `a2adb28`): Servo als
+  crates.io-Paket `=0.9.0` statt Checkout — Baut ohne Submodule/Junctionen,
+  mit IME-Rückmarsch auf `Composition` und Media opt-in. Befunde und
+  Abwägung: [`registry-notes.md`](registry-notes.md).
 
 ## Gesamt-Doku nach Abschluss ✅
 

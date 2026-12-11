@@ -1,5 +1,12 @@
 # servo-webview-shim
 
+> **Zweig `registry-dep` (Experiment):** Servo kommt hier als **crates.io-Paket**
+> (`servo = "=0.9.0"`) statt als Quell-Checkout/Submodule — der Build braucht
+> keinen Servo-Checkout mehr. Grenzen dieses Standes: Caret-Hervorhebung bei
+> IME-Komposition fehlt (API kam 1 Tag nach dem 0.9.0-Snapshot, ab 0.10.0 drin)
+> und Video/Audio (`-GStreamer`) verlangt ein separat installiertes
+> GStreamer-SDK. Details: [docs/registry-notes.md](docs/registry-notes.md).
+
 Servo als eingebettete WebView in eine native Host-App (hier: **.NET / WinForms**) —
 ohne Browser-Shell, ohne Chromium/WebView2.
 
@@ -27,7 +34,7 @@ Browser-Shell (Tabs, History-Buttons) und nur die in
 
 ```
 rust/                     cdylib-Crate: Servo -> C-ABI
-  build.ps1               Build-Skript (leitet Servo-/GStreamer-Pfade ab)
+  build.ps1               Build-Skript (cargo build, optional -GStreamer)
   .cargo/config.toml      Windows-Build-Einstellungen (wie Servo)
 example/ServoWebViewExample/   WinForms-Host (net10.0-windows)
   ServoWebViewControl.cs  WebView als UserControl (in beliebigem Container)
@@ -35,10 +42,12 @@ example/ServoWebViewExample/   WinForms-Host (net10.0-windows)
   NativeScrollBar.cs      Overlay-Scrollbars (Win32-Klasse "ScrollBar")
 docs/embedding.md         ABI, Thread-/Pixel-Konvention, Aufrufreihenfolge
 docs/plans.md             Arbeitsplan: Grenzen abbauen (Status je Schritt)
+docs/registry-notes.md    Dieser Zweig: Servo als crates.io-Paket (Befunde)
 ```
 
-Der **Servo-Quellcode ist nicht Teil dieses Repos.** Er wird zur Buildzeit als
-Pfad-Dependency eingebunden (Standard: Ordner `servo` eine Ebene über diesem Repo).
+Der **Servo-Quellcode ist nicht Teil dieses Repos** — und wird hier auch nicht
+als Checkout gebraucht: `rust/Cargo.toml` zieht die Engine als Crate-Paket
+(`servo` + ~84 `servo-*`-Pakete) direkt von crates.io.
 
 ## Voraussetzungen (Windows x86_64)
 
@@ -46,48 +55,38 @@ Pfad-Dependency eingebunden (Standard: Ordner `servo` eine Ebene über diesem Re
 |---|---|
 | Visual Studio Build Tools (MSVC, **inkl. `clang-cl` und `lld-link`**) | `where clang-cl lld-link` |
 | Rust-Toolchain laut [`rust/rust-toolchain.toml`](rust/rust-toolchain.toml) | `rustc --version` |
-| Servo-Checkout, gebaut (`x.py build` genügt, um C++-Anteile + GStreamer-SDK zu holen) — alternativ der Repo-eigene Submodule `external/servo` (unten) | `<servo>\target\release\` vorhanden |
+| CMake + Python (nur für MozJS' SpiderMonkey-Build, wie überall, wenn Servo aus Quellen gebaut wird) | `where cmake python` |
 | .NET SDK 10 (nur für die Beispiel-App) | `dotnet --version` |
+| Optional Video/Audio: GStreamer-SDK/Runtime ≥ 1.22 (getrennt installierbar) | `-GStreamer`-Schalter in `build.ps1` |
 
-Empfohlenes Verzeichnis-Layout:
+Es genügt **ein** Verzeichnis — dieses Repo. Kein Servo-Checkout, keine
+Junctions, keine `SERVO_ROOT`-Konvention:
 
 ```
-D:\dev\servo\               <- Servo-Checkout  (oder beliebig, siehe SERVO_ROOT)
-D:\dev\servo-webview-shim\  <- dieses Repo
+D:\dev\servo-webview-shim\   <- dieses Repo, alles drin
 ```
-
-Geht auch ohne separaten Checkout: dieses Repo enthält Servo als
-**Git-Submodule** `external/servo` (festgenagelt auf den Pin unten). Mit
-`git submodule update --init` (oder `git clone --recurse-submodules`) ist der
-Build-Ordner komplett — `build.ps1` und die Beispiel-App nutzen ihn als
-Rückfall und legen die Cargo-Konvention `..\servo` bei Bedarf selbst als
-Junction an. Der Unterordner `tests/wpt` (~200 000 Dateien, für den Build
-unnötig) ist im Submodule per Sparse-Checkout ausgenommen.
 
 ## Schnellstart
 
 ```powershell
-# 1. Servo einmal bauen (lädt auch das GStreamer-SDK herunter)
-cd D:\dev\servo
-./x.py build --release
-
-# 2. Dieses Repo daneben auschecken
+# 1. Dieses Repo auschecken (kein --recurse-submodules noetig)
 git clone https://github.com/<dein>/servo-webview-shim.git
-#    (statt eigener Checkout in Schritt 1: clone --recurse-submodules,
-#     dann Servo im Submodule einmal mit x.py build --release bauen)
-
-# 3. Shim bauen (nutzt Servos target/-Verzeichnis mit fertigen Artefakten)
 cd servo-webview-shim\rust
-.\build.ps1                      # -> <servo>\target\release\servo_webview_shim.dll
 
-# 4. Beispiel-App bauen und starten
+# 2. Shim bauen — der Erstbau kompiliert die ganze Servo-Engine inkl.
+#    SpiderMonkey aus crates.io und dauert deutlich (danach inkrementell)
+.\build.ps1                      # -> rust\target\release\servo_webview_shim.dll
+.\build.ps1 -GStreamer -GStreamerSdk C:\gstreamer   # optional mit Video/Audio
+
+# 3. Beispiel-App bauen und starten
 cd ..\example\ServoWebViewExample
 dotnet build
 bin\Debug\net10.0-windows\ServoWebViewExample.exe
 ```
 
 Die Beispiel-App übernimmt die Shim-DLL automatisch in ihren Output-Ordner und
-findet das GStreamer-Runtime über `SERVO_ROOT` bzw. die Ordner-Konvention.
+findet ein separat installiertes GStreamer-Runtime über `GSTREAMER_ROOT` bzw.
+die Standardinstallationspfade.
 
 Andere Startseite: `ServoWebViewExample.exe https://example.com` oder
 `$env:SERVO_EXAMPLE_URL`. `--two` zeigt zwei unabhängige Views im selben
@@ -97,29 +96,20 @@ Prozess (geteilte Servo-Instanz).
 
 | Variable | Wirkung |
 |---|---|
-| `SERVO_ROOT` | Pfad zum Servo-Checkout (Build **und** Beispiel-App). Ohne sie gilt: `servo` eine Ebene über diesem Repo, dann Submodule `external/servo`. |
-| `SERVO_SHIM_DLL` | Direkter Pfad zur fertigen DLL (überschreibt `SERVO_ROOT` im `.csproj`). |
+| `GSTREAMER_ROOT` | Pfad zu einem separat installierten GStreamer-SDK/Runtime (Build mit `-GStreamer` **und** Laufzeit der Beispiel-App). Ohne sie sucht die App die Standardinstallationspfade. |
+| `SERVO_SHIM_DLL` | Direkter Pfad zur fertigen DLL (überschreibt `rust\target\…` im `.csproj`). |
 | `SERVO_EXAMPLE_URL` | Startseite der Beispiel-App. |
 | `RUST_LOG` | Logstufe von Servo/Shim (`error`, `warn`, `info`); Ausgabe auf `stderr`. |
-| Feature `media-gstreamer` | an (Default): Video/Audio über GStreamer, benötigt das SDK aus dem Servo-Checkout. `.\build.ps1 -NoGStreamer` baut ohne. |
+| Feature `media-gstreamer` | **aus** (Default): an schaltet `.\build.ps1 -GStreamer` es zu — dann sind Build-SDK und Runtime-DLLs selbst beizubringen (Servos x.py liefert hier keins mehr mit). Ohne Feature: kein Video/Audio. |
 
-**Versionierung:** `rust/rust-toolchain.toml` muss zur Toolchain des Servo-Checkouts
-passen, sonst können dessen Artefakte nicht wiederverwendet werden und der Build
-braucht sehr lange (bzw. schlägt fehl). Getestet mit Servo `main@5ea3cfe82a7`
-und Rust `1.99.1`; `rust/Cargo.lock` ist auf die in Servo verwendete
-Abhängigkeitsauflösung gehalten.
+**Versionierung:** Gepinnt wird exakt `servo = "=0.9.0"` (crates.io, Snapshot von
+Servo `main@d3c09dcb1e3`, 1.12.2026); `rust/Cargo.lock` hält die komplette
+Auflösung (~1000 Pakete) fest. Servo publiziert im Monatsrhythmus — das Pin bei
+`cargo update -p servo` bewusst neu setzen, die API springt zwischen Versionen
+(siehe IME-Kommentar in `rust/src/lib.rs`).
 
-**Checkout an anderer Stelle:** Cargo kann den Pfad einer Pfad-Dependency nicht per
-Umgebungsvariable biegen, `rust/Cargo.toml` muss ihn also enthalten. Zwei Wege
-(`build.ps1` legt die Junction in a) selbst an, wenn `..\servo` fehlt und ein
-Checkout auffindbar ist):
-
-```powershell
-# a) Verknüpfung in die Konvention legen (nichts am Checkout geändert)
-New-Item -ItemType Junction -Path D:\dev\servo -Target D:\anderswo\servo
-# b) oder in rust/Cargo.toml eine Zeile anpassen:
-#    servo = { path = "../../anderswo/servo/components/servo" }
-```
+**Warum überhaupt das Paket statt Quell-Checkout?** Diskussion und Details:
+[docs/registry-notes.md](docs/registry-notes.md).
 
 ## Selbst in eine App einbetten
 
@@ -169,14 +159,11 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   (`event.repeat`) und IME-Komposition (`WM_IME_COMPOSITION` → Update/Commit/
   Dismissed) sind gebridgt — der IME-Pfad ist mangels installierter fernöstlicher
   IME nur statisch geprüft.
-- CI ist noch nicht eingerichtet, aber das Repo ist inzwischen dafür
-  selbstgenügsam: Servo liegt als Git-Submodule `external/servo` (auf den Pin
-  oben festgenagelt) im Repo, und die Skripte finden ihn dort automatisch als
-  Rückfall (Junction auf `..\servo` legt `build.ps1` selbst an). Ein
-  Windows-Job (Checkout inkl. Submodule, `target/`-Cache, `build.ps1`,
-  `dotnet build`) ließe sich damit sofort schreiben — bewusst fehlt die Datei
-  noch: der Erstbau ohne Cache baut quasi ganz Servo (Stunden), bevor sich ein
-  zeitgeplanter Warmhalte-Job lohnt.
+- CI ist noch nicht eingerichtet, aber auf diesem Zweig **trivial geworden**:
+  kein Submodule/Checkout mehr nötig, ein Windows-Job wäre nur noch
+  `cargo build --release` + `dotnet build` mit Registry-Cache. Bewusst fehlt
+  die Datei noch: der Kaltbau der Engine (Stunden) will vorher als Cache- bzw.
+  Schedule-Frage designiert sein.
 
 ## Lizenz
 
