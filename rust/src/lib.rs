@@ -68,8 +68,8 @@ impl HasWindowHandle for HostWindow {
 /// `WebViewDelegate`: merkt dem Host, dass ein neuer Frame gemalt werden kann
 /// (wird in `servo_webview_pump` abgearbeitet), leitet Kontextmenue- und
 /// Schliess-Anfragen an die Host-Bruecke (`HostMenu`) weiter, fuehrt den
-/// Cursor-Wunsch der Seite nach und meldet Status-Text-Aenderungen
-/// (Link-Hover) an `HostStatus`.
+/// Cursor-Wunsch der Seite nach, meldet Status-Text-Aenderungen (Link-Hover)
+/// an `HostStatus` und Vollbild-Wechsel an `HostFullscreen`.
 struct FrameDelegate {
     frame_ready: Rc<Cell<bool>>,
     menu: Rc<HostMenu>,
@@ -78,6 +78,7 @@ struct FrameDelegate {
     meta: Rc<HostMeta>,
     controls: Rc<HostControls>,
     animating: Rc<Cell<bool>>,
+    fullscreen: Rc<HostFullscreen>,
 }
 
 impl WebViewDelegate for FrameDelegate {
@@ -94,6 +95,11 @@ impl WebViewDelegate for FrameDelegate {
         // Seite will (keine) kontinuierliche Frames mehr; der Host steuert daraus
         // sein Pump-Intervall (siehe `servo_webview_animating`).
         self.animating.set(animating);
+    }
+
+    fn notify_fullscreen_state_changed(&self, _webview: WebView, is_fullscreen: bool) {
+        // requestFullscreen()/Esc der Seite: der Host blendet das Fenster um.
+        self.fullscreen.changed(is_fullscreen);
     }
 
     fn notify_status_text_changed(&self, _webview: WebView, status: Option<String>) {
@@ -607,6 +613,32 @@ impl HostStatus {
     }
 }
 
+/// Bruecke fuer Vollbild-Aenderungen (`requestFullscreen`, Esc): haelt
+/// Host-Callback und aktuellen Zustand; Aenderungen laufen auf dem
+/// Host-Thread (im `pump`).
+struct HostFullscreen {
+    callback: Cell<Option<ServoFullscreenCallback>>,
+    user_data: Cell<*mut c_void>,
+    active: Cell<bool>,
+}
+
+impl HostFullscreen {
+    fn new() -> Self {
+        Self {
+            callback: Cell::new(None),
+            user_data: Cell::new(std::ptr::null_mut()),
+            active: Cell::new(false),
+        }
+    }
+
+    fn changed(&self, fullscreen: bool) {
+        self.active.set(fullscreen);
+        if let Some(callback) = self.callback.get() {
+            callback(self.user_data.get(), i32::from(fullscreen));
+        }
+    }
+}
+
 /// Seiten-Metadaten-Bridge (URL/Titel/Ladestatus) plus Geschlossen/Crash.
 /// Puffert die letzten Werte, damit jede Aenderung den kombinierten Callback
 /// mit vollstaehigem Stand feuern kann (Muster wie `HostStatus`: Strings nur
@@ -717,6 +749,10 @@ pub type ServoPageInfoCallback = extern "C" fn(
     load_status: u32,
 );
 
+/// Host-Callback fuer Vollbild-Wechsel: 1 = Seite hat Vollbild verlangt,
+/// 0 = verlassen (Esc/Ausstoßen der Seite). Laeuft auf dem Host-Thread.
+pub type ServoFullscreenCallback = extern "C" fn(user_data: *mut c_void, fullscreen: i32);
+
 /// Host-Callback, wenn die Seite sich per `window.close()` geschlossen hat
 /// (`reason` = null) oder der Inhalts-Prozess gecrasht ist (`reason` = Grund,
 /// UTF-8, nur waehrend des Callbacks gueltig). Der Host soll daraufhin
@@ -821,6 +857,9 @@ pub struct ServoWebView {
     /// true, solange die Seite animiert (`notify_animating_changed`); der Host
     /// hält daraus sein Pump-Intervall klein.
     animating: Rc<Cell<bool>>,
+    /// Vollbild-Bridge (`notify_fullscreen_state_changed`), Delegate und
+    /// Exporte teilen die Instanz.
+    fullscreen: Rc<HostFullscreen>,
 }
 
 impl ServoWebView {
@@ -885,6 +924,7 @@ impl ServoWebView {
         let meta = Rc::new(HostMeta::new());
         let controls = Rc::new(HostControls::new());
         let animating = Rc::new(Cell::new(false));
+        let fullscreen = Rc::new(HostFullscreen::new());
         let delegate = Rc::new(FrameDelegate {
             frame_ready: frame_ready.clone(),
             menu: menu.clone(),
@@ -893,6 +933,7 @@ impl ServoWebView {
             meta: meta.clone(),
             controls: controls.clone(),
             animating: animating.clone(),
+            fullscreen: fullscreen.clone(),
         });
 
         let mut builder = WebViewBuilder::new(
@@ -926,6 +967,7 @@ impl ServoWebView {
             meta,
             controls,
             animating,
+            fullscreen,
         })
     }
 
@@ -1199,6 +1241,39 @@ pub extern "C" fn servo_webview_animating(handle: *mut ServoWebView) -> i32 {
     result.unwrap_or(-3)
 }
 
+/// Meldet, ob die Seite gerade Vollbild will (`notify_fullscreen_state_changed`):
+/// 1 = Vollbild, 0 = normales Fenster. Rueckgabe <0 = Fehler.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_fullscreen(handle: *mut ServoWebView) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.fullscreen.active.get() as i32
+    }));
+    result.unwrap_or(-3)
+}
+
+/// Laesst die Seite das Vollbild beenden (Einrastpunkt fuer die Esc-Taste,
+/// die Servo nicht selbst belegt); danach meldet der Delegate
+/// `notify_fullscreen_state_changed(false)` und der Callback feuert.
+/// Rueckgabe: 0 = ok.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_exit_fullscreen(handle: *mut ServoWebView) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.webview.exit_fullscreen();
+    }));
+    if result.is_err() {
+        return -3;
+    }
+    0
+}
+
 // ---------------------------------------------------------------------------
 // Zoom (Seitenzoom)
 // ---------------------------------------------------------------------------
@@ -1323,6 +1398,35 @@ pub unsafe extern "C" fn servo_webview_set_close_callback(
         let obj = &*handle;
         obj.meta.close_cb.set(callback);
         obj.meta.close_data.set(if callback.is_some() {
+            user_data
+        } else {
+            std::ptr::null_mut()
+        });
+    }));
+    if result.is_err() {
+        return -3;
+    }
+    0
+}
+
+/// Registriert den Callback fuer Vollbild-Wechsel der Seite (`NULL` =
+/// abmelden). Rueckgabe: 0 = ok.
+///
+/// # Safety
+/// wie bei `servo_webview_set_close_callback`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_set_fullscreen_callback(
+    handle: *mut ServoWebView,
+    callback: Option<ServoFullscreenCallback>,
+    user_data: *mut c_void,
+) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.fullscreen.callback.set(callback);
+        obj.fullscreen.user_data.set(if callback.is_some() {
             user_data
         } else {
             std::ptr::null_mut()

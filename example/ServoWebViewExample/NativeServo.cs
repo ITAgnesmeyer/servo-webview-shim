@@ -108,6 +108,14 @@ namespace ServoWebViewExample
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern int servo_webview_animating(IntPtr handle);
 
+        /// <summary>1 = Seite will Vollbild (`notify_fullscreen_state_changed`), &lt;0 = Fehler.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_fullscreen(IntPtr handle);
+
+        /// <summary>Seite verlaesst Vollbild (Esc-Aequivalent); Rueckgabe: 0 = ok.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_exit_fullscreen(IntPtr handle);
+
         // --- Zoom (Seitenzoom) ---
         /// <summary>Aktueller Seitenzoom (1.0 = 100 %); &lt;0 = Fehler.</summary>
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
@@ -188,6 +196,18 @@ namespace ServoWebViewExample
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern int servo_webview_set_close_callback(
             IntPtr handle, CloseCallback? callback, IntPtr userData);
+
+        /// <summary>
+        /// Wird aus dem Pump-Aufruf (UI-Thread) heraus aufgerufen, wenn die Seite
+        /// Vollbild verlangt (fullscreen = 1, z. B. requestFullscreen()) oder es
+        /// verlaesst (0, z. B. Esc). Der Host soll sein Fenster entsprechend umblenden.
+        /// </summary>
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void FullscreenCallback(IntPtr userData, int fullscreen);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_fullscreen_callback(
+            IntPtr handle, FullscreenCallback? callback, IntPtr userData);
 
         // --- Embedder-Controls: Dropdown / Tooltip / JS-Dialog ---
         /// <summary>Mirror von <c>ServoSelectOption</c> (rust/src/lib.rs, #[repr(C)]).</summary>

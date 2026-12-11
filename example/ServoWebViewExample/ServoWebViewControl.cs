@@ -40,6 +40,7 @@ namespace ServoWebViewExample
         private NativeServo.StatusCallback? _statusCallback;
         private NativeServo.PageInfoCallback? _pageInfoCallback;
         private NativeServo.CloseCallback? _closeCallback;
+        private NativeServo.FullscreenCallback? _fullscreenCallback;
         // Embedder-Controls (P3): Dropdown/Tooltip/Dialog-Delegate + Zustand.
         private NativeServo.SelectCallback? _selectCallback;
         private NativeServo.TooltipCallback? _tooltipCallback;
@@ -62,6 +63,12 @@ namespace ServoWebViewExample
         // Repeat-Bit des gerade abgearbeiteten WM_KEYDOWN (lParam Bit 30):
         // WinForms' KeyEventArgs kennt IsRepeat nicht, also hier abgreifen.
         private bool _keyDownRepeat;
+        // Vollbild (P6): Zustand des Fensters vor dem Wechsel, damit Verlassen
+        // (Esc/CSS-Seite) exakt wiederhergestellt wird; Control-steuernd.
+        private bool _isFullScreen;
+        private FormBorderStyle _savedBorderStyle = FormBorderStyle.Sizable;
+        private FormWindowState _savedWindowState = FormWindowState.Normal;
+        private Rectangle _savedBounds = Rectangle.Empty;
         private string? _url;
         private string? _pageTitle;
         // Zoom-Stufenleiter (Firefox-artig): Faktor = 1.2^_zoomStep; dient als
@@ -91,6 +98,14 @@ namespace ServoWebViewExample
         /// daraufhin das Control entsorgen; Standard: Fenster schliessen.
         /// </summary>
         public event Action<string?>? PageClosed;
+
+        /// <summary>
+        /// Die Seite hat Vollbild verlangt (true) oder verlassen (false). Das
+        /// Control blendet das Gastfenster selbst um (randlos, alter Zustand
+        /// wird gemerkt); das Event informiert den Host nach dem Wechsel.
+        /// Laeuft auf dem UI-Thread.
+        /// </summary>
+        public event Action<bool>? FullScreenToggled;
 
         /// <summary>Seitentitel der aktuell geladenen Seite (null = noch keiner).</summary>
         public string? PageTitle => _pageTitle;
@@ -230,6 +245,10 @@ namespace ServoWebViewExample
             _closeCallback = OnPageClosed;
             NativeServo.servo_webview_set_close_callback(_webView, _closeCallback, IntPtr.Zero);
 
+            // Vollbild-Wechsel der Seite: Control blendet das Fenster um.
+            _fullscreenCallback = OnFullscreenChanged;
+            NativeServo.servo_webview_set_fullscreen_callback(_webView, _fullscreenCallback, IntPtr.Zero);
+
             // Embedder-Controls: <select>-Dropdowns, HTML-Tooltips, JS-Dialoge.
             _selectCallback = OnSelectRequested;
             NativeServo.servo_webview_set_select_callback(_webView, _selectCallback, IntPtr.Zero);
@@ -253,6 +272,12 @@ namespace ServoWebViewExample
             NativeServo.servo_webview_set_status_callback(_webView, null, IntPtr.Zero);
             NativeServo.servo_webview_set_page_info_callback(_webView, null, IntPtr.Zero);
             NativeServo.servo_webview_set_close_callback(_webView, null, IntPtr.Zero);
+            NativeServo.servo_webview_set_fullscreen_callback(_webView, null, IntPtr.Zero);
+            // Noch im Vollbild zerstört? Fenster vorher zuruecksetzen.
+            if (_isFullScreen)
+            {
+                SetFullScreen(false);
+            }
             NativeServo.servo_webview_set_select_callback(_webView, null, IntPtr.Zero);
             NativeServo.servo_webview_set_tooltip_callback(_webView, null, IntPtr.Zero);
             NativeServo.servo_webview_set_dialog_callback(_webView, null, IntPtr.Zero);
@@ -1056,6 +1081,66 @@ namespace ServoWebViewExample
             }
         }
 
+        /// <summary>Ruft der Shim aus dem Pump-Aufruf (UI-Thread) auf.</summary>
+        private void OnFullscreenChanged(IntPtr userData, int fullscreen)
+        {
+            if (IsDisposed || !IsHandleCreated)
+            {
+                return;
+            }
+            try
+            {
+                bool on = fullscreen != 0;
+                // Umschalten aus dem Pump-Stack heraus haette Reentrancy-Risiken
+                // (WM_SIZE -> Layout -> pump); ueber die Queue ist das sauber.
+                BeginInvoke(() => SetFullScreen(on));
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+
+        /// <summary>
+        /// Blendet das Gastfenster randlos auf den ganzen Bildschirm (Zustand
+        /// vorher gemerkt) oder stellt es wieder her. Idempotent.
+        /// </summary>
+        private void SetFullScreen(bool on)
+        {
+            if (on == _isFullScreen || IsDisposed)
+            {
+                return;
+            }
+            Form? form = FindForm();
+            if (form is null)
+            {
+                return;
+            }
+            if (on)
+            {
+                _savedBorderStyle = form.FormBorderStyle;
+                _savedWindowState = form.WindowState;
+                _savedBounds = form.WindowState == FormWindowState.Normal
+                    ? form.Bounds : form.RestoreBounds;
+                _isFullScreen = true;
+                form.FormBorderStyle = FormBorderStyle.None;
+                if (form.WindowState != FormWindowState.Normal)
+                {
+                    form.WindowState = FormWindowState.Normal;
+                }
+                form.Bounds = Screen.FromControl(form).Bounds;
+            }
+            else
+            {
+                _isFullScreen = false;
+                form.FormBorderStyle = _savedBorderStyle;
+                // Maximierte Fenster brauchen Normal als Zwischenschritt fuer Bounds.
+                form.WindowState = FormWindowState.Normal;
+                form.Bounds = _savedBounds;
+                form.WindowState = _savedWindowState;
+            }
+            FullScreenToggled?.Invoke(on);
+        }
+
         // -------------------------------------------------------------------
         // Fenster-/Nachrichtenbehandlung
         // -------------------------------------------------------------------
@@ -1389,10 +1474,16 @@ namespace ServoWebViewExample
             if (HasWebView)
             {
                 MarkInput();
-                // _keyDownRepeat: KF-Wiederholungsbit aus WM_KEYDOWN — halten
+                // _keyDownRepeat: KF-Wiederholungsbit aus WM_KEYDOWN - halten
                 // einer Taste (Autorepeat von Entf/Rücktasten) wirkt erst damit.
                 NativeServo.servo_webview_notify_key(
                     _webView, (uint)e.KeyCode, 1, _keyDownRepeat ? 1 : 0, ModifierBits(e));
+                // Esc im Vollbild: Servo belegt die Taste nicht selbst, der Host
+                // tritt als Embedded-App ans Fenster zurueck (Seite sah keydown).
+                if (_isFullScreen && e.KeyCode == Keys.Escape)
+                {
+                    NativeServo.servo_webview_exit_fullscreen(_webView);
+                }
             }
         }
 

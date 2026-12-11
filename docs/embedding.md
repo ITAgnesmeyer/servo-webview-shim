@@ -32,6 +32,9 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 | `servo_webview_set_status_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für Status-Text-Änderungen, z. B. Link-Ziel bei Hover (`NULL` = abmelden). `0` = OK. |
 | `servo_webview_set_page_info_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für URL-/Titel-/Ladestatus-Änderungen (`NULL` = abmelden). `0` = OK. |
 | `servo_webview_set_close_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für `window.close()`/Crash des Inhalts-Prozesses (`NULL` = abmelden). `0` = OK. |
+| `servo_webview_set_fullscreen_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für Vollbild-Wechsel der Seite: `cb(user_data, fullscreen)`, `1` = verlangt (`requestFullscreen`), `0` = verlassen (`NULL` = abmelden). `0` = OK. |
+| `servo_webview_fullscreen(handle) -> int` | `1` = die Seite ist im Vollbild (`notify_fullscreen_state_changed`), sonst `0`. `<0` = Fehler. |
+| `servo_webview_exit_fullscreen(handle) -> int` | Seite verlässt das Vollbild (Embedder-Pendant zur Esc-Taste, die Servo nicht selbst belegt); der Delegate meldet danach `false`. `0` = OK. |
 | `servo_webview_set_context_menu_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für Rechtsklick-Menüs (`NULL` = abmelden). `0` = OK. |
 | `servo_webview_context_menu_select(handle, action_id) -> int` | Antwort auf das offene Menü: Index des gewählten Eintrags, `<0` = abgebrochen. `0` = OK, `1` = kein Menü offen. |
 | `servo_webview_set_select_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für `<select>`-Dropdowns (`NULL` = abmelden). `0` = OK. |
@@ -135,6 +138,24 @@ doppelt. Escape/Abbruch (`lParam = 0`) meldet `kind = 2`. Solange eine
 Komposition läuft, lässt der Host `OnKeyPress` für Servo ruhen.
 Grenze: Ohne installierte fernöstliche IME ist der Pfad nur statisch geprüft;
 normales Tippen inkl. Umlaute und der Repeat-Pfad sind im Rauchtest abgedeckt.
+
+## Vollbild
+
+Ruft eine Seite `requestFullscreen()` auf (oder verlässt das Vollbild per
+`document.exitFullscreen()`), meldet Servo das über
+`WebViewDelegate::notify_fullscreen_state_changed`; der Shim hält den Zustand
+als Flag (`servo_webview_fullscreen`) und feuert den mit
+`servo_webview_set_fullscreen_callback` registrierten Callback auf dem
+Host-Thread. Das Beispiel-Control blendet daraufhin sein Gastfenster randlos
+auf den Bildschirm und merkt den vorigen Zustand (Rahmen, Position,
+Windowzustand) zum Zurücksetzen; über das Event `FullScreenToggled` kann der
+Host zusätzlich selbst reagieren (z. B. Menüleiste ausblenden).
+
+Die Esc-Taste ist Sache des Hosts: Servo belegt sie im Vollbild nicht selbst,
+das Beispiel ruft bei Esc im Vollbild `servo_webview_exit_fullscreen()` auf —
+das löst auf der Seite das normale `fullscreenchange`-Event und dem Host-
+Callback `false` aus. Das Control stellt beim Verlassen (auch beim Abbau im
+Vollbild) exakt den vorigen Fensterzustand wieder her.
 
 ## Link-Hover (Status-Text)
 
