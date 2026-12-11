@@ -27,6 +27,19 @@ namespace ServoWebView
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern int servo_webview_set_webgpu(int enabled);
 
+        /// Prozessweiter IndexedDB-Schalter (Servo-Pref `dom_indexeddb_enabled`):
+        /// 1 = an, 0 = aus. Wie WebGPU, aber ohne Cargo-Feature (die
+        /// Implementierung ist immer einkompiliert).
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_indexeddb(int enabled);
+
+        /// Prozessweiter :has()-Schalter (stylo_static_prefs
+        /// `layout.css.has-selector.enabled`): 1 = an, 0 = aus. Servos
+        /// Preferences kennen den Key nicht, der Export schreibt Stylos
+        /// statische Pref direkt; wirkt ab dem naechsten Selektor-Parse.
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_has_selector(int enabled);
+
         // --- Eventloop / Geometrie ---
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern void servo_webview_pump(IntPtr handle);

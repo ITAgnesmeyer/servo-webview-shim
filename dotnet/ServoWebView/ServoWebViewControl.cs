@@ -47,6 +47,54 @@ namespace ServoWebView
             }
         }
 
+        private static bool _indexedDbEnabled;
+
+        /// <summary>
+        /// Prozessweiter Schalter fuer IndexedDB (Servo-Pref
+        /// `dom_indexeddb_enabled`; `window.indexedDB` gibt es nur, wenn der
+        /// Schalter an ist). Vor der ersten Control-Erzeugung gesetzt wirkt er
+        /// beim Start, spaeter sofort - dann muessen geladene Seiten aber neu
+        /// geladen werden (die Bindings lesen die Pref bei Dokumentanlage).
+        /// Die Daten landen ohne weiteres Profil im temporaeren
+        /// Servo-Datenverzeichnis.
+        /// </summary>
+        public static bool IndexedDbEnabled
+        {
+            get => _indexedDbEnabled;
+            set
+            {
+                if (_indexedDbEnabled == value)
+                {
+                    return;
+                }
+                _indexedDbEnabled = value;
+                NativeServo.servo_webview_set_indexeddb(value ? 1 : 0);
+            }
+        }
+
+        private static bool _cssHasSelectorEnabled;
+
+        /// <summary>
+        /// Prozessweiter Schalter fuer den CSS-Selector `:has()` (Stylos
+        /// statische Pref `layout.css.has-selector.enabled`, von Servo nicht
+        /// gebridged). Wirkt ab dem naechsten Selektor-Parse - fuer
+        /// `querySelector` sofort, geladene Seiten brauchen fuer das ganze
+        /// Seitenbild ein Neuladen.
+        /// </summary>
+        public static bool CssHasSelectorEnabled
+        {
+            get => _cssHasSelectorEnabled;
+            set
+            {
+                if (_cssHasSelectorEnabled == value)
+                {
+                    return;
+                }
+                _cssHasSelectorEnabled = value;
+                NativeServo.servo_webview_set_has_selector(value ? 1 : 0);
+            }
+        }
+
         private IntPtr _webView;
         private readonly System.Windows.Forms.Timer _pumpTimer;
         // Adaptiver Pump-Takt (P4): 16 ms, solange die Seite animiert oder kurz
