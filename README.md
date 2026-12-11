@@ -20,7 +20,9 @@ folgen der Navigation per Events), `window.close()`/Crash-Signal, Zoom
 JS-Auswertung aus dem Host (`EvaluateJavaScriptAsync`) und ein
 WebView2-artiger Message-Kanal (`window.chrome.webview`, `PostWebMessage`)
 sowie Mini-DevTools als eigene Inspect-Seite (`ServoDevTools`, F12 — ohne
-neuen ABI);
+neuen ABI); `window.open`/`target=_blank` öffnet echte Zusatzfenster
+(synchrones `NewWindowRequested`-Event, Bibliotheks-Default-Popup oder
+`AcceptNewWindow` ins eigene Control);
 mehrere WebViews pro Prozess teilen sich die eine Servo-Instanz (`--two`).
 
 **Status:** funktionsfähiger Prototyp. Rendering, Navigation (inkl. HTTPS),
@@ -156,8 +158,10 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   `<img>`-Elementen (das `title`-Attribut löst nichts aus), und ein Dropdown
   schließt sich beim Öffnen selbst (upstream servo/servo#50239) — das Beispiel
   öffnet es deshalb per Zweit-Klick. Neue Fenster (`window.open`/`target=_blank`)
-  werden als Event gemeldet und bewusst verworfen — Servo liefert bei der
-  Anfrage keine URL. Gebridgte Delegate-Pfade sonst: Hover-Mauszeiger
+  sind echte Hilfs-WebViews (Standard-Popup oder `AcceptNewWindow`), bei der
+  Anfrage liefert Servo weder URL noch Fenster-Typ (beides erscheint später
+  über die Events des Kind-Controls), und `window.open`-Größenangaben sind
+  nicht durchgereicht. Gebridgte Delegate-Pfade sonst: Hover-Mauszeiger
   (`notify_cursor_changed`), Status-Text/Link-Hover
   (`notify_status_text_changed`), URL/Titel/Ladestatus
   (`notify_url_changed`/`notify_page_title_changed`/`notify_load_status_changed`),

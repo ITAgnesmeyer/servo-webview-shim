@@ -35,7 +35,8 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 | `servo_webview_set_fullscreen_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für Vollbild-Wechsel der Seite: `cb(user_data, fullscreen)`, `1` = verlangt (`requestFullscreen`), `0` = verlassen (`NULL` = abmelden). `0` = OK. |
 | `servo_webview_fullscreen(handle) -> int` | `1` = die Seite ist im Vollbild (`notify_fullscreen_state_changed`), sonst `0`. `<0` = Fehler. |
 | `servo_webview_exit_fullscreen(handle) -> int` | Seite verlässt das Vollbild (Embedder-Pendant zur Esc-Taste, die Servo nicht selbst belegt); der Delegate meldet danach `false`. `0` = OK. |
-| `servo_webview_set_new_window_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback (`cb(user_data)`, ohne Argument), wenn die Seite ein neues Fenster öffnen will (`window.open`, `target=_blank`); die Anfrage wird verworfen (`NULL` = abmelden). `0` = OK. |
+| `servo_webview_set_new_window_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback (`cb(user_data)`, ohne Argument), wenn die Seite ein neues Fenster öffnen will (`window.open`, `target=_blank`); er läuft synchron im `pump`-Aufruf, solange die Anfrage abholbar ist (`NULL` = abmelden). `0` = OK. |
+| `servo_webview_accept_new_window(handle, child_hwnd, width, height, scale) -> handle` | Beantwortet die gerade anhängige Fenster-Anfrage mit einem Kind-WebView in `child_hwnd`; **nur innerhalb des New-Window-Callbacks gültig**, sonst `NULL`. Servo navigiert das Kind selbst zur Ziel-URL. Rückgabe = Kind-Handle (wie ein Top-Level-Handle zu behandeln) oder `NULL`. |
 | `servo_webview_set_context_menu_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für Rechtsklick-Menüs (`NULL` = abmelden). `0` = OK. |
 | `servo_webview_context_menu_select(handle, action_id) -> int` | Antwort auf das offene Menü: Index des gewählten Eintrags, `<0` = abgebrochen. `0` = OK, `1` = kein Menü offen. |
 | `servo_webview_set_select_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für `<select>`-Dropdowns (`NULL` = abmelden). `0` = OK. |
@@ -61,7 +62,8 @@ gültig (kopieren!). `x`/`y` = Ankerpunkt in physischen Pixels, WebView-relativ.
 — der Host schließt dann nur sein Popup. Auswahl beantwortet der Host mit
 `context_menu_select(index)`, Abbruch mit `-1`; die Aktion führt Servo
 selbst aus (Clipboard über `DefaultClipboardDelegate`/arboard). „In neuem
-WebView öffnen“-Einträge filtert der Shim, da er Fenster-Anfragen verwirft.
+WebView öffnen“-Einträge lösen bei Auswahl Servos Fenster-Anfrage aus (siehe
+„Neues Fenster“).
 Ohne registrierten Callback antwortet der Shim automatisch mit dismiss.
 
 Das Beispiel (`ServoWebViewControl.cs`) zeigt die Umsetzung als moduslose
@@ -166,17 +168,33 @@ Vollbild) exakt den vorigen Fensterzustand wieder her.
 
 Will die Seite ein neues Fenster öffnen (JS `window.open` oder ein
 `target=_blank`-Link), ruft Servo `WebViewDelegate::request_create_new` mit
-einem Eröffnungs-Request. Der Shim informiert den Host über den mit
-`servo_webview_set_new_window_callback` registrierten Callback und lässt den
-Request dann verfallen — der Responder antwortet automatisiert mit „kein
-neues WebView", Servo öffnet also nichts.
+einem Eröffnungs-Request. Der Shim hält die Anfrage bereit und ruft den mit
+`servo_webview_set_new_window_callback` registrierten Callback auf —
+**synchron mitten im `pump`-Aufruf**, denn Servos Constellation blockiert bis
+zur Antwort und lässt sich nicht nachträglich entscheiden. Holt der Host die
+Anfrage im Callback nicht mit `servo_webview_accept_new_window` ab (oder antwortet
+gar nicht erst), verfällt sie beim Verlassen des Callbacks: der Responder
+liefert „kein neues WebView“, `window.open()` ergibt `null`.
 
-**Grenze:** Servos Nachricht trägt keine Ziel-URL (die bleibt im Script-Thread
-bzw. Constellation), das Event ist daher URL-los. Der Beispiel-Host zählt die
-Anfragen nur im Fenstertitel (`N:<n>`); ein richtiger Host könnte sie
-stillschweigend verwerfen oder (URL-los) etwas Sinnvolles tun. Ein echtes
-zweites WebView pro Anfrage wäre möglich (`CreateNewWebViewRequest::builder`),
-ist hier aber bewusst nicht vorgesehen.
+`servo_webview_accept_new_window(parent, child_hwnd, width, height, scale)`
+baut aus der Anfrage ein echtes Hilfs-WebView — dieselbe Montage wie bei
+`servo_webview_create`, nur dass der Builder die Anfrage trägt und Servo das
+Kind selbst zur Ziel-URL navigiert (Opener-Beziehung, `window.close()` und
+spätere Navigationen verhalten sich wie im Browser). Das zurückgegebene
+Handle ist danach ein gewöhnlicher Handle: eigene Callbacks registrieren,
+periodisch `pump`en, am Ende `destroy`en.
+
+**Grenzen:** Servos Nachricht trägt keine Ziel-URL und keinen Fenster-Typ
+(„Dialog“/„Popup“ aus `window.open`-Features); die URL erscheint erst später
+über den URL-Callback des Kind-Handles, und Größenangaben aus
+`window.open(url, name, features)` sind nicht durchgereicht. Ein „im selben
+Fenster öffnen“ ist mangels URL bei der Anfrage nicht machbar. Ohne
+Entscheidung des Hosts entsteht pro Anfrage ein Fenster — einen Popup-Blocker
+gibt es nicht. `AcceptNewWindow`-Handle und New-Window-Event des WinForms-
+Controls kapseln genau diesen Vertrag: Das Event läuft synchron, `Cancel`
+unterdrückt das Fenster, und ohne Abonnenten öffnet das Control selbst ein
+Standard-Popup (eigenes `Form` mit eigenem `ServoWebViewControl`, Größe ~80 %
+des Elternformulars, Titel folgt dem Kind, `window.close` schließt es).
 
 ## Mehrere WebViews pro Prozess
 

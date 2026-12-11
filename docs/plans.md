@@ -350,7 +350,7 @@ Inspect-Seite, gebaut auf P11/P12 - **ohne neuen Shim-ABI**.
   - Das Panel ist eine normale Seite: eigenes View, teilt Servo-Instanz und
     Pump-Prinzip mit dem Ziel (P8); Panel-Zu wirkt sich nicht auf das Ziel aus.
 
-## P14 — Neues Fenster als eigenes Fenster (`window.open`, `target=_blank`) ⬜
+## P14 — Neues Fenster als eigenes Fenster (`window.open`, `target=_blank`) ✅
 
 Motivation: Seiten, die ihre Demos in einem neuen Fenster oeffnen
 (`window.open`, `target=_blank`), laufen heute ins Leere: der Shim laesst die
@@ -455,4 +455,5 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   P10 🟨 (Aufteilung erfolgt, NuGet-Schritte offen), P11/P12 ✅ (JS-Eval
   und Message-Kanal sind fertig; Restgrenzen in `docs/embedding.md`),
   P13 ✅ (Mini-DevTools fertig; Grenzen in `docs/embedding.md`),
-  P14 ⬜ (Neues Fenster: Plan ausgearbeitet, Umsetzung steht aus).
+  P14 ✅ (echtes Hilfs-Fenster fertig; `servo_webview_accept_new_window`
+  und synchrones `NewWindowRequested`; Grenzen in `docs/embedding.md`).
