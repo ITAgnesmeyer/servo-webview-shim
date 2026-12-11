@@ -32,6 +32,11 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 | `servo_webview_set_close_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für `window.close()`/Crash des Inhalts-Prozesses (`NULL` = abmelden). `0` = OK. |
 | `servo_webview_set_context_menu_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für Rechtsklick-Menüs (`NULL` = abmelden). `0` = OK. |
 | `servo_webview_context_menu_select(handle, action_id) -> int` | Antwort auf das offene Menü: Index des gewählten Eintrags, `<0` = abgebrochen. `0` = OK, `1` = kein Menü offen. |
+| `servo_webview_set_select_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für `<select>`-Dropdowns (`NULL` = abmelden). `0` = OK. |
+| `servo_webview_select_response(handle, control_id, option_ids, count, commit) -> int` | Antwort auf ein Dropdown: flache Liste der Options-Indizes; `commit = 0` = „unverändert" (Liste wird ignoriert), `commit = 1` = Auswahl übernehmen (leere Liste = nichts ausgewählt). `0` = OK. |
+| `servo_webview_set_tooltip_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für Tooltips (`NULL` = abmelden). `0` = OK. |
+| `servo_webview_set_dialog_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für `alert`/`confirm`/`prompt` (`NULL` = abmelden). `0` = OK. |
+| `servo_webview_dialog_response(handle, control_id, accepted, text) -> int` | Antwort auf einen Dialog: `accepted != 0` = OK, Text nur bei `prompt` (`NULL` = Vorbelegung behalten). `0` = OK. |
 
 ## Kontextmenü (Rechtsklick)
 
@@ -164,10 +169,48 @@ nicht gebridgt; der Zoom gilt pro WebView und überlebt
 Navigationen — wer „pro Seite 100 %“ will, setzt in seiner
 `load_url`-Stelle `set_zoom(1.0)`.
 
+## Embedder-Controls: Dropdown, Tooltip, Dialog
+
+Servo meldet „Host-Controls" (`EmbedderControl`) über das Delegate; der Shim
+übersetzt sie in drei Callbacks, die **synchron aus dem `pump`-Aufruf** (UI-Thread)
+feuern, und puffert jedes offene Control in einer Registry, bis der Host
+antwortet. Ein Control, das der Host nicht beantwortet, wird beim Verwerfen
+(Server-Shutdown, Navigation) automatisch mit „Abbruch/unverändert" beantwortet.
+
+- **Dropdown (`<select>`)** — `SelectCallback(userData, control_id, options,
+  count, allow_multiple, x, y, w, h)`: `options` zeigt auf ein Array
+  `ServoSelectOption { option_id, label (UTF-8), selected, enabled, group }`,
+  gültig nur während des Callbacks. Optgroup-Köpfe kommen als nicht-wählbare
+  Einträge (`option_id = u32::MAX`) in flacher Reihenfolge. Das Rechteck ist das
+  Element in Geräte-Pixeln relativ zum WebView-Client. Antwort:
+  `servo_webview_select_response` — das `commit`-Flag trennt „Abbruch"
+  (`commit = 0`, Auswahl unverändert) von „leere Auswahl bestätigen".
+- **Tooltip** — `TooltipCallback(userData, control_id, text)`: `text` = UTF-8
+  oder `NULL` = Tooltip schließen. Servo liefert **kein Ankerrechteck**, der
+  Host positioniert am Cursor. Grenze: Servo bridgt aktuell nur Alt-Texte von
+  `<img>`-Elementen — das `title`-Attribut löst keinen Callback aus (upstream).
+- **Dialoge (`alert`/`confirm`/`prompt`)** — `DialogCallback(userData,
+  control_id, kind, message, default)`, `kind`: 0/1/2; Strings nur während des
+  Callbacks gültig. Antwort über `servo_webview_dialog_response` — dieser
+  Kanal läuft **nicht** über den `pump`, weil der Host den Dialog modal zeigt
+  und der Pump währenddessen pausiert (im Beispiel via `_modalDepth`).
+- **ColorPicker, FilePicker, IME** werden bewusst nicht durchgereicht: Die
+  Registry beantwortet sie beim Drop mit Abbruch. Vollbild und `window.open`
+  sind noch nicht gebridgt (`docs/plans.md`, P4/P7).
+
+Zwei WinForms-Besonderheiten trägt das Beispiel in sich: Der Pump pausiert
+während `ShowDialog` (sonst ruft ein Callback in den geschlossenen Dialog
+zurück), und `WM_SETFOCUS`/`WM_KILLFOCUS` melden Fokuswechsel nur bei echten
+Übergängen an Servo — sonst schließt ein Fokus-Step das eben geöffnete
+Dropdown (Workaround für servo/servo#50239, das sich dort über einen
+Zweit-Klick öffnet).
+
 ## Beispiel-Host: `ServoWebViewControl` (UserControl)
 
+
 Die ganze Host-Logik (Erzeugung, Pump, Resize/DPI, Eingabe, Scrollbars,
-Kontextmenü, Cursor, Link-Hover, Seiten-Metadaten, Zoom) steckt im Beispiel in einem wiederverwendbaren
+Kontextmenü, Dropdowns, Tooltips, Dialoge, Cursor, Link-Hover,
+Seiten-Metadaten, Zoom) steckt im Beispiel in einem wiederverwendbaren
 `UserControl`, das in **sein eigenes** HWND rendert — es lässt sich daher in
 beliebige Container setzen (`Form`-Client, `Panel`, `SplitContainer`, `TabPage`,
 docking-fähige Fenster); ein `Form` mit `Dock = Fill` ist davon nicht bevorzugt.

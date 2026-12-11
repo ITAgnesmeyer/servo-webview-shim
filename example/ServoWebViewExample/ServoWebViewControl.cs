@@ -9,7 +9,9 @@ namespace ServoWebViewExample
     ///
     /// Enthalt den kompletten Betrieb: Servo-Erzeugung an das eigene Handle,
     /// Pump-Loop, Resize/DPI, Maus/Tastatur/Rad, Overlay-Scrollbars,
-    /// Kontextmenue, Hover-Cursor, Zoom (Strg +/-/0) und Link-Hover-Event.
+    /// Kontextmenue, Hover-Cursor, Zoom (Strg +/-/0 und Strg+Rad), Link-Hover,
+    /// Seiten-Metadaten-Events sowie Select-Dropdowns, HTML-Tooltips und
+    /// JS-Dialoge (alert/confirm/prompt).
     ///
     /// Hinweis Lifecycle: Das Handle eines Controls kann von WinForms neu
     /// erzeugt werden (Sichtbarkeit, Parent-Wechsel, einige Style-Aenderungen).
@@ -31,6 +33,19 @@ namespace ServoWebViewExample
         private NativeServo.StatusCallback? _statusCallback;
         private NativeServo.PageInfoCallback? _pageInfoCallback;
         private NativeServo.CloseCallback? _closeCallback;
+        // Embedder-Controls (P3): Dropdown/Tooltip/Dialog-Delegate + Zustand.
+        private NativeServo.SelectCallback? _selectCallback;
+        private NativeServo.TooltipCallback? _tooltipCallback;
+        private NativeServo.DialogCallback? _dialogCallback;
+        private ToolStripDropDown? _selectPopup;
+        private uint _selectId;
+        private bool _selectAnswered;
+        private readonly ToolTip _pageToolTip = new();
+        // >0, waehrend eine modale ShowDialog-Schleife laeuft: der Timer feuert
+        // darin weiter, pump darf dann nicht reentrant aufgerufen werden.
+        private int _modalDepth;
+        // Letzter Servo gemeldeter Fokus-Zustand (nur Uebergaben melden).
+        private bool _focusNotified;
         private string? _url;
         private string? _pageTitle;
         // Zoom-Stufenleiter (Firefox-artig): Faktor = 1.2^_zoomStep; dient als
@@ -175,6 +190,14 @@ namespace ServoWebViewExample
             // Overlay rechts/unten im Control; Metrik per JS aus dem Dokument.
             CreateScrollbars();
 
+            // Hatte das Control schon vor dem Anlegen des WebViews Fokus, ist die
+            // Botschaft damals ins Leere gegangen — Zustand jetzt nachtragen.
+            _focusNotified = Focused;
+            if (Focused)
+            {
+                NativeServo.servo_webview_set_focused(_webView, 1);
+            }
+
             // Kontextmenue (Rechtsklick): Servo liefert die Eintraege, wir zeigen
             // sie als moduslose ContextMenuStrip und antworten mit der Auswahl.
             _contextMenuCallback = OnContextMenuRequested;
@@ -190,6 +213,14 @@ namespace ServoWebViewExample
             NativeServo.servo_webview_set_page_info_callback(_webView, _pageInfoCallback, IntPtr.Zero);
             _closeCallback = OnPageClosed;
             NativeServo.servo_webview_set_close_callback(_webView, _closeCallback, IntPtr.Zero);
+
+            // Embedder-Controls: <select>-Dropdowns, HTML-Tooltips, JS-Dialoge.
+            _selectCallback = OnSelectRequested;
+            NativeServo.servo_webview_set_select_callback(_webView, _selectCallback, IntPtr.Zero);
+            _tooltipCallback = OnTooltip;
+            NativeServo.servo_webview_set_tooltip_callback(_webView, _tooltipCallback, IntPtr.Zero);
+            _dialogCallback = OnDialogRequested;
+            NativeServo.servo_webview_set_dialog_callback(_webView, _dialogCallback, IntPtr.Zero);
         }
 
         private void DestroyWebView()
@@ -200,10 +231,15 @@ namespace ServoWebViewExample
             }
             // Scrollbars zuerst: nach Destroy antwortet der Shim nicht mehr sauber.
             CloseContextMenu();
+            CloseSelectPopup(answerServo: false);
+            _pageToolTip.Hide(this);
             DisposeScrollbars();
             NativeServo.servo_webview_set_status_callback(_webView, null, IntPtr.Zero);
             NativeServo.servo_webview_set_page_info_callback(_webView, null, IntPtr.Zero);
             NativeServo.servo_webview_set_close_callback(_webView, null, IntPtr.Zero);
+            NativeServo.servo_webview_set_select_callback(_webView, null, IntPtr.Zero);
+            NativeServo.servo_webview_set_tooltip_callback(_webView, null, IntPtr.Zero);
+            NativeServo.servo_webview_set_dialog_callback(_webView, null, IntPtr.Zero);
             NativeServo.servo_webview_destroy(_webView);
             _webView = IntPtr.Zero;
             _lastCursorCode = int.MinValue;
@@ -214,6 +250,12 @@ namespace ServoWebViewExample
 
         private void PumpTick(object? sender, EventArgs e)
         {
+            // In einer modalen ShowDialog-Schleife feuert der Timer weiter; ein
+            // reentrantes pump wuerde Servos Eventloop-Wiederbetreten riskieren.
+            if (_modalDepth > 0)
+            {
+                return;
+            }
             if (HasWebView)
             {
                 NativeServo.servo_webview_pump(_webView);
@@ -431,6 +473,474 @@ namespace ServoWebViewExample
         }
 
         // -------------------------------------------------------------------
+        // Embedder-Controls: <select>-Dropdown, HTML-Tooltip, JS-Dialog
+        // -------------------------------------------------------------------
+
+        /// <summary>Eine Zeile des offenen Dropdowns (aus dem Callback kopiert).</summary>
+        private sealed record SelectRow(uint Id, bool Group, bool Enabled, string Label);
+
+        private List<SelectRow> _selectRows = new();
+        private HashSet<uint> _selectPicked = new();
+        private bool _selectMultiple;
+
+        /// <summary>
+        /// Ruft der Shim aus dem Pump-Aufruf (UI-Thread) auf: count == 0 mit
+        /// options == null ist die Schliess-Meldung Servos, sonst wird ein
+        /// randloser OwnerDraw-ListBox in einem moduslosen Popup gezeigt. Das
+        /// Show wird per BeginInvoke hinter den laufenden Eingabe-Event
+        /// geschoben (Muster wie beim Kontextmenue).
+        /// </summary>
+        private void OnSelectRequested(
+            IntPtr userData, uint controlId, IntPtr options, uint count,
+            byte allowMultiple, int x, int y, int w, int h)
+        {
+            try
+            {
+                CloseSelectPopup(answerServo: false);
+                if (count == 0 || options == IntPtr.Zero || !HasWebView)
+                {
+                    return; // Servo hat das Dropdown selbst geschlossen.
+                }
+                _selectId = controlId;
+                _selectMultiple = allowMultiple != 0;
+                _selectRows = new List<SelectRow>((int)count);
+                _selectPicked = new HashSet<uint>();
+                int stride = Marshal.SizeOf<NativeServo.SelectOption>();
+                for (uint i = 0; i < count; i++)
+                {
+                    var row = Marshal.PtrToStructure<NativeServo.SelectOption>(options + (int)i * stride);
+                    string label = row.Label != IntPtr.Zero
+                        ? Marshal.PtrToStringUTF8(row.Label) ?? string.Empty
+                        : string.Empty;
+                    _selectRows.Add(new SelectRow(row.OptionId, row.IsGroup != 0, row.IsEnabled != 0, label));
+                    if (row.IsSelected != 0)
+                    {
+                        _selectPicked.Add(row.OptionId);
+                    }
+                }
+
+                int itemHeight = Math.Max(14, 18 * DeviceDpi / 96);
+                var list = new ListBox
+                {
+                    DrawMode = DrawMode.OwnerDrawFixed,
+                    BorderStyle = BorderStyle.None,
+                    ItemHeight = itemHeight,
+                    IntegralHeight = false,
+                };
+                int widest = 0;
+                foreach (var row in _selectRows)
+                {
+                    list.Items.Add(row.Label);
+                    widest = Math.Max(widest, TextRenderer.MeasureText(row.Label, list.Font).Width);
+                }
+                list.Width = Math.Max(w, widest) + 8 + SystemInformation.VerticalScrollBarWidth;
+                list.Height = Math.Min(_selectRows.Count, 20) * itemHeight + 4;
+                // Cursoranker: erste wählbare Zeile, sonst erste Zeile.
+                list.SelectedIndex = _selectRows.FindIndex(
+                    r => r.Enabled && !r.Group && (_selectMultiple || _selectPicked.Contains(r.Id)));
+                if (list.SelectedIndex < 0)
+                {
+                    list.SelectedIndex = 0;
+                }
+                list.DrawItem += SelectPopup_DrawItem;
+                list.MouseUp += SelectPopup_MouseUp;
+                list.MouseDoubleClick += SelectPopup_Commit_Click;
+                list.KeyDown += SelectPopup_KeyDown;
+
+                var host = new ToolStripControlHost(list)
+                {
+                    AutoSize = false,
+                    Margin = new Padding(0),
+                    Padding = new Padding(0),
+                    Size = new Size(list.Width, list.Height),
+                };
+                var popup = new ToolStripDropDown { Padding = new Padding(1), Margin = new Padding(0) };
+                popup.Items.Add(host);
+                popup.Closed += SelectPopup_Closed;
+                _selectAnswered = false;
+                _selectPopup = popup;
+                // x/y/w/h sind Geraete-Pixel relativ zum Control-Client.
+                Point screen = PointToScreen(new Point(x, y));
+                BeginInvoke(new Action(() =>
+                {
+                    if (_selectPopup != popup || popup.IsDisposed)
+                    {
+                        return;
+                    }
+                    popup.Show(screen);
+                    // Innerhalb des Controls halten (Liste kann ueber den Rand
+                    // des Elements hinausreichen).
+                    var cs = RectangleToScreen(ClientRectangle);
+                    var b = popup.Bounds;
+                    int sx = b.X, sy = b.Y;
+                    if (b.Right > cs.Right)
+                    {
+                        sx = Math.Max(cs.Left, cs.Right - b.Width);
+                    }
+                    if (b.Bottom > cs.Bottom)
+                    {
+                        sy = Math.Max(cs.Top, screen.Y - b.Height);
+                    }
+                    if (sx != b.X || sy != b.Y)
+                    {
+                        popup.Location = new Point(sx, sy);
+                    }
+                    list.Focus();
+                }));
+            }
+            catch (Exception ex)
+            {
+                _selectPopup = null;
+            }
+        }
+
+        private void SelectPopup_DrawItem(object? sender, DrawItemEventArgs e)
+        {
+            if (sender is not ListBox list || e.Index < 0 || e.Index >= _selectRows.Count)
+            {
+                return;
+            }
+            var row = _selectRows[e.Index];
+            bool focused = list.Focused && e.Index == list.SelectedIndex;
+            bool picked = row.Enabled && !row.Group && _selectPicked.Contains(row.Id);
+            Color back = row.Group ? SystemColors.Control
+                : focused || picked ? SystemColors.Highlight
+                : SystemColors.Window;
+            Color fore = row.Group || !row.Enabled ? SystemColors.GrayText
+                : focused || picked ? SystemColors.HighlightText
+                : SystemColors.WindowText;
+            using (var brush = new SolidBrush(back))
+            {
+                e.Graphics.FillRectangle(brush, e.Bounds);
+            }
+            var font = row.Group ? new Font(list.Font, FontStyle.Bold) : list.Font;
+            var bounds = new Rectangle(e.Bounds.X + 4, e.Bounds.Y, Math.Max(0, e.Bounds.Width - 8), e.Bounds.Height);
+            TextRenderer.DrawText(e.Graphics, row.Label, font, bounds, fore, back,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            if (row.Group)
+            {
+                font.Dispose();
+            }
+            if (focused)
+            {
+                ControlPaint.DrawFocusRectangle(e.Graphics, e.Bounds);
+            }
+        }
+
+        private void SelectPopup_MouseUp(object? sender, MouseEventArgs e)
+        {
+            if (sender is not ListBox list)
+            {
+                return;
+            }
+            int index = list.IndexFromPoint(e.Location);
+            if (index < 0 || index >= _selectRows.Count)
+            {
+                return;
+            }
+            var row = _selectRows[index];
+            if (row.Group || !row.Enabled)
+            {
+                return;
+            }
+            if (_selectMultiple)
+            {
+                // Klick schaltet um; beantwortet wird erst bei Commit
+                // (Doppelklick/Enter) — Klick aussen = Auswahl unveraendert.
+                if (!_selectPicked.Remove(row.Id))
+                {
+                    _selectPicked.Add(row.Id);
+                }
+                list.SelectedIndex = index;
+                list.Invalidate();
+            }
+            else
+            {
+                AnswerSelect(new[] { row.Id });
+                CloseSelectPopup(answerServo: false);
+            }
+        }
+
+        private void SelectPopup_Commit_Click(object? sender, EventArgs e)
+        {
+            if (_selectMultiple)
+            {
+                CommitSelect();
+            }
+        }
+
+        private void SelectPopup_KeyDown(object? sender, KeyEventArgs e)
+        {
+            if (e.KeyCode != Keys.Enter || sender is not ListBox list)
+            {
+                return;
+            }
+            e.Handled = e.SuppressKeyPress = true;
+            if (_selectMultiple)
+            {
+                CommitSelect();
+            }
+            else if (list.SelectedIndex >= 0 && list.SelectedIndex < _selectRows.Count
+                && _selectRows[list.SelectedIndex] is { Group: false, Enabled: true } hit)
+            {
+                AnswerSelect(new[] { hit.Id });
+                CloseSelectPopup(answerServo: false);
+            }
+        }
+
+        private void CommitSelect()
+        {
+            var ids = _selectRows
+                .Where(r => r.Enabled && !r.Group && _selectPicked.Contains(r.Id))
+                .Select(r => r.Id)
+                .ToArray();
+            AnswerSelect(ids);
+            CloseSelectPopup(answerServo: false);
+        }
+
+        private void SelectPopup_Closed(object? sender, ToolStripDropDownClosedEventArgs e)
+        {
+            // Klick aussen/Escape: Servo bekommt "Auswahl unveraendert".
+            if (!_selectAnswered && HasWebView)
+            {
+                _selectAnswered = true;
+                NativeServo.servo_webview_select_response(_webView, _selectId, null, 0, 0);
+            }
+        }
+
+        private void AnswerSelect(uint[] optionIds)
+        {
+            if (_selectAnswered)
+            {
+                return;
+            }
+            _selectAnswered = true;
+            if (HasWebView)
+            {
+                var rc = NativeServo.servo_webview_select_response(
+                    _webView, _selectId, optionIds, (uint)optionIds.Length, 1);
+            }
+        }
+
+        /// <summary>Schliesst das Dropdown-Popup; <paramref name="answerServo"/>
+        /// = false, wenn Servo schon selbst geschlossen/geantwortet hat.</summary>
+        private void CloseSelectPopup(bool answerServo)
+        {
+            var popup = _selectPopup;
+            if (popup == null)
+            {
+                return;
+            }
+            _selectPopup = null;
+            popup.Closed -= SelectPopup_Closed;
+            if (answerServo && !_selectAnswered && HasWebView)
+            {
+                _selectAnswered = true;
+                NativeServo.servo_webview_select_response(_webView, _selectId, null, 0, 0);
+            }
+            popup.Close();
+            popup.Dispose();
+        }
+
+        /// <summary>
+        /// Ruft der Shim aus dem Pump-Aufruf (UI-Thread) auf: Tooltip-Text am
+        /// Cursor zeigen (text = null: schliessen). Servo liefert kein Anker-
+        /// rechteck, also nutzen wir die aktuelle Cursorposition.
+        /// </summary>
+        private void OnTooltip(IntPtr userData, uint controlId, IntPtr textUtf8)
+        {
+            string? text = textUtf8 == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(textUtf8);
+            if (IsDisposed || !IsHandleCreated)
+            {
+                return;
+            }
+            Point client = PointToClient(Cursor.Position);
+            try
+            {
+                BeginInvoke(() =>
+                {
+                    if (IsDisposed || !IsHandleCreated)
+                    {
+                        return;
+                    }
+                    if (text is null)
+                    {
+                        _pageToolTip.Hide(this);
+                    }
+                    else
+                    {
+                        // Servo meldet das Ende selbst; lange Obergrenze nur als Netz.
+                        _pageToolTip.AutoPopDelay = 30_000;
+                        _pageToolTip.InitialDelay = 0;
+                        _pageToolTip.ReshowDelay = 0;
+                        _pageToolTip.Show(text, this, client);
+                    }
+                });
+            }
+            catch (InvalidOperationException)
+            {
+                // Handle wurde gerade zerstoert.
+            }
+        }
+
+        /// <summary>
+        /// Ruft der Shim aus dem Pump-Aufruf (UI-Thread) auf. Der Dialog wird
+        /// per BeginInvoke hinter den Pump gelegt und zeigt dann modal (waehrend
+        /// ShowDialog pausiert der Pump — siehe <see cref="_modalDepth"/>).
+        /// </summary>
+        private void OnDialogRequested(
+            IntPtr userData, uint controlId, uint kind, IntPtr messageUtf8, IntPtr defaultUtf8)
+        {
+            string message = messageUtf8 == IntPtr.Zero
+                ? string.Empty
+                : Marshal.PtrToStringUTF8(messageUtf8) ?? string.Empty;
+            string defaultValue = defaultUtf8 == IntPtr.Zero
+                ? string.Empty
+                : Marshal.PtrToStringUTF8(defaultUtf8) ?? string.Empty;
+            if (IsDisposed || !IsHandleCreated)
+            {
+                return;
+            }
+            try
+            {
+                BeginInvoke(() => ShowSimpleDialog(controlId, kind, message, defaultValue));
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+
+        private void ShowSimpleDialog(uint controlId, uint kind, string message, string defaultValue)
+        {
+            if (!HasWebView)
+            {
+                return;
+            }
+            bool answered = false;
+            void Answer(int accepted, string? text)
+            {
+                if (answered)
+                {
+                    return;
+                }
+                answered = true;
+                if (HasWebView)
+                {
+                    NativeServo.servo_webview_dialog_response(_webView, controlId, accepted, text);
+                }
+            }
+
+            // Spec: Dialoginhalte stammen von der Seite und duerfen nicht als
+            // Host-UI verwechselbar sein — Ursprung in Titel und Botschaft.
+            string? origin = null;
+            if (Uri.TryCreate(_url, UriKind.Absolute, out var uri) && uri.Scheme != "data")
+            {
+                origin = uri.GetLeftPart(UriPartial.Authority);
+            }
+            string prefix = kind switch { 1 => "Nachfrage", 2 => "Eingabe", _ => "Meldung" };
+            string title = string.IsNullOrEmpty(origin)
+                ? $"{prefix} der Seite"
+                : $"{prefix} — {origin}";
+
+            using var form = new Form
+            {
+                Text = title,
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                MaximizeBox = false,
+                MinimizeBox = false,
+                ShowInTaskbar = false,
+                ShowIcon = false,
+                StartPosition = FormStartPosition.CenterParent,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            };
+
+            var stack = new FlowLayoutPanel
+            {
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Padding = new Padding(12, 12, 12, 8),
+            };
+            stack.Controls.Add(new Label
+            {
+                Text = message,
+                AutoSize = true,
+                MaximumSize = new Size(360 * DeviceDpi / 96, 0),
+                Margin = new Padding(0, 0, 0, 8),
+            });
+            TextBox? input = null;
+            if (kind == 2)
+            {
+                input = new TextBox
+                {
+                    Width = 300 * DeviceDpi / 96,
+                    Margin = new Padding(0, 0, 0, 8),
+                    Text = defaultValue,
+                };
+                stack.Controls.Add(input);
+            }
+            var buttons = new FlowLayoutPanel
+            {
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = false,
+                AutoSize = true,
+                Margin = new Padding(0),
+            };
+            var ok = new Button
+            {
+                Text = "OK",
+                AutoSize = true,
+                DialogResult = DialogResult.None,
+                Margin = new Padding(0, 0, 8, 0),
+            };
+            ok.Click += (_, _) =>
+            {
+                Answer(1, input?.Text);
+                form.Close();
+            };
+            buttons.Controls.Add(ok);
+            Button? cancel = null;
+            if (kind != 0)
+            {
+                cancel = new Button
+                {
+                    Text = "Abbrechen",
+                    AutoSize = true,
+                    DialogResult = DialogResult.None,
+                };
+                cancel.Click += (_, _) =>
+                {
+                    Answer(0, null);
+                    form.Close();
+                };
+                buttons.Controls.Add(cancel);
+            }
+            stack.Controls.Add(buttons);
+            form.Controls.Add(stack);
+            form.AcceptButton = ok;
+            if (cancel != null)
+            {
+                form.CancelButton = cancel;
+            }
+            form.FormClosing += (_, _) => Answer(0, null);
+            form.Shown += (_, _) => (input ?? (Control)ok).Focus();
+
+            _modalDepth++;
+            try
+            {
+                form.ShowDialog(FindForm());
+            }
+            finally
+            {
+                _modalDepth--;
+            }
+            // Falls das Fenster ohne Klick wegging (Owner geschlossen u. a.).
+            Answer(0, null);
+        }
+
+        // -------------------------------------------------------------------
         // Link-Hover (Status-Text)
         // -------------------------------------------------------------------
 
@@ -560,9 +1070,24 @@ namespace ServoWebViewExample
             }
             // Fokus: WinForms hebt GotFocus/LostFocus bei App-Wechsel nicht zuverlaessig
             // auf, die Botschaften aber kommen am Control an (PerMonitorV2-Hosts).
+            // Wichtig fuer Servo: nur echte Uebergaben melden. Der native Teil des
+            // WebViews (Dropdown-Liste, Host-Dialog) entzieht dem Control zwar das
+            // OS-Fokus, "seine" Seite ist aber weiter fokussiert — ein KILLFOCUS
+            // waehrenddessen wuerde in Servo blur/focusout ausloesen und z. B. das
+            // gerade gezeigte <select>-Menue wieder schliessen.
             if (m.Msg is WM_SETFOCUS or WM_KILLFOCUS && HasWebView)
             {
-                NativeServo.servo_webview_set_focused(_webView, m.Msg == WM_SETFOCUS ? 1 : 0);
+                bool focused = m.Msg == WM_SETFOCUS;
+                bool hostOwnsPart = _selectPopup != null || _modalDepth > 0;
+                if (!focused && hostOwnsPart)
+                {
+                    // Fokus nur innerhalb des WebView-Hostings verschoben — Servo behaelt true.
+                }
+                else if (focused != _focusNotified)
+                {
+                    _focusNotified = focused;
+                    NativeServo.servo_webview_set_focused(_webView, focused ? 1 : 0);
+                }
             }
             base.WndProc(ref m);
         }

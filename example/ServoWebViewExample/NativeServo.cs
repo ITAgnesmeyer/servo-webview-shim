@@ -177,5 +177,67 @@ namespace ServoWebViewExample
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern int servo_webview_set_close_callback(
             IntPtr handle, CloseCallback? callback, IntPtr userData);
+
+        // --- Embedder-Controls: Dropdown / Tooltip / JS-Dialog ---
+        /// <summary>Mirror von <c>ServoSelectOption</c> (rust/src/lib.rs, #[repr(C)]).</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        public struct SelectOption
+        {
+            public uint OptionId;    // flacher Index; Antwort-Id (bei Gruppen irrelevant)
+            public byte IsGroup;     // 1 = nicht waehlbare Optgroup-Ueberschrift
+            public byte IsEnabled;   // 0 = ausgegraut (disabled)
+            public byte IsSelected;  // 1 = aktuell ausgewaehlt
+            public IntPtr Label;     // UTF-8, NUR waehrend des Callbacks gueltig
+        }
+
+        /// <summary>
+        /// Wird aus dem Pump-Aufruf (UI-Thread) heraus aufgerufen. count == 0
+        /// mit options == IntPtr.Zero bedeutet "Servo hat das Dropdown
+        /// geschlossen"; x/y/w/h = Elementrechteck in Geraete-Pixeln, relativ
+        /// zum WebView-Client.
+        /// </summary>
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void SelectCallback(
+            IntPtr userData, uint controlId, IntPtr options, uint count,
+            byte allowMultiple, int x, int y, int w, int h);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_select_callback(
+            IntPtr handle, SelectCallback? callback, IntPtr userData);
+
+        /// <summary>Antwort auf ein Dropdown: Liste flacher Options-Indizes;
+        /// commit = 0 bedeutet "Auswahl unveraendert" (Liste wird ignoriert),
+        /// commit = 1 uebergibt sie (leere Liste = nichts ausgewaehlt).
+        /// 0 = ok, &lt;0 = Fehler.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_select_response(
+            IntPtr handle, uint controlId, uint[]? optionIds, uint count, int commit);
+
+        /// <summary>Wird aus dem Pump-Aufruf (UI-Thread) heraus aufgerufen;
+        /// textUtf8 = IntPtr.Zero meldet das Ende des Tooltips.</summary>
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void TooltipCallback(IntPtr userData, uint controlId, IntPtr textUtf8);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_tooltip_callback(
+            IntPtr handle, TooltipCallback? callback, IntPtr userData);
+
+        /// <summary>Wird aus dem Pump-Aufruf (UI-Thread) heraus aufgerufen;
+        /// kind: 0 = alert, 1 = confirm, 2 = prompt; message/default sind
+        /// UTF-8 und NUR waehrend des Callbacks gueltig.</summary>
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void DialogCallback(
+            IntPtr userData, uint controlId, uint kind, IntPtr messageUtf8, IntPtr defaultUtf8);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_dialog_callback(
+            IntPtr handle, DialogCallback? callback, IntPtr userData);
+
+        /// <summary>Antwort auf einen Dialog: accepted != 0 = OK; text nur bei
+        /// prompt (null = Vorbelegung behalten). 0 = ok, &lt;0 = Fehler.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_dialog_response(
+            IntPtr handle, uint controlId, int accepted,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string? text);
     }
 }

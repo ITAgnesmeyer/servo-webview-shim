@@ -27,9 +27,9 @@ use servo::{
     Code, ContextMenu, ContextMenuAction, ContextMenuItem, Cursor, DevicePoint, EmbedderControl,
     EmbedderControlId, ImeEvent, InputEvent, JSValue, Key, KeyState, KeyboardEvent, LoadStatus,
     Location, MouseButton as ServoMouseButton, MouseButtonAction, MouseButtonEvent,
-    MouseLeftViewportEvent, MouseMoveEvent, Modifiers, NamedKey, RenderingContext, Servo,
-    ServoBuilder, WebView, WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent, WheelMode,
-    WebViewPoint, WindowRenderingContext,
+    MouseLeftViewportEvent, MouseMoveEvent, Modifiers, NamedKey, RenderingContext,
+    SelectElementOptionOrOptgroup, Servo, ServoBuilder, SimpleDialog, WebView, WebViewBuilder,
+    WebViewDelegate, WheelDelta, WheelEvent, WheelMode, WebViewPoint, WindowRenderingContext,
 };
 use url::Url;
 
@@ -76,6 +76,7 @@ struct FrameDelegate {
     cursor: Rc<Cell<u32>>,
     status: Rc<HostStatus>,
     meta: Rc<HostMeta>,
+    controls: Rc<HostControls>,
 }
 
 impl WebViewDelegate for FrameDelegate {
@@ -122,15 +123,19 @@ impl WebViewDelegate for FrameDelegate {
 
     fn show_embedder_control(&self, _webview: WebView, control: EmbedderControl) {
         // Rechtsklick auf Inhalt ohne eigene `contextmenu`-Behandlung fuehrt hier
-        // zu einem ContextMenu; andere Controls (Select-Dropdown, Tooltip, ...)
-        // sind in dieser Beispiel-Bridge nicht umgesetzt.
+        // zu einem ContextMenu; Dropdowns/Tooltips/Dialoge laufen ueber die
+        // HostControls-Bruecke, Rest (ColorPicker, FilePicker, IME) wird
+        // bewusst ignoriert — der Drop antwortet mit "Abbruch".
         if let EmbedderControl::ContextMenu(menu) = control {
             self.menu.show(menu);
+        } else {
+            self.controls.show(control);
         }
     }
 
     fn hide_embedder_control(&self, _webview: WebView, control_id: EmbedderControlId) {
         self.menu.hide(control_id);
+        self.controls.hide(control_id);
     }
 }
 
@@ -282,7 +287,291 @@ impl HostMenu {
     }
 }
 
-/// Bruecke fuer Servos Status-Text (Link-Hover): haelft den Host-Callback und
+/// Select-Zeile fuer den Host; Layout-Mirror in der C#-Beispiel-App.
+/// Optgroup-Koepfe sind nicht waehlbare Ueberschriften (`is_group = 1`).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ServoSelectOption {
+    /// Flacher Options-Index (identisch zu Servos `SelectElementOption::id`);
+    /// Antwort-Identifikator fuer `servo_webview_select_response`.
+    pub option_id: u32,
+    /// 1 = Optgroup-Ueberschrift (dann ist `option_id` bedeutungslos).
+    pub is_group: u8,
+    /// 0 = ausgegraut (`disabled`).
+    pub is_enabled: u8,
+    /// 1 = aktuell ausgewaehlt.
+    pub is_selected: u8,
+    /// UTF-8-Text, **nur waehrend des Callbacks gueltig**.
+    pub label: *const c_char,
+}
+
+/// Offene Embedder-Controls (Dropdown/Tooltip/Dialog), indiziert durch eine
+/// Shim-interne Seriennummer. Die Servo-Control-Objekte bleiben hier liegen,
+/// bis der Host antwortet oder Servo sie zurueckzieht; ihr Drop antwortet
+/// automatisch mit „Abbruch bzw. Auswahl unveraendert“ — Servo haengt also nie
+/// an einer ausstehenden Antwort.
+struct HostControls {
+    next_id: Cell<u32>,
+    open: RefCell<Vec<(EmbedderControlId, u32, EmbedderControl)>>,
+    select_cb: Cell<Option<ServoSelectCallback>>,
+    select_data: Cell<*mut c_void>,
+    tooltip_cb: Cell<Option<ServoTooltipCallback>>,
+    tooltip_data: Cell<*mut c_void>,
+    dialog_cb: Cell<Option<ServoDialogCallback>>,
+    dialog_data: Cell<*mut c_void>,
+}
+
+impl HostControls {
+    fn new() -> Self {
+        Self {
+            next_id: Cell::new(1),
+            open: RefCell::new(Vec::new()),
+            select_cb: Cell::new(None),
+            select_data: Cell::new(std::ptr::null_mut()),
+            tooltip_cb: Cell::new(None),
+            tooltip_data: Cell::new(std::ptr::null_mut()),
+            dialog_cb: Cell::new(None),
+            dialog_data: Cell::new(std::ptr::null_mut()),
+        }
+    }
+
+    fn take_id(&self) -> u32 {
+        let id = self.next_id.get();
+        self.next_id.set(id.wrapping_add(1).max(1));
+        id
+    }
+
+    /// Servo moechte ein Control zeigen (ContextMenus laufen ueber HostMenu).
+    /// Muster wie HostMenu::show: erst ablegen, dann zurueckrufen.
+    fn show(&self, control: EmbedderControl) {
+        let serial = self.take_id();
+        let control_id = control.id();
+        match control {
+            EmbedderControl::SelectElement(sel) => {
+                if self.select_cb.get().is_none() {
+                    return; // Drop antwortet mit "unveraendert"
+                }
+                let selected = sel.selected_options().to_vec();
+                let multiple = sel.allow_select_multiple();
+                let rect = sel.position();
+                let mut rows: Vec<(ServoSelectOption, CString)> = Vec::new();
+                for entry in sel.options() {
+                    match entry {
+                        SelectElementOptionOrOptgroup::Option(option) => {
+                            rows.push((
+                                ServoSelectOption {
+                                    option_id: option.id as u32,
+                                    is_group: 0,
+                                    is_enabled: (!option.is_disabled) as u8,
+                                    is_selected: selected.contains(&option.id) as u8,
+                                    label: std::ptr::null(),
+                                },
+                                CString::new(option.label.as_str()).unwrap_or_default(),
+                            ));
+                        }
+                        SelectElementOptionOrOptgroup::Optgroup { label, options } => {
+                            rows.push((
+                                ServoSelectOption {
+                                    option_id: u32::MAX,
+                                    is_group: 1,
+                                    is_enabled: 0,
+                                    is_selected: 0,
+                                    label: std::ptr::null(),
+                                },
+                                CString::new(label.as_str()).unwrap_or_default(),
+                            ));
+                            for option in options {
+                                rows.push((
+                                    ServoSelectOption {
+                                        option_id: option.id as u32,
+                                        is_group: 0,
+                                        is_enabled: (!option.is_disabled) as u8,
+                                        is_selected: selected.contains(&option.id) as u8,
+                                        label: std::ptr::null(),
+                                    },
+                                    CString::new(option.label.as_str()).unwrap_or_default(),
+                                ));
+                            }
+                        }
+                    }
+                }
+                let callback = self.select_cb.get().expect("Pruefung oben");
+                self.open
+                    .borrow_mut()
+                    .push((control_id, serial, EmbedderControl::SelectElement(sel)));
+                // Nur Rueckblick auf die Liste: alle CStrings bleiben hier bis
+                // zum Callback-Ende gueltig liegen.
+                let view: Vec<ServoSelectOption> = rows
+                    .iter()
+                    .map(|(row, title)| {
+                        let mut row = *row;
+                        row.label = title.as_ptr();
+                        row
+                    })
+                    .collect();
+                callback(
+                    self.select_data.get(),
+                    serial,
+                    view.as_ptr(),
+                    view.len() as u32,
+                    multiple as u8,
+                    rect.min.x,
+                    rect.min.y,
+                    rect.max.x - rect.min.x,
+                    rect.max.y - rect.min.y,
+                );
+            }
+            EmbedderControl::Tooltip(tooltip) => {
+                if self.tooltip_cb.get().is_none() {
+                    return;
+                }
+                let text = CString::new(tooltip.text.as_str()).unwrap_or_default();
+                let callback = self.tooltip_cb.get().expect("Pruefung oben");
+                self.open
+                    .borrow_mut()
+                    .push((control_id, serial, EmbedderControl::Tooltip(tooltip)));
+                callback(self.tooltip_data.get(), serial, text.as_ptr());
+            }
+            EmbedderControl::SimpleDialog(dialog) => {
+                if self.dialog_cb.get().is_none() {
+                    return; // Drop antwortet mit "Abbruch"
+                }
+                let (kind, default) = match &dialog {
+                    SimpleDialog::Alert(_) => (0u32, String::new()),
+                    SimpleDialog::Confirm(_) => (1, String::new()),
+                    SimpleDialog::Prompt(prompt) => (2, prompt.current_value().to_string()),
+                };
+                let message = CString::new(dialog.message()).unwrap_or_default();
+                let default = CString::new(default).unwrap_or_default();
+                let callback = self.dialog_cb.get().expect("Pruefung oben");
+                
+                self.open
+                    .borrow_mut()
+                    .push((control_id, serial, EmbedderControl::SimpleDialog(dialog)));
+                callback(
+                    self.dialog_data.get(),
+                    serial,
+                    kind,
+                    message.as_ptr(),
+                    default.as_ptr(),
+                );
+            }
+            other => {
+                // ColorPicker/FilePicker/InputMethod: nicht gebridgt; das
+                // Object faellt hier zurueck und Drop antwortet (Abbruch).
+                drop(other);
+            }
+        }
+    }
+
+    /// Servo hat das Control selbst beendet (z. B. Navigation): Eintrag
+    /// entfernen — der Drop antwortet, falls noch keine Antwort raus war — und
+    /// dem Host das Schliessen melden (Select: count = 0, Tooltip: text = NULL).
+    fn hide(&self, control_id: EmbedderControlId) {
+        let closing = {
+            let mut open = self.open.borrow_mut();
+            match open.iter().position(|(id, _, _)| *id == control_id) {
+                Some(index) => Some(open.remove(index)),
+                None => None,
+            }
+        };
+        if let Some((_, serial, control)) = closing {
+            match control {
+                EmbedderControl::SelectElement(_) => {
+                    if let Some(callback) = self.select_cb.get() {
+                        callback(
+                            self.select_data.get(),
+                            serial,
+                            std::ptr::null(),
+                            0,
+                            0,
+                            -1,
+                            -1,
+                            0,
+                            0,
+                        );
+                    }
+                }
+                EmbedderControl::Tooltip(_) => {
+                    if let Some(callback) = self.tooltip_cb.get() {
+                        callback(self.tooltip_data.get(), serial, std::ptr::null());
+                    }
+                }
+                other => drop(other), // Dialoge: Host-UI hat keine Fernschliess-Pflicht
+            }
+        }
+    }
+
+    /// Antwort auf ein Dropdown: flache Options-Indizes; `None` bedeutet
+    /// "Auswahl unveraendert" (nur entfernen, Drop schliesst Servo-seitig ab),
+    /// Some(auch leer) ist eine gueltige Auswahl (mehrere: 0..n Treffer).
+    fn select_response(&self, serial: u32, option_ids: Option<&[u32]>) -> i32 {
+        let entry = {
+            let mut open = self.open.borrow_mut();
+            match open.iter().position(|(_, s, _)| *s == serial) {
+                Some(index) => Some(open.remove(index).2),
+                None => None,
+            }
+        };
+        match entry {
+            Some(EmbedderControl::SelectElement(mut sel)) => {
+                if let Some(ids) = option_ids {
+                    sel.select(ids.iter().map(|&i| i as usize).collect());
+                    sel.submit();
+                }
+                0
+            }
+            Some(other) => {
+                drop(other);
+                1
+            }
+            None => 1,
+        }
+    }
+
+    /// Antwort auf einen Dialog: accepted + (bei prompt) Text.
+    fn dialog_response(&self, serial: u32, accepted: bool, text: Option<&str>) -> i32 {
+        let entry = {
+            let mut open = self.open.borrow_mut();
+            match open.iter().position(|(_, s, _)| *s == serial) {
+                Some(index) => Some(open.remove(index).2),
+                None => None,
+            }
+        };
+        match entry {
+            Some(EmbedderControl::SimpleDialog(dialog)) => {
+                match dialog {
+                    SimpleDialog::Alert(alert) => alert.confirm(),
+                    SimpleDialog::Confirm(confirm) => {
+                        if accepted {
+                            confirm.confirm();
+                        } else {
+                            confirm.dismiss();
+                        }
+                    }
+                    SimpleDialog::Prompt(mut prompt) => {
+                        if let Some(text) = text {
+                            prompt.set_current_value(text);
+                        }
+                        if accepted {
+                            prompt.confirm();
+                        } else {
+                            prompt.dismiss();
+                        }
+                    }
+                }
+                0
+            }
+            Some(other) => {
+                drop(other);
+                1
+            }
+            None => 1,
+        }
+    }
+}
+
+/// Bruecke fuer Servos Status-Text (Link-Hover): haelt den Host-Callback und
 /// liefert Aenderungen direkt auf dem Host-Thread (im `pump`) nach.
 struct HostStatus {
     callback: Cell<Option<ServoStatusCallback>>,
@@ -427,6 +716,40 @@ pub type ServoPageInfoCallback = extern "C" fn(
 /// `servo_webview_destroy` aufrufen.
 pub type ServoCloseCallback = extern "C" fn(user_data: *mut c_void, reason: *const c_char);
 
+/// Host-Callback fuer ein `<select>`-Dropdown. `options` zeigt auf ein Array
+/// aus `count` `ServoSelectOption`-Eintraegen (**nur waehrend des Callbacks
+/// gueltig**); `allow_multiple` = 1 bei `multiple`; `x`/`y`/`w`/`h` ist das
+/// Elementrechteck in WebView-Pixeln (CSS). Ein nochmaliger Aufruf mit
+/// `options = null` und `count = 0` meldet, dass Servo das Dropdown selbst
+/// geschlossen hat.
+pub type ServoSelectCallback = extern "C" fn(
+    user_data: *mut c_void,
+    control_id: u32,
+    options: *const ServoSelectOption,
+    count: u32,
+    allow_multiple: u8,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+);
+
+/// Host-Callback fuer HTML-Tooltips (`title`-Attribute u. a.). `text` ist
+/// UTF-8 und **nur waehrend des Callbacks gueltig**; null meldet das Ende des
+/// Tooltips. Position: am Cursor (Servo liefert kein Ankerrechteck).
+pub type ServoTooltipCallback = extern "C" fn(user_data: *mut c_void, control_id: u32, text: *const c_char);
+
+/// Host-Callback fuer einfache JS-Dialoge. `kind`: 0 = alert, 1 = confirm,
+/// 2 = prompt; `message` und `default_text` (Vorbelegung bei prompt, sonst
+/// leer) sind UTF-8 und **nur waehrend des Callbacks gueltig**.
+pub type ServoDialogCallback = extern "C" fn(
+    user_data: *mut c_void,
+    control_id: u32,
+    kind: u32,
+    message: *const c_char,
+    default_text: *const c_char,
+);
+
 /// Scroll-Zustands des Dokuments in CSS-Pixeln, abgefragt über JS (Servo malt
 /// selbst keine Scrollbar und liefert diese Werte nicht über die API).
 #[repr(C)]
@@ -485,6 +808,9 @@ pub struct ServoWebView {
     status: Rc<HostStatus>,
     /// Seiten-Metadaten-Bridge (URL/Titel/Ladestatus/close/crash).
     meta: Rc<HostMeta>,
+    /// Embedder-Controls-Bridge (Dropdown/Tooltip/Dialog), Delegate und
+    /// Exporte teilen die Instanz.
+    controls: Rc<HostControls>,
 }
 
 impl ServoWebView {
@@ -547,12 +873,14 @@ impl ServoWebView {
         let cursor = Rc::new(Cell::new(Cursor::Default as u32));
         let status = Rc::new(HostStatus::new());
         let meta = Rc::new(HostMeta::new());
+        let controls = Rc::new(HostControls::new());
         let delegate = Rc::new(FrameDelegate {
             frame_ready: frame_ready.clone(),
             menu: menu.clone(),
             cursor: cursor.clone(),
             status: status.clone(),
             meta: meta.clone(),
+            controls: controls.clone(),
         });
 
         let mut builder = WebViewBuilder::new(
@@ -584,6 +912,7 @@ impl ServoWebView {
             cursor,
             status,
             meta,
+            controls,
         })
     }
 
@@ -974,6 +1303,169 @@ pub unsafe extern "C" fn servo_webview_set_close_callback(
         return -3;
     }
     0
+}
+
+// ---------------------------------------------------------------------------
+// Embedder-Controls: Dropdowns/Tooltips/Dialoge an den Host, Antworten zurueck
+// ---------------------------------------------------------------------------
+
+/// Registriert den Callback fuer `<select>`-Dropdowns (`NULL` = abmelden).
+/// Rueckgabe: 0 = ok.
+///
+/// # Safety
+/// `callback` muss ein gueltiger Funktionszeiger (oder null) sein; `user_data`
+/// wird unveraendert an den Callback weitergegeben und muss dort gueltig sein,
+/// solange es registriert ist.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_set_select_callback(
+    handle: *mut ServoWebView,
+    callback: Option<ServoSelectCallback>,
+    user_data: *mut c_void,
+) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.controls.select_cb.set(callback);
+        obj.controls.select_data.set(if callback.is_some() {
+            user_data
+        } else {
+            std::ptr::null_mut()
+        });
+    }));
+    if result.is_err() {
+        return -3;
+    }
+    0
+}
+
+/// Registriert den Callback fuer HTML-Tooltips (`NULL` = abmelden). Ohne
+/// Registrierung zeigt Servo sie nicht. Rueckgabe: 0 = ok.
+///
+/// # Safety
+/// wie bei `servo_webview_set_select_callback`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_set_tooltip_callback(
+    handle: *mut ServoWebView,
+    callback: Option<ServoTooltipCallback>,
+    user_data: *mut c_void,
+) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.controls.tooltip_cb.set(callback);
+        obj.controls.tooltip_data.set(if callback.is_some() {
+            user_data
+        } else {
+            std::ptr::null_mut()
+        });
+    }));
+    if result.is_err() {
+        return -3;
+    }
+    0
+}
+
+/// Registriert den Callback fuer einfache JS-Dialoge (alert/confirm/prompt,
+/// `NULL` = abmelden: dann antwortet der Shim sofort mit "Abbruch").
+/// Rueckgabe: 0 = ok.
+///
+/// # Safety
+/// wie bei `servo_webview_set_select_callback`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_set_dialog_callback(
+    handle: *mut ServoWebView,
+    callback: Option<ServoDialogCallback>,
+    user_data: *mut c_void,
+) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.controls.dialog_cb.set(callback);
+        obj.controls.dialog_data.set(if callback.is_some() {
+            user_data
+        } else {
+            std::ptr::null_mut()
+        });
+    }));
+    if result.is_err() {
+        return -3;
+    }
+    0
+}
+
+/// Antwort auf ein offenes Dropdown: `option_ids` zeigt auf `count` flache
+/// Options-Indizes (`ServoSelectOption::option_id`); bei `multiple` auch mehr
+/// als einer. `commit = 0` = "Auswahl unveraendert" (Abbruch, Zeiger/Anzahl
+/// werden dann ignoriert); `commit = 1` uebergibt die Liste — auch eine leere
+/// (bei multiple erlaubt: nichts ausgewaehlt). Darf nur vom Host-Thread
+/// (im/pump-nah) aufgerufen werden.
+///
+/// Rueckgabe: 0 = ok, -1 = Handle null, -2 = Id unbekannt (schon beantwortet
+/// oder geschlossen), -3 = Panic.
+///
+/// # Safety
+/// `option_ids` muss bei `commit != 0` auf ein lesbares Array aus `count`
+/// `u32` zeigen oder null sein (dann gilt `count = 0`).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_select_response(
+    handle: *mut ServoWebView,
+    control_id: u32,
+    option_ids: *const u32,
+    count: u32,
+    commit: u32,
+) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        let ids: Option<Vec<u32>> = if commit == 0 {
+            None
+        } else if option_ids.is_null() || count == 0 {
+            Some(Vec::new())
+        } else {
+            Some(std::slice::from_raw_parts(option_ids, count as usize).to_vec())
+        };
+        obj.controls.select_response(control_id, ids.as_deref())
+    }));
+    result.unwrap_or(-3)
+}
+
+/// Antwort auf einen Dialog: `accepted` != 0 = OK/Bestaetigen, sonst Abbruch;
+/// `text` nur fuer prompt relevant (UTF-8 oder null = Vorbelegung behalten).
+/// Darf vom Host-Thread auch aus einer modalen ShowDialog-Schleife heraus
+/// aufgerufen werden (Servo verarbeitet die Antwort im naechsten `pump`).
+///
+/// Rueckgabe: 0 = ok, -1 = Handle null, -2 = Id unbekannt, -3 = Panic.
+///
+/// # Safety
+/// `text` muss null oder ein gueltiger null-terminierter UTF-8-Zeiger sein.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_dialog_response(
+    handle: *mut ServoWebView,
+    control_id: u32,
+    accepted: u32,
+    text: *const c_char,
+) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        let text = if text.is_null() {
+            None
+        } else {
+            CStr::from_ptr(text).to_str().ok().map(str::to_owned)
+        };
+        obj.controls.dialog_response(control_id, accepted != 0, text.as_deref())
+    }));
+    result.unwrap_or(-3)
 }
 
 // ---------------------------------------------------------------------------

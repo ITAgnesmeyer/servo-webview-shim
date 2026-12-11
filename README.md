@@ -124,10 +124,15 @@ die Beispiel-App ist bewusst minimalistisch gehalten.
 
 Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
 
-- Kein vollständiges `WebViewDelegate`-Durchreichen an den Host (Dialoge,
-  Vollbild, Fenster-open) — von den Embedder-Controls ist nur das Kontextmenü
-  gebridgt, Dropdowns/Tooltips sind es nicht. Gebridgt sind bereits:
-  Hover-Mauszeiger (`notify_cursor_changed`), Status-Text/Link-Hover
+- Von den Embedder-Controls sind Kontextmenü, `<select>`-Dropdowns, Tooltips
+  und die einfachen Dialoge (`alert`/`confirm`/`prompt`) gebridgt; ColorPicker,
+  FilePicker und IME-Panel werden bewusst nicht durchgereicht (Antwort =
+  Abbruch). Zwei Grenzen dabei: Servo bridgt für Tooltips nur Alt-Texte von
+  `<img>`-Elementen (das `title`-Attribut löst nichts aus), und ein Dropdown
+  schließt sich beim Öffnen selbst (upstream servo/servo#50239) — das Beispiel
+  öffnet es deshalb per Zweit-Klick. Vollbild und `window.open` sind noch nicht
+  gebridgt. Gebridgte Delegate-Pfade sonst: Hover-Mauszeiger
+  (`notify_cursor_changed`), Status-Text/Link-Hover
   (`notify_status_text_changed`), URL/Titel/Ladestatus
   (`notify_url_changed`/`notify_page_title_changed`/`notify_load_status_changed`),
   close und Crash (`notify_closed`/`notify_crashed`).
