@@ -33,6 +33,12 @@ namespace ServoWebView
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern int servo_webview_set_indexeddb(int enabled);
 
+        /// Prozessweiter IntersectionObserver-Schalter (Servo-Pref
+        /// `dom_intersection_observer_enabled`): 1 = an, 0 = aus. Wie
+        /// IndexedDB (kein Cargo-Feature; Exposition bei Dokumentanlage).
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_intersection_observer(int enabled);
+
         /// Prozessweiter :has()-Schalter (stylo_static_prefs
         /// `layout.css.has-selector.enabled`): 1 = an, 0 = aus. Servos
         /// Preferences kennen den Key nicht, der Export schreibt Stylos

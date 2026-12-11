@@ -72,6 +72,30 @@ namespace ServoWebView
             }
         }
 
+        private static bool _intersectionObserverEnabled;
+
+        /// <summary>
+        /// Prozessweiter Schalter fuer IntersectionObserver (Servo-Pref
+        /// `dom_intersection_observer_enabled`; die Schnittstelle gibt es nur,
+        /// wenn der Schalter an ist). Vor der ersten Control-Erzeugung gesetzt
+        /// wirkt er beim Start, spaeter fuer neue Dokumente - bestehende
+        /// Seiten muessen dafuer neu geladen werden (die Exposition der
+        /// Schnittstelle wird bei Dokumentanlage geprueft).
+        /// </summary>
+        public static bool IntersectionObserverEnabled
+        {
+            get => _intersectionObserverEnabled;
+            set
+            {
+                if (_intersectionObserverEnabled == value)
+                {
+                    return;
+                }
+                _intersectionObserverEnabled = value;
+                NativeServo.servo_webview_set_intersection_observer(value ? 1 : 0);
+            }
+        }
+
         private static bool _cssHasSelectorEnabled;
 
         /// <summary>

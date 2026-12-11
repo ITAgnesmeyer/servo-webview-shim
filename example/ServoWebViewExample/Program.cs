@@ -17,13 +17,16 @@ namespace ServoWebViewExample
             ServoWebView.ServoWebViewControl.WebGpuEnabled =
                 Environment.GetEnvironmentVariable("SERVO_WEBGPU") == "1";
 
-            // IndexedDB und der :has()-Selector sind prozess-weit schaltbar und
-            // fuer die Web-Kompatibilitaet standardmaessig AN (Servo-Prefs
-            // sonst aus); SERVO_INDEXEDDB=0 / SERVO_CSS_HAS=0 schaltet sie ab.
+            // IndexedDB, der :has()-Selector und IntersectionObserver sind
+            // prozess-weit schaltbar und fuer die Web-Kompatibilitaet
+            // standardmaessig AN (Servo-Prefs sonst aus); SERVO_INDEXEDDB=0 /
+            // SERVO_CSS_HAS=0 / SERVO_IO=0 schaltet sie ab.
             ServoWebView.ServoWebViewControl.IndexedDbEnabled =
                 Environment.GetEnvironmentVariable("SERVO_INDEXEDDB") != "0";
             ServoWebView.ServoWebViewControl.CssHasSelectorEnabled =
                 Environment.GetEnvironmentVariable("SERVO_CSS_HAS") != "0";
+            ServoWebView.ServoWebViewControl.IntersectionObserverEnabled =
+                Environment.GetEnvironmentVariable("SERVO_IO") != "0";
 
             string url = args.FirstOrDefault(a => a != TwoSwitch)
                 ?? Environment.GetEnvironmentVariable("SERVO_EXAMPLE_URL")
