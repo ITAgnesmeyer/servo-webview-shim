@@ -20,6 +20,13 @@ namespace ServoWebView
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern void servo_webview_destroy(IntPtr handle);
 
+        /// Prozessweiter WebGPU-Schalter (Servo-Pref `dom_webgpu_enabled`):
+        /// 1 = an, 0 = aus. Vor dem ersten Control gesetzt wirkt er beim Start,
+        /// danach sofort fuer neue Dokumente (Seiten neu laden). Braucht einen
+        /// Shim-Build mit Cargo-Feature "webgpu" (Standard).
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_webgpu(int enabled);
+
         // --- Eventloop / Geometrie ---
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern void servo_webview_pump(IntPtr handle);

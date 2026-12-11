@@ -23,6 +23,30 @@ namespace ServoWebView
     /// </summary>
     public sealed class ServoWebViewControl : UserControl
     {
+        private static bool _webGpuEnabled;
+
+        /// <summary>
+        /// Prozessweiter Schalter fuer WebGPU (Servo-Pref `dom_webgpu_enabled`;
+        /// `navigator.gpu` gibt es nur, wenn der Schalter an ist). Vor der ersten
+        /// Control-Erzeugung gesetzt wirkt er beim Start, spaeter sofort — dann
+        /// muessen geladene Seiten aber neu geladen werden (die Bindings lesen
+        /// die Pref bei Dokumentanlage). Voraussetzung: die DLL ist mit Shim-
+        /// Cargo-Feature "webgpu" gebaut (Standard).
+        /// </summary>
+        public static bool WebGpuEnabled
+        {
+            get => _webGpuEnabled;
+            set
+            {
+                if (_webGpuEnabled == value)
+                {
+                    return;
+                }
+                _webGpuEnabled = value;
+                NativeServo.servo_webview_set_webgpu(value ? 1 : 0);
+            }
+        }
+
         private IntPtr _webView;
         private readonly System.Windows.Forms.Timer _pumpTimer;
         // Adaptiver Pump-Takt (P4): 16 ms, solange die Seite animiert oder kurz

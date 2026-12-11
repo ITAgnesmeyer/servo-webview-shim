@@ -12,6 +12,11 @@ namespace ServoWebViewExample
         {
             AddGStreamerToPath();
 
+            // WebGPU ist prozess-weit schaltbar (Pref standardmaessig aus);
+            // SERVO_WEBGPU=1 aktiviert es vor der ersten Control-Erzeugung.
+            ServoWebView.ServoWebViewControl.WebGpuEnabled =
+                Environment.GetEnvironmentVariable("SERVO_WEBGPU") == "1";
+
             string url = args.FirstOrDefault(a => a != TwoSwitch)
                 ?? Environment.GetEnvironmentVariable("SERVO_EXAMPLE_URL")
                 ?? "https://servo.org/";
