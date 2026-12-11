@@ -28,6 +28,22 @@ namespace ServoWebViewExample
             ServoWebView.ServoWebViewControl.IntersectionObserverEnabled =
                 Environment.GetEnvironmentVariable("SERVO_IO") != "0";
 
+            // P17: weitere Servo-Prefs generisch ueber die Umgebungsvariable
+            // SERVO_PREF, komma- oder semikolongetrennte name=value-Paare
+            // (Feldnamen von Servos Preferences). Experimentalhebel, leer per
+            // Default; unbekannte Namen und Typfehler werden ignoriert.
+            foreach (string pair in (Environment.GetEnvironmentVariable("SERVO_PREF") ?? "")
+                .Split(new[] { ',', ';' },
+                    StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                int eq = pair.IndexOf('=');
+                if (eq > 0)
+                {
+                    ServoWebView.ServoWebViewControl.SetPreference(
+                        pair[..eq], pair[(eq + 1)..]);
+                }
+            }
+
             string url = args.FirstOrDefault(a => a != TwoSwitch)
                 ?? Environment.GetEnvironmentVariable("SERVO_EXAMPLE_URL")
                 ?? "https://servo.org/";

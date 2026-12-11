@@ -46,6 +46,28 @@ namespace ServoWebView
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern int servo_webview_set_has_selector(int enabled);
 
+        /// Generisches prozessweites Pref-Schalten (P17) nach Servo-Feldnamen
+        /// (nicht der Punktstil der CLI). Der Wert wird nach dem Feldtyp
+        /// geparst. Rueckgabe: 0=OK, 1=Name unbekannt, 2=Wert passt nicht zum
+        /// Feldtyp (oder Typ nicht unterstuetzt), 3=interner Fehler.
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_pref(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string value);
+
+        /// Liest den aktuellen Wert einer Pref als NUL-terminiertes UTF-8 in
+        /// den Buffer. Rueckgabe: 0=OK, 1=Name unbekannt, 2=Buffer zu klein,
+        /// 3=Werttyp nicht darstellbar.
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_get_pref(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
+            byte[] buffer, int bufferLength);
+
+        /// Ist der Name ein Feld von Servos Preferences? 1=ja, 0=nein.
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_pref_exists(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+
         // --- Eventloop / Geometrie ---
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern void servo_webview_pump(IntPtr handle);

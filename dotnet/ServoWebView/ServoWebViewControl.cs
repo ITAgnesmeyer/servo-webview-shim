@@ -119,6 +119,77 @@ namespace ServoWebView
             }
         }
 
+        /// <summary>
+        /// Generisches prozessweites Pref-Schalten (P17): Servos Preferences-
+        /// Feld namentlich setzen, z. B. "dom_web_animations_enabled" (NICHT
+        /// der Punktstil der servoshell-CLI; stylo-statische Pref-Keys wie
+        /// "layout.css.has-selector.enabled" sind keine Felder und hier nicht
+        /// erreichbar — dafuer existiert <see cref="CssHasSelectorEnabled"/>).
+        /// Timing wie bei <see cref="IndexedDbEnabled"/>: vor der ersten
+        /// Control-Erzeugung gesetzt wirkt der Wert ueber die
+        /// Builder-Preferences beim Start, danach sofort fuer neue Dokumente.
+        /// Ob eine so aktivierte API funktioniert, ist Servos
+        /// "experimentell"-Urteil — das ist ein Hebel zum Experimentieren,
+        /// keine Kompatibilitaetszusage. Rueckgabe true = OK; false bei
+        /// unbekanntem Namen oder wenn der Wert nicht zum Feldtyp passt.
+        /// </summary>
+        public static bool SetPreference(string name, string value)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            ArgumentNullException.ThrowIfNull(value);
+            return NativeServo.servo_webview_set_pref(name, value) == 0;
+        }
+
+        /// Komfort-Überladung: kodiert als "true"/"false" (Bool-Prefs
+        /// akzeptieren auch "1"/"0").
+        public static bool SetPreference(string name, bool value) =>
+            SetPreference(name, value ? "true" : "false");
+
+        /// Komfort-Überladung für ganzzahlige Prefs; der Shim legt den Wert
+        /// je nach Feldtyp als i64 oder u64 ab.
+        public static bool SetPreference(string name, long value) =>
+            SetPreference(name, value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+        /// Komfort-Überladung für reelle Prefs (f64-Felder; ganzzahlige Werte
+        /// schreibt der Shim ebenfalls als Float).
+        public static bool SetPreference(string name, double value) =>
+            SetPreference(name, value.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+
+        /// <summary>
+        /// Liest den aktuellen Wert einer Servo-Pref als String (Feldname wie
+        /// bei <see cref="SetPreference(string, string)"/>); null bei
+        /// unbekanntem Namen oder nicht darstellbarem Werttyp (Array-Pref).
+        /// </summary>
+        public static string? GetPreference(string name)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            var buffer = new byte[1024];
+            var rc = NativeServo.servo_webview_get_pref(name, buffer, buffer.Length);
+            if (rc == 2)
+            {
+                buffer = new byte[65536];
+                rc = NativeServo.servo_webview_get_pref(name, buffer, buffer.Length);
+            }
+            if (rc != 0)
+            {
+                return null;
+            }
+            int end = Array.IndexOf(buffer, (byte)0);
+            return end < 0
+                ? System.Text.Encoding.UTF8.GetString(buffer)
+                : System.Text.Encoding.UTF8.GetString(buffer, 0, end);
+        }
+
+        /// <summary>
+        /// Ist der Name ein Feld von Servos Preferences (also per
+        /// <see cref="SetPreference(string, string)"/> schaltbar)?
+        /// </summary>
+        public static bool PreferenceExists(string name)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            return NativeServo.servo_webview_pref_exists(name) != 0;
+        }
+
         private IntPtr _webView;
         private readonly System.Windows.Forms.Timer _pumpTimer;
         // Adaptiver Pump-Takt (P4): 16 ms, solange die Seite animiert oder kurz
