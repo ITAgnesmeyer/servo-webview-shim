@@ -205,28 +205,25 @@ impl HostMenu {
         if self.callback.get().is_none() {
             return;
         }
-        // "In neuem WebView oeffnen" entfernt: dieser Host hat genau ein WebView.
+        // Alle Eintraege weiterreichen: "In neuem WebView oeffnen" loest bei
+        // Auswahl Servos Fenster-Anfrage aus (P14), der Host entscheidet.
         let entries: Vec<MenuEntry> = menu
             .items()
             .iter()
-            .filter_map(|item| match item {
-                ContextMenuItem::Separator => Some(MenuEntry {
+            .map(|item| match item {
+                ContextMenuItem::Separator => MenuEntry {
                     label: String::new(),
                     action: None,
                     enabled: true,
-                }),
+                },
                 ContextMenuItem::Item {
                     label,
                     action,
                     enabled,
-                } => match action {
-                    ContextMenuAction::OpenLinkInNewWebView
-                    | ContextMenuAction::OpenImageInNewView => None,
-                    _ => Some(MenuEntry {
-                        label: label.clone(),
-                        action: Some(*action),
-                        enabled: *enabled,
-                    }),
+                } => MenuEntry {
+                    label: label.clone(),
+                    action: Some(*action),
+                    enabled: *enabled,
                 },
             })
             .collect();
