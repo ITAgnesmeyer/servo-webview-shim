@@ -89,6 +89,7 @@ generalisiert:
   3 s nach Load, 16 s laufend, dann aus): ~76 ms CPU/s während Animation gegen
   ~5 ms/s danach (Faktor 15); Idle bleibt reaktiv, Eingabe setzt den Takt sofort
   zurück auf 16 ms (`MarkInput` an Maus/Rad/Tastatur/Scrollbar).
+- Umsetzung: Commit `aaa07f4`.
 
 ## P5 — Tastatur/IME: Wiederholungen + Komposition ⬜
 
