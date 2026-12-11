@@ -1416,7 +1416,7 @@ thread_local! {
 }
 
 /// Prozessweiter WebGPU-Schalter (Servos Pref `dom_webgpu_enabled` ist
-/// global). Wirken zwei Wege: vor dem ersten `servo_webview_create` ueber die
+/// global). Er wirkt auf zwei Wegen: vor dem ersten `servo_webview_create` ueber die
 /// Builder-Preferences, danach sofort ueber `Servo::set_preference` (der
 /// Constellation-Pfad; bestehende Seiten brauchen ein Neuladen, weil die
 /// Bindings die Pref nur bei Dokumentanlage lesen).
@@ -1429,6 +1429,14 @@ static WEBGPU_ENABLED: std::sync::atomic::AtomicBool =
 /// Builder-Preferences, danach sofort ueber `Servo::set_preference`;
 /// bestehende Seiten brauchen ein Neuladen.
 static INDEXEDDB_ENABLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Prozessweiter IntersectionObserver-Schalter (Servos Pref
+/// `dom_intersection_observer_enabled`; die Schnittstelle wird nur exponiert,
+/// wenn er an ist). Wirkt wie der IndexedDB-Schalter: vor dem ersten
+/// `servo_webview_create` ueber die Builder-Preferences, danach ueber
+/// `Servo::set_preference`; bestehende Seiten brauchen ein Neuladen.
+static IO_ENABLED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 /// Liefert die prozess-weit einzige Servo-Instanz und baut sie beim ersten
@@ -1445,6 +1453,8 @@ fn shared_servo() -> Servo {
             prefs.dom_webgpu_enabled = WEBGPU_ENABLED.load(std::sync::atomic::Ordering::Relaxed);
             prefs.dom_indexeddb_enabled =
                 INDEXEDDB_ENABLED.load(std::sync::atomic::Ordering::Relaxed);
+            prefs.dom_intersection_observer_enabled =
+                IO_ENABLED.load(std::sync::atomic::Ordering::Relaxed);
             ServoBuilder::default().preferences(prefs).build()
         })
         .clone()
@@ -1545,6 +1555,31 @@ pub extern "C" fn servo_webview_set_indexeddb(enabled: i32) -> i32 {
         SHARED_SERVO.with(|cell| {
             if let Some(servo) = cell.get() {
                 servo.set_preference("dom_indexeddb_enabled", PrefValue::Bool(on));
+            }
+        });
+    }));
+    0
+}
+
+/// Prozessweiter Schalter fuer IntersectionObserver (Servos Pref
+/// `dom_intersection_observer_enabled`; programmatischer Key = Feldname, in
+/// der servoshell-CLI als `--pref dom.intersection.observer.enabled`
+/// zugaenglich); `1` = an, `0` = aus, immer Rueckgabe `0`. Vor dem ersten
+/// `servo_webview_create` gesetzt wirkt er beim Start (Builder-Preferences),
+/// danach ueber `Servo::set_preference` - bestehende Seiten muessen dafuer
+/// neu geladen werden, die Exponierung der Schnittstelle wird bei
+/// Dokumentanlage geprueft. Die Implementierung ist immer einkompiliert.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_set_intersection_observer(enabled: i32) -> i32 {
+    let on = enabled != 0;
+    IO_ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
+    let _ = panic::catch_unwind(AssertUnwindSafe(|| {
+        SHARED_SERVO.with(|cell| {
+            if let Some(servo) = cell.get() {
+                servo.set_preference(
+                    "dom_intersection_observer_enabled",
+                    PrefValue::Bool(on),
+                );
             }
         });
     }));
