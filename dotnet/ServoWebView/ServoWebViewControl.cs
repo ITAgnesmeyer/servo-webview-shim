@@ -134,6 +134,16 @@ namespace ServoWebView
         /// </summary>
         public event Action<ServoWebMessageEventArgs>? WebMessageReceived;
 
+        /// <summary>
+        /// Der Host wurde per F12 oder Strg+Umschalt+I nach einem
+        /// Entwickler-Werkzeug gefragt (P13). Laeuft auf dem UI-Thread. Mit
+        /// Abonnent bekommen die Tasten die Seite nicht (kein KeyDown/KeyUp);
+        /// ohne Abonnent laufen sie normal durch, falls die Seite F12 selbst
+        /// belegt. Das Control oeffnet selbst kein Fenster - das entscheidet
+        /// der Host, z. B. mit <see cref="ServoDevTools.Toggle"/>.
+        /// </summary>
+        public event Action? DevToolsRequested;
+
         /// <summary>Seitentitel der aktuell geladenen Seite (null = noch keiner).</summary>
         public string? PageTitle => _pageTitle;
 
@@ -1545,6 +1555,14 @@ namespace ServoWebView
                 e.Handled = e.SuppressKeyPress = true;
                 return;
             }
+            // DevTools-Tasten (P13): nur bei Abonnent belegt - sonst sieht
+            // die Seite ein ganz normales F12/Strg+Umschalt+I.
+            if (DevToolsRequested is not null && IsDevToolsKey(e))
+            {
+                e.Handled = e.SuppressKeyPress = true;
+                DevToolsRequested.Invoke();
+                return;
+            }
             if (HasWebView)
             {
                 MarkInput();
@@ -1570,6 +1588,12 @@ namespace ServoWebView
             {
                 return;
             }
+            // DevTools-Tasten: KeyUp nur unterdruecken, wenn schon der Down
+            // belegt war (Abonnenten-Lage wie oben).
+            if (DevToolsRequested is not null && IsDevToolsKey(e))
+            {
+                return;
+            }
             if (HasWebView)
             {
                 MarkInput();
@@ -1589,6 +1613,10 @@ namespace ServoWebView
             Keys.D0 or Keys.NumPad0 => 0,
             _ => null,
         };
+
+        /// <summary>Ist die Taste fuer die DevTools-Anfrage (P13) belegt?</summary>
+        private static bool IsDevToolsKey(KeyEventArgs e)
+            => e.KeyCode == Keys.F12 || (e.Control && e.Shift && e.KeyCode == Keys.I);
 
         /// <summary>Setzt die Zoom-Stufe (1.2^step, in Servos Bereich 0.1..10 geklemmt).</summary>
         private void ApplyZoom(int step)
