@@ -2034,7 +2034,13 @@ pub unsafe extern "C" fn servo_webview_accept_new_window(
     match panic::catch_unwind(AssertUnwindSafe(|| {
         ServoWebView::from_request(child_hwnd, width, height, scale, request)
     })) {
-        Ok(Some(view)) => Box::into_raw(Box::new(view)),
+        Ok(Some(view)) => {
+            // Wir stecken im Pump des Eltern-Views; `Assembly::start` hat den
+            // GL-Kontext des Kindes gebunden — Eltern-Kontext wieder binden.
+            let obj = unsafe { &*handle };
+            let _ = obj.rendering_context.make_current();
+            Box::into_raw(Box::new(view))
+        }
         _ => std::ptr::null_mut(),
     }
 }

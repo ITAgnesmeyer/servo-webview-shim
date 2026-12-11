@@ -210,9 +210,11 @@ namespace ServoWebView
             IntPtr handle, FullscreenCallback? callback, IntPtr userData);
 
         /// <summary>
-        /// Wird aus dem Pump-Aufruf (UI-Thread) heraus aufgerufen, wenn die Seite
-        /// ein neues Fenster oeffnen will (window.open, target=_blank). Servo
-        /// liefert dazu keine URL; die Anfrage wird verworfen.
+        /// Wird aus dem Pump-Aufruf (UI-Thread) heraus synchron aufgerufen, wenn
+        /// die Seite ein neues Fenster oeffnen will (window.open, target=_blank).
+        /// Der Constellation blockiert waehrenddessen auf die Antwort; innerhalb
+        /// des Callbacks kann <see cref="servo_webview_accept_new_window"/> das
+        /// Kind-WebView erzeugen, sonst faellt die Anfrage ins Leere.
         /// </summary>
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         public delegate void NewWindowCallback(IntPtr userData);
@@ -220,6 +222,15 @@ namespace ServoWebView
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern int servo_webview_set_new_window_callback(
             IntPtr handle, NewWindowCallback? callback, IntPtr userData);
+
+        /// <summary>
+        /// Beantwortet die gerade anhaengige Fenster-Anfrage mit einem Kind-View
+        /// in <paramref name="childHwnd"/>; nur synchron im New-Window-Callback
+        /// gueltig. Rueckgabe: Kind-Handle oder <see cref="IntPtr.Zero"/>.
+        /// </summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr servo_webview_accept_new_window(
+            IntPtr handle, IntPtr childHwnd, uint width, uint height, float scale);
 
         // --- Embedder-Controls: Dropdown / Tooltip / JS-Dialog ---
         /// <summary>Mirror von <c>ServoSelectOption</c> (rust/src/lib.rs, #[repr(C)]).</summary>

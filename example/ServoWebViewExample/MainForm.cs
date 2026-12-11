@@ -72,9 +72,9 @@ namespace ServoWebViewExample
             };
             w.InitializationFailed += (_, _) =>
                 Text = "Servo konnte nicht initialisiert werden!";
-            // Fenster-Anfrage (window.open/_blank): Zähler im Titel — die Anfrage
-            // selbst hat der Shim schon verworfen, URL liefert Servo nicht.
-            w.NewWindowRequested += () => { _newWindowCount++; RefreshTitle(); };
+            // Fenster-Anfrage (window.open/_blank): Zähler im Titel; das Control
+            // öffnet selbst das Standard-Popup (P14) — mit e.Cancel wäre es still.
+            w.NewWindowRequested += (_, _) => { _newWindowCount++; RefreshTitle(); };
             // DevTools-Anfrage (P13): F12 oder Strg+Umschalt+I oeffnet/schliesst
             // das Mini-DevTools-Panel; ohne Abonnent ginge die Taste an die Seite.
             w.DevToolsRequested += () => ServoDevTools.Toggle(w);

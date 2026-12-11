@@ -62,6 +62,9 @@ namespace ServoWebView
         // >0, waehrend eine modale ShowDialog-Schleife laeuft: der Timer feuert
         // darin weiter, pump darf dann nicht reentrant aufgerufen werden.
         private int _modalDepth;
+        // Kind-Control aus einer Fenster-Anfrage (P14): baut beim Handle-Aufbau
+        // keine eigene Top-Level-View, das Handle kommt per AcceptNewWindow.
+        private readonly bool _deferInitialCreate;
         // Letzter Servo gemeldeter Fokus-Zustand (nur Uebergaben melden).
         private bool _focusNotified;
         // IME: laeuft gerade eine Komposition (dann keine KeyPress-Zeichen an
@@ -118,12 +121,19 @@ namespace ServoWebView
         public event Action<bool>? FullScreenToggled;
 
         /// <summary>
-        /// Die Seite will ein neues Fenster oeffnen (`window.open`, `target=_blank`).
-        /// Die Anfrage wird verworfen (kein zweites WebView; Servo liefert dazu
-        /// keine URL). Laeuft auf dem UI-Thread; der Host kann z. B. extern den
-        /// Standardbrowser anzeigen — die URL ist dann unbekannt.
+        /// Die Seite will ein neues Fenster oeffnen (`window.open`,
+        /// `target=_blank`; P14). Laeuft **synchron mitten im Pump** — der
+        /// Constellation blockiert bis zur Antwort, der Handler darf also nur
+        /// Arbeiten ausfuehren, die nicht auf Servo-Ereignisse warten.
+        /// Standardmaessig oeffnet das Control ein Popup-Fenster mit eigenem
+        /// <see cref="ServoWebViewControl"/>; <see cref="ServoNewWindowEventArgs.Cancel"/>
+        /// unterdrueckt es (`window.open()` ergibt dann `null`), mit
+        /// <see cref="ServoNewWindowEventArgs.Handled"/> +
+        /// <see cref="AcceptNewWindow"/> bindet der Host das Kind selbst ein.
+        /// Eine Ziel-URL liefert Servo bei der Anfrage nicht — sie erscheint
+        /// spaeter ueber <see cref="PageInfoChanged"/> des Kind-Controls.
         /// </summary>
-        public event Action? NewWindowRequested;
+        public event EventHandler<ServoNewWindowEventArgs>? NewWindowRequested;
 
         /// <summary>
         /// Die Seite hat <c>window.chrome.webview.postMessage</c> aufgerufen
@@ -167,6 +177,24 @@ namespace ServoWebView
         public delegate void PageInfoChangedEventHandler(
             object? sender, PageInfoChangedEventArgs e);
 
+        /// <summary>Args fuer <see cref="NewWindowRequested"/> (P14).</summary>
+        public sealed class ServoNewWindowEventArgs : EventArgs
+        {
+            /// <summary>
+            /// true = Fenster unterdruecken (die Seite erhaelt von
+            /// <c>window.open()</c> <c>null</c>, ein Target-Leer-Link oeffnet
+            /// nichts); auf die Anfrage folgt nichts mehr.
+            /// </summary>
+            public bool Cancel { get; set; }
+
+            /// <summary>
+            /// true = der Host uebernimmt die Anfrage selbst (per
+            /// <see cref="AcceptNewWindow"/> im Handler); ohne das Oeffnen
+            /// uebernimmt das Control das Standard-Popup.
+            /// </summary>
+            public bool Handled { get; set; }
+        }
+
         /// <summary>Erzeugt die View; Servo laeuft erst, sobald ein Handle existiert (ab dem ersten Sichtbarwerden).</summary>
         public ServoWebViewControl()
         {
@@ -175,6 +203,21 @@ namespace ServoWebView
             _pumpTimer = new System.Windows.Forms.Timer { Interval = FastPumpMs };
             _pumpTimer.Tick += PumpTick;
         }
+
+        private ServoWebViewControl(bool deferInitialCreate) : this()
+        {
+            _deferInitialCreate = deferInitialCreate;
+        }
+
+        /// <summary>
+        /// Erzeugt ein Control, das beim Handle-Aufbau keine eigene View
+        /// bindet, sondern eine Fenster-Anfrage (P14) mit
+        /// <see cref="AcceptNewWindow"/> annehmen kann — nur sinnvoll inner-
+        /// halb von <see cref="NewWindowRequested"/>. Ein so erzeugtes Control
+        /// uebersteht kein Handle-Neubauen (WinForms-Handle-Neuerzeugung
+        /// trifft nur Top-Level-Views).
+        /// </summary>
+        public static ServoWebViewControl CreateForNewWindow() => new(deferInitialCreate: true);
 
         /// <summary>True, sobald die WebView laeuft (nach Handle-Aufbau).</summary>
         public bool IsReady => _webView != IntPtr.Zero;
@@ -212,7 +255,10 @@ namespace ServoWebView
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            CreateWebView();
+            if (!_deferInitialCreate)
+            {
+                CreateWebView();
+            }
             _pumpTimer.Start();
         }
 
@@ -259,6 +305,16 @@ namespace ServoWebView
                 return;
             }
 
+            WireWebView();
+        }
+
+        /// <summary>
+        /// Gemeinsame Verdrahtung auf einem frischen Handle — Top-Level-View
+        /// (nach <c>create</c>) und Kind-View einer Fenster-Anfrage (nach
+        /// <c>accept_new_window</c>, P14) nutzen denselben Pfad.
+        /// </summary>
+        private void WireWebView()
+        {
             // Servo malt selbst keine Scrollbars -> native Win32-Scrollbars als
             // Overlay rechts/unten im Control; Metrik per JS aus dem Dokument.
             CreateScrollbars();
@@ -291,7 +347,8 @@ namespace ServoWebView
             _fullscreenCallback = OnFullscreenChanged;
             NativeServo.servo_webview_set_fullscreen_callback(_webView, _fullscreenCallback, IntPtr.Zero);
 
-            // Neues Fenster (window.open/_blank): nur Event, Anfrage verwirft der Shim.
+            // Neues Fenster (window.open/_blank): synchrones Event, das im
+            // Callback-Fenster eine Anfrage annehmen oder verfallen lassen kann (P14).
             _newWindowCallback = OnNewWindowRequested;
             NativeServo.servo_webview_set_new_window_callback(_webView, _newWindowCallback, IntPtr.Zero);
 
@@ -1160,19 +1217,82 @@ namespace ServoWebView
             }
         }
 
-        /// <summary>Ruft der Shim aus dem Pump-Aufruf (UI-Thread) auf.</summary>
+        /// <summary>
+        /// Fenster-Anfrage (P14): hebt das Event synchron — der Constellation
+        /// blockiert bis zur Antwort, ein Aufschieben (BeginInvoke) waere zu
+        /// spaet. Ohne Cancel/Handled des Hosts oeffnet das Control selbst das
+        /// Standard-Popup; wurde nichts angenommen, laesst der Shim die
+        /// Anfrage beim Verlassen des Callbacks verfallen.
+        /// </summary>
         private void OnNewWindowRequested(IntPtr userData)
         {
             if (IsDisposed || !IsHandleCreated)
             {
                 return;
             }
+            var args = new ServoNewWindowEventArgs();
             try
             {
-                BeginInvoke(() => NewWindowRequested?.Invoke());
+                NewWindowRequested?.Invoke(this, args);
             }
-            catch (InvalidOperationException)
+            catch
             {
+                // Host-Handler darf den Pump nicht zum Absturz bringen; ohne
+                // Entscheidung gilt das Standard-Popup wie ohne Abonnent.
+                args.Cancel = false;
+                args.Handled = false;
+            }
+            if (args.Cancel || args.Handled)
+            {
+                return;
+            }
+            OpenDefaultNewWindow();
+        }
+
+        /// <summary>
+        /// Beantwortet die gerade anhaengige Fenster-Anfrage mit <paramref
+        /// name="child"/> (nur synchron innerhalb von
+        /// <see cref="NewWindowRequested"/>; ein <see cref="CreateForNewWindow"/>-
+        /// Control mit vorhandenem HWND). Das Kind navigiert danach selbst zur
+        /// Ziel-URL — eine eigene Start-URL braucht es nicht. Rueckgabe false,
+        /// wenn keine Anfrage anhaengig ist oder der Aufbau scheiterte (das
+        /// Kind-Control bleibt dann unbenutzt).
+        /// </summary>
+        public bool AcceptNewWindow(ServoWebViewControl child)
+        {
+            ArgumentNullException.ThrowIfNull(child);
+            if (!HasWebView || child.IsDisposed
+                || !child._deferInitialCreate || child.HasWebView
+                || !child.IsHandleCreated)
+            {
+                return false;
+            }
+            var childHandle = NativeServo.servo_webview_accept_new_window(
+                _webView,
+                child.Handle,
+                (uint)Math.Max(1, child.ClientSize.Width),
+                (uint)Math.Max(1, child.ClientSize.Height),
+                child.DeviceDpi / 96f);
+            if (childHandle == IntPtr.Zero)
+            {
+                return false;
+            }
+            child._webView = childHandle;
+            child.WireWebView();
+            return true;
+        }
+
+        /// <summary>
+        /// Bibliotheks-Default fuer eine nicht behandelte Anfrage: Popup-
+        /// Fenster mit eigenem Kind-Control; scheitert die Bindung, bleibt
+        /// das Fenster ungeoeffnet und die Anfrage faellt ins Leere.
+        /// </summary>
+        private void OpenDefaultNewWindow()
+        {
+            var popup = new ServoNewWindowForm(this);
+            if (!popup.Attach())
+            {
+                popup.Dispose();
             }
         }
 
