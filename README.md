@@ -157,9 +157,11 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   (`event.repeat`) und IME-Komposition (`WM_IME_COMPOSITION` → Update/Commit/
   Dismissed) sind gebridgt — der IME-Pfad ist mangels installierter fernöstlicher
   IME nur statisch geprüft.
-- CI-Workflow liegt im Repo (`.github/workflows/ci.yml`: Windows-Job mit
-  Servo-Checkout auf Pin, Cache, Shim- und Beispiel-Build) — wegen fehlendem
-  Remote aber **ungetestet**; der Erstbau ist ohne Cache extrem lang.
+- CI ist nicht eingerichtet: Der Shim baut gegen einen Servo-Checkout (Pin im
+  Text oben), der nicht im Repo liegt — ein Workflow könnte ohne vorbereiteten
+  Runner-Cache nur extrem lang bauen, und mangels Remote läuft ohnehin nie
+  einer. Ein Windows-Job (Checkout + `build.ps1` + `dotnet build`) wäre die
+  Grundform, ist hier aber bewusst nicht hinterlegt.
 
 ## Lizenz
 

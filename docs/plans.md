@@ -163,25 +163,25 @@ generalisiert:
   leben und links weiter tippen; P3–P7-Rauchtests gegengeprüft (grün).
 - Umsetzung: Commit `8e531d7`.
 
-## P9 — CI ✅ (ready, untested)
+## P9 — CI ⛔ (zurückgezogen)
 
-- `.github/workflows/ci.yml`: Windows-Job — Shim-Checkout, Servo-Checkout auf
-  Pin `5ea3cfe82a7` (via Junction auf den Cargo-Convention-Pfad `..\servo`),
-  `actions/cache` auf `target/`, `rust/build.ps1`, Clippy-Hinweis-Job
-  (`continue-on-error`), `dotnet build -warnaserror`; Trigger push/PR,
-  wöchentlich (Montag) und manuell. GUI-Smoke-Tests laufen bewusst nicht
-  (braucht interaktive Session).
-- Repo hat **kein Remote** ⇒ Workflow nie ausgeführt — „ready, untested" steht
-  ebenso in den README-Grenzen. YAML-Syntax ist geprüft.
-- Umsetzung: Commit `c942a88`.
+- war „ready, untested" mit `.github/workflows/ci.yml` (Windows-Job:
+  Servo-Checkout auf Pin via Junction, `target/`-Cache, `build.ps1`,
+  `dotnet build`; Umsetzung Commit `c942a88`)
+- Begründung: Der Workflow kann so nicht funktionieren — der nötige
+  Servo-Checkout (Pin) liegt **nicht im Repo**, ohne vorbereiteten
+  Runner-Cache baute er quasi alles von Servo neu; und ohne Remote liefe der
+  Workflow ohnehin nie. Datei wieder entfernt (dieser Commit).
+- Falls das Repo jemals ein Remote bekommt: Grundform eines Windows-Jobs
+  steht in der Git-Geschichte (`c942a88`).
 
 ## Gesamt-Doku nach Abschluss ✅
 
 - README „Bekannte Grenzen / To-dos" gelichtet: erledigte Punkte sind zu
   Verhaltensbeschreibungen mit Restgrenzen geworden (Tooltips nur via `alt`,
-  Dropdown-Zweit-Klick, Fenster-Anfragen URL-los, IME-Pfad statisch geprüft,
-  CI ungetestet); reine To-dos sind keiner mehr.
+  Dropdown-Zweit-Klick, Fenster-Anfragen URL-los, IME-Pfad statisch geprüft);
+  reine To-dos sind keiner mehr, CI ist als Grenze dokumentiert (P9 ⛔);
 - `docs/embedding.md`: alle neuen Exporte in der ABI-Tabelle mit eigenen
   Abschnitten (Seiten-Metadaten, Embedder-Controls, Pump-Takt, Tastatur/IME,
   Vollbild, Neues Fenster, Mehrere WebViews); dieses plans.md durchgängig ✅
-  (P1–P8) bzw. ✅ mit Vermerk (P9: ready, untested — kein Remote).
+  (P1–P8), P9 ⛔ (Begründung siehe dort; kein Remote, Servo-Checkout nicht im Repo).
