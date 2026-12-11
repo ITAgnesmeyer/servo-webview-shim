@@ -200,6 +200,36 @@ generalisiert:
   - Packaging-Test in CI (paketieren + Install in Frisch-Projekt), Feed-Wahl
     (nuget.org vs. GitHub Packages), Versionierung zusammen mit dem Shim-ABI.
 
+## P11 — JavaScript aus dem Control auswerten ⬜
+
+- **Machbarkeit geklärt (Dez 2026, Quellenlage geprüft, nichts umgesetzt):**
+  Servo liefert `WebView::evaluate_javascript(script, callback)` (webview.rs
+  ~750) — asynchron per Closure, Ergebnis `Result<JSValue,
+  JavaScriptEvaluationError>`. Identisch im Checkout-Pin `5ea3cfe82a7` wie im
+  crates.io-Paket `servo-0.9.0` (`registry-dep`). Läuft im Realm des aktiven
+  Dokuments; ein `alert()` dabei nutzt die bestehende Dialog-Pipeline.
+- Umsetzungsidee: Shim-Export `servo_webview_evaluate_js(handle, script) ->
+  eval_id` + Ergebnis-Notify im bestehenden Pump-/Delegate-Stil; im Control
+  `Task<JsResult> EvaluateJavaScriptAsync(string)` per TaskCompletionSource.
+- Grenzen: Seite muss ready sein (sonst `WebViewNotReady`); Werte werden
+  WebDriver-artig serialisiert (primitives/Array/Object ok, DOM-Knoten und
+  Funktionen nur als Referenz-Attrappen).
+
+## P12 — Message-Kanal à la WebView2 (`chrome.webview`) ⬜
+
+- **Machbarkeit geklärt:** Servo hat keinen Host↔Seite-Message-Kanal;
+  baubar auf P11 plus `UserContentManager.add_script(UserScript)` — Servos
+  Script-Injection pro Dokument.
+- Plan: injiziertes Bridge-Skript baut `window.chrome.webview` nach
+  (`postMessage`/`postMessageAsJson`, `message`-Event), damit WebView2-seitiger
+  Web-Code nahezu unverändert läuft. Host→Seite per `evaluate_javascript`,
+  Seite→Host über eine Queue, die bei schnellen Pump-Ticks abgeholt wird
+  (praktische Push-Latenz, technisch Polling).
+- Grenzen: Transport über JSON (kein strukturiertes Klonen, keine
+  Transferables); Zustellung hängt am laufenden Pump (Stau während
+  Modal-Dialogen); Fassade zuerst in allen Frames an (per-URI-Abschaltung wäre
+  Control-Konfiguration).
+
 ## Gesamt-Doku nach Abschluss ✅
 
 - README „Bekannte Grenzen / To-dos" gelichtet: erledigte Punkte sind zu
@@ -210,4 +240,5 @@ generalisiert:
   Abschnitten (Seiten-Metadaten, Embedder-Controls, Pump-Takt, Tastatur/IME,
   Vollbild, Neues Fenster, Mehrere WebViews); dieses plans.md durchgängig ✅
   (P1–P8), P9 🟨 (Repo-Seite vorbereitet; `ci.yml` bewusst noch nicht),
-  P10 🟨 (Aufteilung erfolgt, NuGet-Schritte offen).
+  P10 🟨 (Aufteilung erfolgt, NuGet-Schritte offen), P11/P12 ⬜ (JS-Eval und
+  Message-Kanal: Machbarkeit geklärt, Umsetzung steht aus).
