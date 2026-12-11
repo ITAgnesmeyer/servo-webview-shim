@@ -108,11 +108,11 @@ impl WebViewDelegate for FrameDelegate {
     }
 
     fn request_create_new(&self, _parent_webview: WebView, request: CreateNewWebViewRequest) {
-        // window.open()/target=_blank: Host informieren, dann die Anfrage
-        // bewusst verfallen lassen (der Responder antwortet beim Drop auf
-        // None) — Servo oeffnet kein zweites WebView.
-        self.new_window.fired();
-        drop(request);
+        // window.open()/target=_blank: Anfrage waehrend des Callbacks bereithalten
+        // (der Constellation blockiert bis zur Antwort — die Entscheidung muss
+        // jetzt fallen, Muster wie servoshell). Holt der Host sie nicht per
+        // `servo_webview_accept_new_window`, faellt sie ins Leere.
+        self.new_window.fired(request);
     }
 
     fn notify_status_text_changed(&self, _webview: WebView, status: Option<String>) {
@@ -652,12 +652,18 @@ impl HostFullscreen {
     }
 }
 
-/// Bruecke fuer `window.open`/`target=_blank`-Anfragen: meldet es dem Host und
-/// laesst die Anfrage bewusst verfallen (Servo oeffnet dann kein zweites
-/// WebView). Eine Ziel-URL enthaelt Servos Nachricht nicht.
+/// Bruecke fuer `window.open`/`target=_blank`-Anfragen: haelt die Anfrage
+/// waehrend des Callbacks bereit, damit der Host sie mit
+/// `servo_webview_accept_new_window` in ein echtes Kind-WebView umbauen
+/// kann. Was nach dem Callback uebrig bleibt, faellt ins Leere (der Drop
+/// des Responders antwortet `None`, Servo oeffnet kein zweites WebView).
+/// Eine Ziel-URL enthaelt Servos Nachricht nicht.
 struct HostNewWindow {
     callback: Cell<Option<ServoNewWindowCallback>>,
     user_data: Cell<*mut c_void>,
+    /// Laufende Anfrage (nur waehrend des Callbacks gefuellt; der
+    /// Constellation-Thread blockiert derweil auf die Antwort).
+    pending: RefCell<Option<CreateNewWebViewRequest>>,
 }
 
 impl HostNewWindow {
@@ -665,13 +671,17 @@ impl HostNewWindow {
         Self {
             callback: Cell::new(None),
             user_data: Cell::new(std::ptr::null_mut()),
+            pending: RefCell::new(None),
         }
     }
 
-    fn fired(&self) {
+    fn fired(&self, request: CreateNewWebViewRequest) {
+        *self.pending.borrow_mut() = Some(request);
         if let Some(callback) = self.callback.get() {
             callback(self.user_data.get());
         }
+        // Nicht abgeholte Anfrage verwerfen: Drop antwortet dem Constellation.
+        let _ = self.pending.borrow_mut().take();
     }
 }
 
@@ -1155,14 +1165,34 @@ pub struct ServoWebView {
     next_script_id: Cell<u32>,
 }
 
-impl ServoWebView {
-    fn new(
-        hwnd: *mut c_void,
-        width: u32,
-        height: u32,
-        scale: f32,
-        initial_url: Option<Url>,
-    ) -> Option<Self> {
+/// Gemeinsame Montage fuer Top-Level- und Kind-Views (P14): Fenster-Huelle,
+/// Rendering-Kontext, geteilte Servo-Instanz, alle Bridge-Objekte und den
+/// Inhalts-Manager mit Brueckenskript. Den fertigen Builder tragen die
+/// Erzeuger selbst (`ServoWebView::new`/`from_request`); `finish` macht aus
+/// dem montierten Zustand plus `WebView` das eigentliche Handle-Objekt.
+struct Assembly {
+    host: Rc<HostWindow>,
+    servo: Servo,
+    rendering_context: Rc<WindowRenderingContext>,
+    scale: f32,
+    frame_ready: Rc<Cell<bool>>,
+    delegate: Rc<FrameDelegate>,
+    menu: Rc<HostMenu>,
+    cursor: Rc<Cell<u32>>,
+    status: Rc<HostStatus>,
+    meta: Rc<HostMeta>,
+    controls: Rc<HostControls>,
+    animating: Rc<Cell<bool>>,
+    fullscreen: Rc<HostFullscreen>,
+    new_window: Rc<HostNewWindow>,
+    eval: Rc<HostEval>,
+    ucm: Rc<UserContentManager>,
+}
+
+impl Assembly {
+    /// Schritt 1: Kontext und Bruecke bereitstellen; scheitert an ungueltigem
+    /// `hwnd` oder am Rendering-Kontext.
+    fn start(hwnd: *mut c_void, width: u32, height: u32, scale: f32) -> Option<Self> {
         // Panics im Shim lesbar auf stderr ausgeben (Host leitet um, wenn gewuenscht).
         static HOOK: std::sync::Once = std::sync::Once::new();
         HOOK.call_once(|| {
@@ -1242,32 +1272,14 @@ impl ServoWebView {
             WEBVIEW_BRIDGE_SCRIPT.to_string(),
             None,
         )));
-        let mut builder = WebViewBuilder::new(
-            &servo,
-            rendering_context.clone() as Rc<dyn RenderingContext>,
-        )
-        .delegate(delegate)
-        .user_content_manager(ucm.clone())
-        .hidpi_scale_factor(Scale::new(scale));
-        // URL direkt mit dem Builder uebergeben: ein nachtraglicher `load()` kurz
-        // nach `create` wuerde im Constellation vor der asynchronen Registrierung
-        // des Browsing-Contexts landen ("LoadUrl for unknown browsing context").
-        if let Some(url) = initial_url {
-            builder = builder.url(url);
-        }
-        let webview = builder.build();
 
         Some(Self {
             host,
             servo,
             rendering_context,
-            webview,
+            scale,
             frame_ready,
-            last_mouse_point: Cell::new(DevicePoint::zero()),
-            scale: Cell::new(scale),
-            scroll_metrics: Rc::new(RefCell::new(ServoScrollMetrics::default())),
-            metrics_pending: Rc::new(Cell::new(false)),
-            metrics_tick: Cell::new(0),
+            delegate,
             menu,
             cursor,
             status,
@@ -1277,11 +1289,84 @@ impl ServoWebView {
             fullscreen,
             new_window,
             eval,
-            eval_next_id: Cell::new(0),
             ucm,
+        })
+    }
+
+    /// Schritt 2: fertigtes Handle-Objekt aus Montage plus gebautem `WebView`.
+    fn finish(self, webview: WebView) -> ServoWebView {
+        ServoWebView {
+            host: self.host,
+            webview,
+            servo: self.servo,
+            rendering_context: self.rendering_context,
+            frame_ready: self.frame_ready,
+            last_mouse_point: Cell::new(DevicePoint::zero()),
+            scale: Cell::new(self.scale),
+            scroll_metrics: Rc::new(RefCell::new(ServoScrollMetrics::default())),
+            metrics_pending: Rc::new(Cell::new(false)),
+            metrics_tick: Cell::new(0),
+            menu: self.menu,
+            cursor: self.cursor,
+            status: self.status,
+            meta: self.meta,
+            controls: self.controls,
+            animating: self.animating,
+            fullscreen: self.fullscreen,
+            new_window: self.new_window,
+            eval: self.eval,
+            eval_next_id: Cell::new(0),
+            ucm: self.ucm,
             user_scripts: RefCell::new(HashMap::new()),
             next_script_id: Cell::new(0),
-        })
+        }
+    }
+}
+
+impl ServoWebView {
+    fn new(
+        hwnd: *mut c_void,
+        width: u32,
+        height: u32,
+        scale: f32,
+        initial_url: Option<Url>,
+    ) -> Option<Self> {
+        let asm = Assembly::start(hwnd, width, height, scale)?;
+        let mut builder = WebViewBuilder::new(
+            &asm.servo,
+            asm.rendering_context.clone() as Rc<dyn RenderingContext>,
+        )
+        .delegate(asm.delegate.clone())
+        .user_content_manager(asm.ucm.clone())
+        .hidpi_scale_factor(Scale::new(asm.scale));
+        // URL direkt mit dem Builder uebergeben: ein nachtraglicher `load()` kurz
+        // nach `create` wuerde im Constellation vor der asynchronen Registrierung
+        // des Browsing-Contexts landen ("LoadUrl for unknown browsing context").
+        if let Some(url) = initial_url {
+            builder = builder.url(url);
+        }
+        Some(asm.finish(builder.build()))
+    }
+
+    /// Kind-View aus einer anhaengigen `window.open`/`target=_blank`-Anfrage
+    /// (P14): montiert wie `new`, aber der Builder kommt aus der Anfrage —
+    /// Servo antwortet damit beim `build()` auf die Constellation-Frage und
+    /// navigiert das Kind selbst zur Ziel-URL (eine Start-URL darf der Builder
+    /// in diesem Pfad nicht tragen, siehe webview.rs).
+    fn from_request(
+        hwnd: *mut c_void,
+        width: u32,
+        height: u32,
+        scale: f32,
+        request: CreateNewWebViewRequest,
+    ) -> Option<Self> {
+        let asm = Assembly::start(hwnd, width, height, scale)?;
+        let builder = request
+            .builder(asm.rendering_context.clone() as Rc<dyn RenderingContext>)
+            .delegate(asm.delegate.clone())
+            .user_content_manager(asm.ucm.clone())
+            .hidpi_scale_factor(Scale::new(asm.scale));
+        Some(asm.finish(builder.build()))
     }
 
     fn in_viewport(&self, point: DevicePoint) -> bool {
@@ -1879,8 +1964,12 @@ pub unsafe extern "C" fn servo_webview_set_fullscreen_callback(
 /// Registriert den Callback, wenn die Seite ein neues Fenster oeffnen will
 /// (`window.open`, `target=_blank`; `NULL` = abmelden). Rueckgabe: 0 = ok.
 ///
-/// Hinweis: Servo uebertraegt bei der Anfrage keine Ziel-URL; der Shim laesst
-/// die Anfrage standardmaessig verfallen, es oeffnet sich kein zweites Fenster.
+/// Hinweis: Servo uebertraegt bei der Anfrage keine Ziel-URL (die steht erst
+/// fest, wenn das Kind-WebView navigiert), und der Constellation-Thread
+/// blockiert bis zur Antwort — der Callback laeuft synchron im Pump. Holt der
+/// Host die Anfrage nicht per `servo_webview_accept_new_window` aus dem
+/// Callback heraus ab, verfaellt sie (Antwort `None`, `window.open()` ergibt
+/// `null`).
 ///
 /// # Safety
 /// wie bei `servo_webview_set_close_callback`.
@@ -1906,6 +1995,48 @@ pub unsafe extern "C" fn servo_webview_set_new_window_callback(
         return -3;
     }
     0
+}
+
+/// Beantwortet eine gerade anhaengige neue Fenster-Anfrage mit einem echten
+/// Kind-WebView in `child_hwnd` (Groesse/Skala wie bei `servo_webview_create`).
+/// Rueckgabe: Kind-Handle (Danach wie ein Top-Level-Handle zu behandeln:
+/// eigene Callbacks, `pump`, `destroy`) oder `NULL`, wenn keine Anfrage
+/// anhaengig ist oder der Aufbau scheiterte.
+///
+/// Der Aufruf gilt nur **innerhalb des New-Window-Callbacks** (P14): Der
+/// Constellation blockiert dort auf die Antwort, ausserhalb gibt es keine
+/// Anfrage abzuholen. Das Kind uebernimmt die Opener-Beziehung; die Ziel-URL
+/// navigiert Servo selbst (im Kind spaeter an `notify_url_changed` ablesbar).
+///
+/// # Safety
+/// `handle` muss ein gueltiger Handle von `servo_webview_create` sein,
+/// `child_hwnd` ein gueltiges Fensterhandle desselben Threads, und der Aufruf
+/// muss synchron aus dem New-Window-Callback dieses Handles erfolgen.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_accept_new_window(
+    handle: *mut ServoWebView,
+    child_hwnd: *mut c_void,
+    width: u32,
+    height: u32,
+    scale: f32,
+) -> *mut ServoWebView {
+    if handle.is_null() {
+        return std::ptr::null_mut();
+    }
+    // Anfrage nur waehrend des Callbacks entleerbar; Rest faellt ins Leere.
+    let request = match panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.new_window.pending.borrow_mut().take()
+    })) {
+        Ok(Some(request)) => request,
+        _ => return std::ptr::null_mut(),
+    };
+    match panic::catch_unwind(AssertUnwindSafe(|| {
+        ServoWebView::from_request(child_hwnd, width, height, scale, request)
+    })) {
+        Ok(Some(view)) => Box::into_raw(Box::new(view)),
+        _ => std::ptr::null_mut(),
+    }
 }
 
 // ---------------------------------------------------------------------------
