@@ -9,8 +9,8 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 
 | Funktion | Bedeutung |
 |---|---|
-| `servo_webview_create(hwnd, w, h, scale, url) -> handle` | Erzeugt Servo + WebView auf dem gegebenen `HWND`. `url` darf `NULL` sein. Bei Fehler `NULL`. |
-| `servo_webview_destroy(handle)` | WebView + Servo herunterfahren und Speicher freigeben. |
+| `servo_webview_create(hwnd, w, h, scale, url) -> handle` | Erzeugt ein WebView auf dem gegebenen `HWND`; die Servo-Instanz selbst wird pro Prozess nur einmal gebaut und von allen Handles geteilt. `url` darf `NULL` sein. Bei Fehler `NULL`. |
+| `servo_webview_destroy(handle)` | WebView herunterfahren und Speicher freigeben; die geteilte Servo-Instanz fährt erst beim letzten Handle herunter. |
 | `servo_webview_pump(handle)` | Einen Eventloop-Tick ausführen und (bei neuem Frame) malen/präsentieren. **Muss periodisch aufgerufen werden** (Timer, anfangs ≈ 16 ms; siehe „Pump-Takt“), sonst passiert nichts. |
 | `servo_webview_resize(handle, w, h)` | Neue Client-Größe in physischen Pixeln. |
 | `servo_webview_set_scale(handle, scale)` | Neuer HiDPI-Faktor (`deviceDpi / 96`). |
@@ -57,7 +57,7 @@ gültig (kopieren!). `x`/`y` = Ankerpunkt in physischen Pixels, WebView-relativ.
 — der Host schließt dann nur sein Popup. Auswahl beantwortet der Host mit
 `context_menu_select(index)`, Abbruch mit `-1`; die Aktion führt Servo
 selbst aus (Clipboard über `DefaultClipboardDelegate`/arboard). „In neuem
-WebView öffnen“-Einträge filtert der Shim, da dieser Host genau ein WebView hat.
+WebView öffnen“-Einträge filtert der Shim, da er Fenster-Anfragen verwirft.
 Ohne registrierten Callback antwortet der Shim automatisch mit dismiss.
 
 Das Beispiel (`ServoWebViewControl.cs`) zeigt die Umsetzung als moduslose
@@ -173,6 +173,18 @@ Anfragen nur im Fenstertitel (`N:<n>`); ein richtiger Host könnte sie
 stillschweigend verwerfen oder (URL-los) etwas Sinnvolles tun. Ein echtes
 zweites WebView pro Anfrage wäre möglich (`CreateNewWebViewRequest::builder`),
 ist hier aber bewusst nicht vorgesehen.
+
+## Mehrere WebViews pro Prozess
+
+`servo_webview_create` ist mehrmals aufrufbar: Die Servo-Instanz selbst (Kern
+mit Constellation/Script-Thread) wird pro Prozess **genau einmal** gebaut und
+von allen Handles als `Rc`-Klon geteilt — ein zweites `ServoBuilder::build()`
+panics in Servos globalem `Opts`-OnceLock. Jedes Handle bringt seinen eigenen
+`WindowRenderingContext` (eigene GL-Contexte pro `HWND`) und seinen eigenen
+Delegate/Callbacks mit; Input, Rendering und Events laufen daher pro View
+unabhängig. `servo_webview_destroy` fährt nur das WebView herunter, der Kern
+erst beim letzten Handle (`Drop` des geteilten `Rc`). Das Beispiel zeigt das
+mit `ServoWebViewExample.exe --two` (zwei Views im `SplitContainer`).
 
 ## Link-Hover (Status-Text)
 

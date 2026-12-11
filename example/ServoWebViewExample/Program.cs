@@ -12,13 +12,17 @@ namespace ServoWebViewExample
         {
             AddGStreamerToPath();
 
-            string url = args.FirstOrDefault()
+            string url = args.FirstOrDefault(a => a != TwoSwitch)
                 ?? Environment.GetEnvironmentVariable("SERVO_EXAMPLE_URL")
                 ?? "https://servo.org/";
+            bool two = args.Contains(TwoSwitch);
 
             ApplicationConfiguration.Initialize();
-            Application.Run(new MainForm(url));
+            Application.Run(new MainForm(url, two));
         }
+
+        /// <summary>Schalter fuer zwei unabhaengige Views in einem Fenster (P8-Test).</summary>
+        const string TwoSwitch = "--two";
 
         static void AddGStreamerToPath()
         {

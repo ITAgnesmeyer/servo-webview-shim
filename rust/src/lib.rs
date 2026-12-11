@@ -866,9 +866,14 @@ pub struct ServoWebView {
     /// Window-Handles später erneut über die raw-window-handle-Traits abfragen.
     #[expect(dead_code, reason = "hält das Handle-Source-Objekt am Leben")]
     host: Rc<HostWindow>,
+    /// Vor `servo` deklariert: beim Drop (Feldreihenfolge!) erst das WebView
+    /// abmelden, dann die (geteilte) Servo-Instanz loslassen.
+    webview: WebView,
+    /// Prozess-geteilte Servo-Instanz (Klon eines Rc): Servos globale `Opts`
+    /// und Preferences vertragen nur genau ein `ServoBuilder::build()` pro
+    /// Prozess, mehrere Views teilen sich daher den einen Instanz-Kern.
     servo: Servo,
     rendering_context: Rc<WindowRenderingContext>,
-    webview: WebView,
     frame_ready: Rc<Cell<bool>>,
     /// Letzte Mausposition relativ zum WebView (in device pixels), wie sie
     /// servoshell für Button-/Wheel-Events nachführt.
@@ -949,7 +954,9 @@ impl ServoWebView {
 
         // Kein eigener EventLoopWaker nötig: Der Host ruft `pump` periodisch auf,
         // `spin_event_loop` holt Servo dann spätestens nach einem Tick zurück.
-        let servo = ServoBuilder::default().build();
+        // Servo ist pro Prozess genau einmal baubar (globale `Opts`/Preferences
+        // als OnceLock); weitere Views teilen sich die Instanz (siehe `shared_servo`).
+        let servo = shared_servo();
 
         // Servos eigene Logs auf stderr (RUST_LOG steuert die Stufe); nur einmal.
         static LOGGING: std::sync::Once = std::sync::Once::new();
@@ -1055,6 +1062,23 @@ impl ServoWebView {
 // ---------------------------------------------------------------------------
 // Lifecycle
 // ---------------------------------------------------------------------------
+
+thread_local! {
+    /// Die eine Servo-Instanz dieses Threads (UI-Thread-Konvention wie bei
+    /// allen Exporten); alle `ServoWebView`-Handles teilen sie als Rc-Klon.
+    static SHARED_SERVO: std::cell::OnceCell<Servo> = const { std::cell::OnceCell::new() };
+}
+
+/// Liefert die prozess-weit einzige Servo-Instanz und baut sie beim ersten
+/// Aufruf. Ein zweites `ServoBuilder::build()` panics in Servos globalem
+/// `Opts`-OnceLock (`Already initialized`), daher teilen sich alle Views
+/// diese Instanz; `Drop` des Kerns laeuft erst beim letzten Handle.
+fn shared_servo() -> Servo {
+    SHARED_SERVO.with(|cell| {
+        cell.get_or_init(|| ServoBuilder::default().build())
+            .clone()
+    })
+}
 
 /// Erzeugt eine Servo-WebView in einem bestehenden Fenster.
 ///

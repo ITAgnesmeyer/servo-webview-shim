@@ -147,12 +147,20 @@ generalisiert:
 - Doku: embedding.md (ABI-Zeile + Abschnitt), README-Grenze aktualisiert.
 - Umsetzung: Commit `7882ef6`.
 
-## P8 — Multi-WebView pro Prozess (getestet statt „ungetestet“) ⬜
+## P8 — Multi-WebView pro Prozess (getestet statt „ungetestet") ✅
 
-- **Beispiel**: Schalter `--two` baut `SplitContainer` mit zwei Controls.
-- Erwartete Stolpersteine: doppelte `setup_logging`/TLS-Provider-Installation (Err ignorieren),
-  Clipboard-/Global-Singletons in Servo. Findings im Shim beheben oder Grenze dokumentieren.
-- Verifikation: beide Views independent; eine schließen, andere lebt.
+- **Befund**: Ein zweites `ServoBuilder::build()` panics in Servos globalem
+  `Opts`-OnceLock (`Already initialized`); `setup_logging`/TLS-Provider waren
+  schon `Once`-geschützt. Lösung im Shim: **eine geteilte Servo-Instanz**
+  (thread-lokales `OnceCell<Servo>`, Rc-Klon pro Handle); jedes WebView bringt
+  seinen eigenen `WindowRenderingContext` + Delegate mit. Drop-Reihenfolge der
+  Felder gedreht (WebView vor Servo), damit der gemeinsame Kern erst beim
+  letzten Handle herunterfährt (`ServoInner::Drop` spinnt den Eventloop).
+- **Beispiel**: Schalter `--two` baut `SplitContainer` mit zwei Controls;
+  `window.close()` schließt dort nur die eine View.
+- Verifikation: Rauchtest `p8_smoke.ps1` — beide Views tippen unabhängig
+  (Werte akkumulieren getrennt), `window.close()` rechts lässt den Prozess
+  leben und links weiter tippen; P3–P7-Rauchtests gegengeprüft (grün).
 
 ## P9 — CI ⬜
 

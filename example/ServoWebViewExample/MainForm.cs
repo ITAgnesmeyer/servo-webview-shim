@@ -10,9 +10,10 @@ namespace ServoWebViewExample
     public partial class MainForm : Form
     {
         private readonly ServoWebViewControl _webView;
+        private readonly ServoWebViewControl? _webView2;
         private readonly string _baseTitle;
 
-        public MainForm(string initialUrl)
+        public MainForm(string initialUrl, bool two = false)
         {
             InitializeComponent();
             _baseTitle = Text;
@@ -22,26 +23,56 @@ namespace ServoWebViewExample
                 Dock = DockStyle.Fill,
                 Url = initialUrl, // vor dem Handle-Aufbau gesetzt -> Start-URL
             };
-            Controls.Add(_webView);
+            if (two)
+            {
+                // Zwei unabhaengige Views (P8): je ein Control in den Split-Paneelen,
+                // beide mit eigener Servo-Instanz im selben Prozess.
+                var split = new SplitContainer { Dock = DockStyle.Fill };
+                _webView2 = new ServoWebViewControl { Dock = DockStyle.Fill, Url = initialUrl };
+                split.Panel1.Controls.Add(_webView);
+                split.Panel2.Controls.Add(_webView2);
+                Controls.Add(split);
+            }
+            else
+            {
+                Controls.Add(_webView);
+            }
 
-            // Beispiel-Abnehmer der Events: Link-Ziel bzw. Seitentitel im Titel,
-            // window.close()/Crash schliesst das Fenster (browserueblich).
-            _webView.LinkHovered += url => { _hoverUrl = url; RefreshTitle(); };
-            _webView.PageInfoChanged += (_, e) => { _pageTitle = e.Title; RefreshTitle(); };
-            _webView.PageClosed += reason =>
+            // Beispiel-Abnehmer der Events: Link-Ziel bzw. Seitentitel im Titel.
+            // window.close()/Crash schliesst das Fenster (Einzelfall) bzw. nur die
+            // View (Multi-Fall, browserueblich); so bleibt die andere View leben.
+            WireEvents(_webView);
+            if (_webView2 is not null)
+            {
+                WireEvents(_webView2);
+            }
+        }
+
+        private void WireEvents(ServoWebViewControl w)
+        {
+            w.LinkHovered += url => { _hoverUrl = url; RefreshTitle(); };
+            w.PageInfoChanged += (_, e) => { _pageTitle = e.Title; RefreshTitle(); };
+            w.PageClosed += reason =>
             {
                 if (reason is not null)
                 {
                     MessageBox.Show(this, reason, "Seitenprozess abgestuerzt",
                         MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
-                Close();
+                if (_webView2 is null)
+                {
+                    Close();
+                }
+                else if (!w.IsDisposed)
+                {
+                    w.Dispose(); // nur diese View schliessen, die andere lebt weiter
+                }
             };
-            _webView.InitializationFailed += (_, _) =>
+            w.InitializationFailed += (_, _) =>
                 Text = "Servo konnte nicht initialisiert werden!";
             // Fenster-Anfrage (window.open/_blank): Zähler im Titel — die Anfrage
             // selbst hat der Shim schon verworfen, URL liefert Servo nicht.
-            _webView.NewWindowRequested += () => { _newWindowCount++; RefreshTitle(); };
+            w.NewWindowRequested += () => { _newWindowCount++; RefreshTitle(); };
         }
 
         protected override void OnShown(EventArgs e)

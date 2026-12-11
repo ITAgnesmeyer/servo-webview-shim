@@ -15,7 +15,8 @@ z. B. für Statusleiste oder Fenstertitel), Seiten-Metadaten (URL/Titel/Ladestat
 folgen der Navigation per Events), `window.close()`/Crash-Signal, Zoom
 (Strg +/-/0 und Strg+Mausrad), Resize und DPI-Wechsel, Vollbild
 (`requestFullscreen`/Esc), `<select>`-Dropdowns, Tooltips und `alert`/
-`confirm`/`prompt`-Dialoge sowie Tastatur-Wiederholung und IME-Komposition.
+`confirm`/`prompt`-Dialoge sowie Tastatur-Wiederholung und IME-Komposition;
+mehrere WebViews pro Prozess teilen sich die eine Servo-Instanz (`--two`).
 
 **Status:** funktionsfähiger Prototyp. Rendering, Navigation (inkl. HTTPS),
 Scrollen, Kontextmenü und Tastatureingabe sind getestet; es gibt **keine**
@@ -79,7 +80,8 @@ Die Beispiel-App übernimmt die Shim-DLL automatisch in ihren Output-Ordner und
 findet das GStreamer-Runtime über `SERVO_ROOT` bzw. die Ordner-Konvention.
 
 Andere Startseite: `ServoWebViewExample.exe https://example.com` oder
-`$env:SERVO_EXAMPLE_URL`.
+`$env:SERVO_EXAMPLE_URL`. `--two` zeigt zwei unabhängige Views im selben
+Prozess (geteilte Servo-Instanz).
 
 ## Konfiguration
 
@@ -148,7 +150,9 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
 - Resize/DPI: Rendering folgt. Der Pump ist nicht vsync-getrieben (das liefert
   Servos öffentliche API dem Embedder nicht), sondern adaptiv: 16 ms bei
   Animation oder frischer Eingabe, 60 ms im Idle (`servo_webview_animating`).
-- Multi-WebView pro Prozess ist nicht getestet (Servo-Instanz pro Shim-Handle).
+- Multi-WebView pro Prozess: Alle Handles teilen die eine Servo-Instanz
+  (Servos globale `Opts` vertragen nur ein `build()`); getestet mit
+  `ServoWebViewExample.exe --two` (zwei Views, eine schließbar).
 - Tastatur/IME: Sondertasten per VK-Tabelle, Zeichen als Commit; Auto-Wiederholung
   (`event.repeat`) und IME-Komposition (`WM_IME_COMPOSITION` → Update/Commit/
   Dismissed) sind gebridgt — der IME-Pfad ist mangels installierter fernöstlicher
