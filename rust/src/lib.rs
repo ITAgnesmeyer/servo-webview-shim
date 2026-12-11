@@ -29,8 +29,8 @@ use servo::{
     DevicePoint, EmbedderControl, EmbedderControlId, ImeEvent, InputEvent, JSValue,
     JavaScriptErrorInfo, JavaScriptEvaluationError, Key, KeyState,
     KeyboardEvent, LoadStatus, Location, MouseButton as ServoMouseButton, MouseButtonAction,
-    MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, Modifiers, NamedKey, PrefValue,
-    Preferences, RenderingContext,
+    MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, Modifiers, NamedKey, Opts,
+    PrefValue, Preferences, RenderingContext,
     SelectElementOptionOrOptgroup, Servo, ServoBuilder, SimpleDialog, UserContentManager, UserScript,
     WebView, WebViewBuilder,
     WebViewDelegate, WheelDelta, WheelEvent, WheelMode, WebViewPoint, WindowRenderingContext,
@@ -1447,6 +1447,14 @@ static IO_ENABLED: std::sync::atomic::AtomicBool =
 static PREF_OVERRIDES: std::sync::Mutex<Vec<(String, PrefValue)>> =
     std::sync::Mutex::new(Vec::new());
 
+/// Das vor dem ersten `servo_webview_create` per
+/// `servo_webview_set_storage_dir` (P18) gesetzte Speicherziel: Servos
+/// `Opts.storage_directory`. `Servo::new` initialisiert die globalen Opts
+/// genau einmal aus dem Builder (`opts::initialize_options`, OnceLock),
+/// darum wirkt ein Eintrag nur, wenn er vor dem ersten Bau gesetzt wurde.
+static STORAGE_DIR: std::sync::Mutex<Option<std::path::PathBuf>> =
+    std::sync::Mutex::new(None);
+
 /// Passt einen Rohtext zum Feldtyp (wie von `Preferences::type_of`
 /// geliefert) und baut die passende PrefValue-Variante: bool akzeptiert
 /// `true|false|1|0`, i64 und u64 Ganzzahlen, f64 Zahlen allgemein
@@ -1528,7 +1536,21 @@ fn shared_servo() -> Servo {
                 prefs.set_value(name, value.clone());
             }
             drop(overrides);
-            ServoBuilder::default().preferences(prefs).build()
+            let mut builder = ServoBuilder::default().preferences(prefs);
+            // P18: persistentes Speicherziel (Profil) — nur dieses Opts-Feld
+            // wird gefüllt; ohne Aufruf gilt exakt das Opts-Default, das
+            // Servo::new auch ohne Builder-Opts verwenden wuerde.
+            let storage_dir = STORAGE_DIR
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone();
+            if let Some(storage_dir) = storage_dir {
+                builder = builder.opts(Opts {
+                    storage_directory: Some(storage_dir),
+                    ..Default::default()
+                });
+            }
+            builder.build()
         })
         .clone()
     })
@@ -1802,6 +1824,49 @@ pub unsafe extern "C" fn servo_webview_pref_exists(name: *const c_char) -> i32 {
         Ok(s) => i32::from(Preferences::exists(s)),
         Err(_) => 0,
     }
+}
+
+/// Setzt das persistente Speicherziel (Profil) Servos —
+/// `Opts.storage_directory` (P18). Servo legt dort IndexedDB, Web Storage,
+/// Caches und Cookies ab; ohne Aufruf landet alles in einem temporaeren
+/// Verzeichnis, das beim Beenden geloescht wird. Das Verzeichnis wird beim
+/// Aufruf sofort angelegt (fruehe Rueckmeldung statt spaeterem Panic).
+/// `path` ist NUL-terminiertes UTF-8; relative Pfade werden gegen das
+/// Arbeitsaufloesungsverzeichnis des Prozesses geloest, empfohlen ist ein
+/// absoluter Pfad. Wirksam nur vor dem ersten `servo_webview_create`
+/// (die globalen Opts sind einmalig initialisiert); spaetere Aufrufe
+/// ersetzen den Eintrag, wirken aber erst im naechsten Prozess. Der
+/// private Modus Servos bleibt davon unberuehrt (immer temporaer).
+/// Rueckgabe: `0` OK, `1` ungeltiges Argument (NULL, ungeltiges UTF-8,
+/// leer), `2` Verzeichnis nicht anlegbar, `3` Servo bereits gebaut
+/// (zu spaet, Eintrag wirkungslos).
+///
+/// # Safety
+/// `path` muss ein gueltiger Zeiger auf NUL-terminiertes UTF-8 oder NULL
+/// sein.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_set_storage_dir(path: *const c_char) -> i32 {
+    if path.is_null() {
+        return 1;
+    }
+    let Ok(path_str) = unsafe { CStr::from_ptr(path) }.to_str() else {
+        return 1;
+    };
+    if path_str.is_empty() {
+        return 1;
+    }
+    let dir = std::path::PathBuf::from(path_str);
+    if std::fs::create_dir_all(&dir).is_err() {
+        return 2;
+    }
+    STORAGE_DIR
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .replace(dir);
+    if SHARED_SERVO.with(|cell| cell.get().is_some()) {
+        return 3;
+    }
+    0
 }
 
 // ---------------------------------------------------------------------------
