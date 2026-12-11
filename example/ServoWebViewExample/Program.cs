@@ -75,11 +75,13 @@ namespace ServoWebViewExample
                 yield return fromEnv;
             }
 
-            // Von der App nach oben laufen und jeweils "servo" als Bruder versuchen.
+            // Von der App nach oben laufen und jeweils "servo" als Bruder sowie
+            // den Repo-eigenen Submodule "external/servo" versuchen.
             var dir = new DirectoryInfo(AppContext.BaseDirectory);
             for (int i = 0; i < 8 && dir is not null; i++)
             {
                 yield return Path.Combine(dir.FullName, "servo");
+                yield return Path.Combine(dir.FullName, "external", "servo");
                 dir = dir.Parent;
             }
         }

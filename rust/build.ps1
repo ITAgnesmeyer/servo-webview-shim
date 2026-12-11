@@ -8,8 +8,13 @@
     ueber diesem Repo). build.ps1 nutzt SERVO_ROOT zusaetzlich fuer das geteilte
     target/-Verzeichnis und fuer das GStreamer-SDK (pkg-config).
 
+    Gesucht wird der Servo-Checkout in dieser Reihenfolge:
       1. Umgebungsvariable SERVO_ROOT
       2. Convention: Ordner "servo" eine Ebene ueber diesem Repository
+      3. Repo-eigener Submodule external/servo (git submodule update --init)
+    Falls die deklarierte Pfad-Dependency "..\servo" fehlt, legt build.ps1 dort
+    eine Junction auf den gefundenen Checkout an (machbar, weil ein Checkout
+    genau einmal vorhanden sein muss; bestehende Pfade werden nie angefasst).
 
 .EXAMPLE
     .\build.ps1                     # Release-Build
@@ -27,25 +32,34 @@ $ErrorActionPreference = 'Stop'
 
 # Hinweis: $Profile ist eine automatische PowerShell-Variable -> $ShimProfile.
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$servoRoot = if ($env:SERVO_ROOT) {
-    $env:SERVO_ROOT
+
+# Servo-Checkout suchen: SERVO_ROOT > Konvention ..\servo > Submodule external/servo.
+$candidates = @()
+if ($env:SERVO_ROOT) { $candidates += $env:SERVO_ROOT }
+$candidates += (Join-Path (Split-Path -Parent $repoRoot) 'servo')
+$candidates += (Join-Path $repoRoot 'external\servo')
+$servoRoot = $null
+foreach ($c in $candidates) {
+    $r = (Resolve-Path -LiteralPath $c -ErrorAction SilentlyContinue).Path
+    if ($r -and (Test-Path (Join-Path $r 'components/servo/Cargo.toml'))) {
+        $servoRoot = $r
+        break
+    }
 }
-else {
-    Join-Path (Split-Path -Parent $repoRoot) 'servo'
-}
-$servoRoot = (Resolve-Path -LiteralPath $servoRoot -ErrorAction SilentlyContinue).Path
 if (-not $servoRoot) {
-    throw "Servo-Checkout nicht gefunden (versucht: $servoRoot)."
-}
-if (-not (Test-Path (Join-Path $servoRoot 'components/servo/Cargo.toml'))) {
-    throw "In '$servoRoot' liegt kein Servo-Checkout (components/servo fehlt). SERVO_ROOT setzen oder Servo gemaess README auschecken."
+    throw "Servo-Checkout nicht gefunden (versucht: $($candidates -join ', ')). SERVO_ROOT setzen oder 'git submodule update --init external/servo' ausfuehren."
 }
 
 # Cargo.toml deklariert den Pfad der servo-Dependency; der muss existieren.
 $declaredDep = Join-Path $repoRoot '..\servo\components\servo\Cargo.toml'
 if (-not (Test-Path $declaredDep)) {
-    $expected = Join-Path $repoRoot '..\servo'
-    throw "Cargo-Pfad-Dependency nicht erfuellt: $(Resolve-Path -LiteralPath $expected -ErrorAction SilentlyContinue). Lege einen Servo-Checkout dort ab (auch als Junction/Symlink moeglich) oder passe 'servo = { path = ... }' in Cargo.toml an."
+    $declaredRoot = Join-Path $repoRoot '..\servo'
+    if (Test-Path -LiteralPath $declaredRoot) {
+        throw "Cargo-Pfad-Dependency nicht erfuellt: '$declaredRoot' existiert, enthaelt aber keinen Servo-Checkout. checkout-Pfad anpassen ('servo = { path = ... }' in Cargo.toml)."
+    }
+    # Pfad frei -> Junction auf den gefundenen Checkout anlegen (Submodule-Fall).
+    New-Item -ItemType Junction -Path $declaredRoot -Target $servoRoot | Out-Null
+    Write-Host "Junction angelegt: $declaredRoot -> $servoRoot"
 }
 
 # Gemeinsames Target-Verzeichnis mit Servo -> Wiederverwendung der Artefakte.

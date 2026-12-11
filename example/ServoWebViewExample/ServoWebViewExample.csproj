@@ -11,11 +11,14 @@
 
   <!-- Pfad zur per rust/build.ps1 erzeugten Shim-DLL.
        Reihenfolge der Herkunft: SERVO_SHIM_DLL (Direktangabe) > SERVO_ROOT >
-       Convention "servo" eine Ebene ueber diesem Repo. ShimProfile = release|debug. -->
+       Convention "servo" eine Ebene ueber diesem Repo > Submodule external/servo.
+       ShimProfile = release|debug. -->
   <PropertyGroup>
     <ShimProfile Condition="'$(ShimProfile)' == ''">release</ShimProfile>
     <ServoRoot Condition="'$(ServoRoot)' == '' and '$(SERVO_ROOT)' != ''">$(SERVO_ROOT)</ServoRoot>
     <ServoRoot Condition="'$(ServoRoot)' == ''">$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)..\..\..\servo'))</ServoRoot>
+    <!-- Rueckfall auf den Repo-eigenen Submodule, falls die Konvention leer ist. -->
+    <ServoRoot Condition="!Exists('$(ServoRoot)\components\servo\Cargo.toml') and Exists('$(MSBuildThisFileDirectory)..\..\external\servo\components\servo\Cargo.toml')">$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)..\..\external\servo'))</ServoRoot>
     <ServoShimDll Condition="'$(ServoShimDll)' == '' and '$(SERVO_SHIM_DLL)' != ''">$(SERVO_SHIM_DLL)</ServoShimDll>
     <ServoShimDll Condition="'$(ServoShimDll)' == ''">$(ServoRoot)\target\$(ShimProfile)\servo_webview_shim.dll</ServoShimDll>
   </PropertyGroup>
