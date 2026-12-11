@@ -163,25 +163,31 @@ generalisiert:
   leben und links weiter tippen; P3–P7-Rauchtests gegengeprüft (grün).
 - Umsetzung: Commit `8e531d7`.
 
-## P9 — CI ⛔ (zurückgezogen)
+## P9 — CI 🟨 (Repo-Seite vorbereitet; `ci.yml` bewusst noch nicht)
 
 - war „ready, untested" mit `.github/workflows/ci.yml` (Windows-Job:
   Servo-Checkout auf Pin via Junction, `target/`-Cache, `build.ps1`,
-  `dotnet build`; Umsetzung Commit `c942a88`)
-- Begründung: Der Workflow kann so nicht funktionieren — der nötige
-  Servo-Checkout (Pin) liegt **nicht im Repo**, ohne vorbereiteten
-  Runner-Cache baute er quasi alles von Servo neu; und ohne Remote liefe der
-  Workflow ohnehin nie. Datei wieder entfernt (dieser Commit).
-- Falls das Repo jemals ein Remote bekommt: Grundform eines Windows-Jobs
-  steht in der Git-Geschichte (`c942a88`).
+  `dotnet build`; Umsetzung Commit `c942a88`) — zurückgezogen, weil der
+  nötige Servo-Checkout nicht im Repo lag und der Job so nie hätte bauen
+  können (Commit `11d43bc`).
+- Repo-Seite jetzt vorbereitet (Variante A, Commit `90b6ed5`): Servo liegt
+  als Git-Submodule `external/servo` im Repo, festgenagelt auf Pin
+  `5ea3cfe82a7` (Arbeitsbaum ohne `tests/wpt` per Sparse); `build.ps1`,
+  csproj und Beispiel-App fallen automatisch auf den Submodule zurück, und
+  `build.ps1` legt die Cargo-Junction `..\servo` selbst an, wenn der Pfad
+  frei ist. Ein `actions/checkout` mit Submodules + Build-Job wäre damit
+  sofort möglich.
+- Bewusst noch nicht getan: die `ci.yml` selbst (Auftrag des Nutzers) — und
+  vor dem Erstanlegen lohnt das Design von `target/`-Cache und
+  Warmhalte-Schedule, weil ein Kaltstart praktisch ganz Servo baute.
 
 ## Gesamt-Doku nach Abschluss ✅
 
 - README „Bekannte Grenzen / To-dos" gelichtet: erledigte Punkte sind zu
   Verhaltensbeschreibungen mit Restgrenzen geworden (Tooltips nur via `alt`,
   Dropdown-Zweit-Klick, Fenster-Anfragen URL-los, IME-Pfad statisch geprüft);
-  reine To-dos sind keiner mehr, CI ist als Grenze dokumentiert (P9 ⛔);
+  reine To-dos sind keiner mehr, CI ist als Grenze dokumentiert (P9 🟨);
 - `docs/embedding.md`: alle neuen Exporte in der ABI-Tabelle mit eigenen
   Abschnitten (Seiten-Metadaten, Embedder-Controls, Pump-Takt, Tastatur/IME,
   Vollbild, Neues Fenster, Mehrere WebViews); dieses plans.md durchgängig ✅
-  (P1–P8), P9 ⛔ (Begründung siehe dort; kein Remote, Servo-Checkout nicht im Repo).
+  (P1–P8), P9 🟨 (Repo-Seite vorbereitet; `ci.yml` bewusst noch nicht).

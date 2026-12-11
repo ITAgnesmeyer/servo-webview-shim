@@ -46,7 +46,7 @@ Pfad-Dependency eingebunden (Standard: Ordner `servo` eine Ebene über diesem Re
 |---|---|
 | Visual Studio Build Tools (MSVC, **inkl. `clang-cl` und `lld-link`**) | `where clang-cl lld-link` |
 | Rust-Toolchain laut [`rust/rust-toolchain.toml`](rust/rust-toolchain.toml) | `rustc --version` |
-| Servo-Checkout, gebaut (`x.py build` genügt, um C++-Anteile + GStreamer-SDK zu holen) | `<servo>\target\release\` vorhanden |
+| Servo-Checkout, gebaut (`x.py build` genügt, um C++-Anteile + GStreamer-SDK zu holen) — alternativ der Repo-eigene Submodule `external/servo` (unten) | `<servo>\target\release\` vorhanden |
 | .NET SDK 10 (nur für die Beispiel-App) | `dotnet --version` |
 
 Empfohlenes Verzeichnis-Layout:
@@ -55,6 +55,14 @@ Empfohlenes Verzeichnis-Layout:
 D:\dev\servo\               <- Servo-Checkout  (oder beliebig, siehe SERVO_ROOT)
 D:\dev\servo-webview-shim\  <- dieses Repo
 ```
+
+Geht auch ohne separaten Checkout: dieses Repo enthält Servo als
+**Git-Submodule** `external/servo` (festgenagelt auf den Pin unten). Mit
+`git submodule update --init` (oder `git clone --recurse-submodules`) ist der
+Build-Ordner komplett — `build.ps1` und die Beispiel-App nutzen ihn als
+Rückfall und legen die Cargo-Konvention `..\servo` bei Bedarf selbst als
+Junction an. Der Unterordner `tests/wpt` (~200 000 Dateien, für den Build
+unnötig) ist im Submodule per Sparse-Checkout ausgenommen.
 
 ## Schnellstart
 
@@ -65,6 +73,8 @@ cd D:\dev\servo
 
 # 2. Dieses Repo daneben auschecken
 git clone https://github.com/<dein>/servo-webview-shim.git
+#    (statt eigener Checkout in Schritt 1: clone --recurse-submodules,
+#     dann Servo im Submodule einmal mit x.py build --release bauen)
 
 # 3. Shim bauen (nutzt Servos target/-Verzeichnis mit fertigen Artefakten)
 cd servo-webview-shim\rust
@@ -87,7 +97,7 @@ Prozess (geteilte Servo-Instanz).
 
 | Variable | Wirkung |
 |---|---|
-| `SERVO_ROOT` | Pfad zum Servo-Checkout (Build **und** Beispiel-App). Ohne sie gilt: `servo` eine Ebene über diesem Repo. |
+| `SERVO_ROOT` | Pfad zum Servo-Checkout (Build **und** Beispiel-App). Ohne sie gilt: `servo` eine Ebene über diesem Repo, dann Submodule `external/servo`. |
 | `SERVO_SHIM_DLL` | Direkter Pfad zur fertigen DLL (überschreibt `SERVO_ROOT` im `.csproj`). |
 | `SERVO_EXAMPLE_URL` | Startseite der Beispiel-App. |
 | `RUST_LOG` | Logstufe von Servo/Shim (`error`, `warn`, `info`); Ausgabe auf `stderr`. |
@@ -100,7 +110,9 @@ und Rust `1.99.1`; `rust/Cargo.lock` ist auf die in Servo verwendete
 Abhängigkeitsauflösung gehalten.
 
 **Checkout an anderer Stelle:** Cargo kann den Pfad einer Pfad-Dependency nicht per
-Umgebungsvariable biegen, `rust/Cargo.toml` muss ihn also enthalten. Zwei Wege:
+Umgebungsvariable biegen, `rust/Cargo.toml` muss ihn also enthalten. Zwei Wege
+(`build.ps1` legt die Junction in a) selbst an, wenn `..\servo` fehlt und ein
+Checkout auffindbar ist):
 
 ```powershell
 # a) Verknüpfung in die Konvention legen (nichts am Checkout geändert)
@@ -157,11 +169,14 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   (`event.repeat`) und IME-Komposition (`WM_IME_COMPOSITION` → Update/Commit/
   Dismissed) sind gebridgt — der IME-Pfad ist mangels installierter fernöstlicher
   IME nur statisch geprüft.
-- CI ist nicht eingerichtet: Der Shim baut gegen einen Servo-Checkout (Pin im
-  Text oben), der nicht im Repo liegt — ein Workflow könnte ohne vorbereiteten
-  Runner-Cache nur extrem lang bauen, und mangels Remote läuft ohnehin nie
-  einer. Ein Windows-Job (Checkout + `build.ps1` + `dotnet build`) wäre die
-  Grundform, ist hier aber bewusst nicht hinterlegt.
+- CI ist noch nicht eingerichtet, aber das Repo ist inzwischen dafür
+  selbstgenügsam: Servo liegt als Git-Submodule `external/servo` (auf den Pin
+  oben festgenagelt) im Repo, und die Skripte finden ihn dort automatisch als
+  Rückfall (Junction auf `..\servo` legt `build.ps1` selbst an). Ein
+  Windows-Job (Checkout inkl. Submodule, `target/`-Cache, `build.ps1`,
+  `dotnet build`) ließe sich damit sofort schreiben — bewusst fehlt die Datei
+  noch: der Erstbau ohne Cache baut quasi ganz Servo (Stunden), bevor sich ein
+  zeitgeplanter Warmhalte-Job lohnt.
 
 ## Lizenz
 
