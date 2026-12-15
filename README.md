@@ -179,12 +179,17 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   sonst sofort für neue Dokumente (geladene Seiten brauchen ein Neuladen).
   Die Backend-Wahl übernimmt wgpu automatisch; Servos
   `dom_webgpu_wgpu_backend` ist über den generischen Pref-Schalter setzbar.
-- Web-Kompatibilität: IndexedDB, `:has()`-Selector und IntersectionObserver
-  sind bei Servo implementiert, aber per Pref standardmäßig aus; das Beispiel
-  schaltet sie prozessweit **an** (`SERVO_INDEXEDDB=0` / `SERVO_CSS_HAS=0` /
-  `SERVO_IO=0` setzt sie zurück). Grenzen: `window.indexedDB` erscheint erst
+- Web-Kompatibilität: IndexedDB, `:has()`-Selector, IntersectionObserver und
+  Stylos SVG-Eigenschaften (damit auch die SVG-Werte von `pointer-events` wie
+  `all`) sind bei Servo implementiert, aber per Pref standardmäßig aus; das
+  Beispiel schaltet sie prozessweit **an** (`SERVO_INDEXEDDB=0` /
+  `SERVO_CSS_HAS=0` / `SERVO_IO=0` / `SERVO_CSS_SVG=0` setzt sie zurück).
+  Grenzen: `window.indexedDB` erscheint erst
   im nächsten Dokument (Neuladen), `:has()` bleibt experimentell und braucht
   im Shim eine Stylo-Abhängigkeit mit identischer Rev wie der Servo-Checkout.
+  Ohne die SVG-Eigenschaften erben Bedienelemente des ARD-/tagesschau-Players
+  (`pointer-events: all` in `none`-Containern) das `none` und sind nicht
+  trafbar (P20).
 - Persistente Profile: Mit `ServoWebViewControl.StorageDirectory` bzw.
   `servo_webview_set_storage_dir` setzt der Host Servos
   `Opts.storage_directory` — IndexedDB, Web Storage, Cookies und Caches

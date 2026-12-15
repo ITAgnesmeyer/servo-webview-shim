@@ -260,13 +260,27 @@ sichtbar wird, unterscheidet sich pro API (getestet):
   wirkt das Umschalten ab dem nächsten Selektor-Parse (`querySelector` sofort,
   ganze Seitenbilder nach Neuladen). Nach Servo-Kriterien bleibt `:has()`
   experimentell.
+- `servo_webview_set_svg_properties(1|0)`: schreibt Stylos statische Pref
+  `layout.css.svg-properties.enabled` direkt (gleiche Rev-Mechanik wie beim
+  `:has()`-Schalter). Sie schaltet neben den SVG-CSS-Eigenschaften (`fill`,
+  `stroke`, …) vor allem die **SVG-Werte von `pointer-events`** an (`all`,
+  `visible*`, `fill`, `stroke`): ohne sie parst Stylo diese Werte nicht, die
+  Declaration fällt weg und der berechnete Wert erbt — ein
+  `pointer-events: all`-Knopf in einem `pointer-events: none`-Container ist
+  dann im Hit-Test unsichtbar und Klicks fallen auf dahinterliegende Elemente
+  durch (so bauen der ARD- und der tagesschau-Player ihre Bedienleiste). In
+  Gecko und Chrome ist die Pref an; der Shim liefert sie daher standardmäßig
+  an aus (Web-Kompatibilität), wirkt ab dem nächsten Stylesheet-Parse (Seiten
+  neu laden).
 
 Das WinForms-Control stellt die Schalter als statische Properties
 `ServoWebViewControl.IndexedDbEnabled`,
-`ServoWebViewControl.CssHasSelectorEnabled` und
-`ServoWebViewControl.IntersectionObserverEnabled` bereit; das Beispiel setzt
-alle drei **per Default an** (dafür ist die Web-Kompatibilität da), abschaltbar
-über `SERVO_INDEXEDDB=0` / `SERVO_CSS_HAS=0` / `SERVO_IO=0`.
+`ServoWebViewControl.CssHasSelectorEnabled`,
+`ServoWebViewControl.IntersectionObserverEnabled` und
+`ServoWebViewControl.CssSvgPropertiesEnabled` bereit; das Beispiel setzt
+alle vier **per Default an** (dafür ist die Web-Kompatibilität da), abschaltbar
+über `SERVO_INDEXEDDB=0` / `SERVO_CSS_HAS=0` / `SERVO_IO=0` /
+`SERVO_CSS_SVG=0`.
 
 Es gibt weitere implementierte, aber per Pref ausgeschaltete APIs bei Servo
 (z. B. `dom_web_animations_enabled`, `dom_webgl2_enabled`,
