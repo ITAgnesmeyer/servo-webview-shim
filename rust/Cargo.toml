@@ -14,13 +14,22 @@ crate-type = ["cdylib"]
 # Media-Backend von Servo. Erfordert das GStreamer-SDK aus dem Servo-Checkout
 # (wird von Servos x.py/xbuild automatisch geladen); ohne dieses Feature kann
 # der Shim ohne SDK gebaut werden, dann fehlt aber Video-Audio-Unterstützung.
-default = ["media-gstreamer", "webgpu"]
+default = ["media-gstreamer", "webgpu", "subtlecrypto"]
 media-gstreamer = ["servo/media-gstreamer"]
 # WebGPU einkompilieren (Servos "webgpu"-Feature: wgpu-Stack + components/
 # webgpu). Laeuft trotzdem erst, wenn der Host den Schalter setzt
 # (servo_webview_set_webgpu / ServoWebViewControl.WebGpuEnabled), weil Servos
 # Pref dom.webgpu.enabled standardmaessig aus ist.
 webgpu = ["servo/webgpu"]
+
+# WebCrypto/SubtleCrypto einkompilieren (Servos `subtlecrypto`-Feature: script_webcrypto
+# + Krypto-Stack aus rsa, ml-kem, ml-dsa, ed448, argon2, ...). Steckt in Servos
+# default-Features NICHT, wohl aber in default_web_features (das nur Servoshell
+# zieht) - ohne diesen Eintrag fehlt crypto.subtle im Build (ZDF/ApolloSSR).
+# Laeuft trotzdem nur in Secure Contexts; die Pref dom_crypto_subtle_enabled ist
+# in Servo bereits standardmaessig true (components/config/prefs.rs), es ist also
+# kein Laufzeit-Schalter noetig.
+subtlecrypto = ["servo/subtlecrypto"]
 
 [dependencies]
 # Servo als Pfad-Dependency: Checkout im Repository-Layout gemäss README
