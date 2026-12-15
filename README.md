@@ -195,21 +195,22 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
 - Content-Typen: Servo kennt als Text nur `text/plain` und `text/vtt`; was der
   Server sonst als Text liefert (`text/markdown` aus der GitHub-Doku, CSV,
   YAML, Logs …), zeigt Servo als „Unknown content type"-Fallbackseite. Der Shim
-  greift deshalb bei Dokument-Lasten ein, deren URL-Endung oder Query-Muster
-  auf eine Regel passt:
+  greift deshalb bei Dokument-Lasten ein, deren URL-Endung, Query- oder
+  Pfad-Muster auf eine Regel passt:
   Er ruft die URL auf einem eigenen Thread vor und liefert sie als `text/plain`
   (oder den Zieltyp der Regel) an Servo um, aber nur, wenn der gelieferte Typ
   Servo wirklich unverstanden ließe — sonst lässt er Servo selbst laden.
   Eingebaute Defaults: 51 Endungen aus der MimeTypeExtension-Registry (MIT),
   deren `text/*`-Typen Servo nicht versteht (u. a. `.md`, `.markdown`, `.csv`,
   `.tsv`, `.yaml`, `.yml`, `.log`, `.ini`, `.toml`, `.rtx`, `.ics`), plus die
-  Query-Muster `?displayMode=plain` und `?plain=1`; der Host ergänzt Regeln per
+  Query-Muster `?displayMode=plain`, `?plain=1` und das Pfad-Muster
+  `/api/article/body` (GitHub-Doku-Rohtext-Endpunkt); der Host ergänzt Regeln per
   `ServoWebViewControl.AddMimeRule` und schaltet Defaults/Eingriff über
   `MimeDefaultsEnabled`/`MimeRetypeEnabled` (im Beispiel standardmäßig an,
   `SERVO_MIME=0` aus). Neu geöffnete Fenster (`window.open`, `target=_blank`)
   erben Schalter und Regeln der Eltern-View. Grenzen: Auslöser ist die
-  URL-Endung oder das
-  Query-Muster (den Typ kennt man vor dem Request nicht), Nur-GET-Navigationen
+  URL-Endung, das Query- oder das Pfad-Muster (den Typ kennt man vor dem
+  Request nicht), Nur-GET-Navigationen
   im Hauptrahmen, der Vorabruf führt
   nur die Cookie-Zeile der Anfrage mit, tauscht aber keinen Vorrat mit Servo —
   bei Fehler, Redirect-Kette ohne Ziel, mehr als

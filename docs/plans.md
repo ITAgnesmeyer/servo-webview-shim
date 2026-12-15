@@ -1035,6 +1035,17 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   nicht überschreibt. Harness-Fälle: Popup mit geerbter Regel `.myext` bei
   aus Defaults → Rohtext; Eltern-Eingriff aus → Kind zeigt bewusst wieder
   Fallbackseite; Kontroll- und Live-Fälle bleiben grün.
+- **Dritter Nachtrag (Nutzerbericht: „funktioniert immer noch nicht“):** Live-
+  Repro des echten Klickpfads (Eltern: `docs.github.com/de`, Klick auf den
+  `link rel=alternate`-Ziel im Popup) zeigt: das Klick-Ziel der Doku-Seite
+  lautet `/api/article/body?pathname=/de/` - ohne `displayMode`-Parameter,
+  ohne Endung, damit an beiden Trefferquellen von P22 vorbei; ein Vorabruf
+  wurde nie ausgelöst, der Verdaulichkeits-Check kam nie zum Zug. Dritte
+  Trefferquelle eingebaut: Pfad-Muster `DEFAULT_PATH_ENDINGS`
+  (`/api/article/body`) in `match_rule`. Repro danach grün (Popup und Direkt-
+  Navigation). Randbefund: ein einzelner Direktlauf landete trotzdem auf der
+  Fallbackseite - Durchlass-Grenze (Vorabruf-Fehler/-Redirect => durchlassen),
+  in zwei Kontrolläufen nicht reproduzierbar.
 
 ## Gesamt-Doku nach Abschluss ✅
 

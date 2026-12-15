@@ -1184,6 +1184,14 @@ mod mime_retype {
         ("displaymode", "plain"),
         ("plain", "1"),
     ];
+    /// P22 (Nachtrag 2): dritte Trefferquelle - Pfad-Muster (case-insensitiv,
+    /// Ende des URL-Pfads). Der `link rel=alternate`-Ziel der GitHub-Doku
+    /// lautet `/api/article/body?pathname=...` OHNE `displayMode`-Parameter,
+    /// ohne Endung und ohne Query-Treffer; nur so ein Muster kann ihn treffen.
+    /// Auch hier entscheidet erst der Verdaulichkeits-Check nach dem Vorabruf.
+    const DEFAULT_PATH_ENDINGS: &[&str] = &[
+        "/api/article/body",
+    ];
     /// Zieltypen, die der Host setzen darf; es musten Typen sein, die Servo
     /// selbst rendert (sonst waere die ganze Muehe umsonst).
     const ALLOWED_TARGETS: &[&str] = &[
@@ -1478,6 +1486,12 @@ mod mime_retype {
             }
             if self.defaults_on.get() {
                 for s in GENERATED_DEFAULT_SUFFIXES {
+                    if path.ends_with(s) {
+                        return Some(None);
+                    }
+                }
+                // P22 (Nachtrag 2): Pfad-Muster als dritte Trefferquelle.
+                for s in DEFAULT_PATH_ENDINGS {
                     if path.ends_with(s) {
                         return Some(None);
                     }
@@ -2639,7 +2653,8 @@ pub extern "C" fn servo_webview_set_mime_retype(handle: *mut ServoWebView, enabl
 /// An/Aus der eingebauten Defaults (P21, verbreitert in P22): Endungen aus
 /// der MimeTypeExtension-Registry mit text/*-Typ, den Servo nicht versteht
 /// (u. a. `.md`, `.markdown`, `.csv`, `.tsv`, `.yaml`, `.yml`, `.log`, `.ini`,
-/// `.toml`) sowie die Query-Muster `?displayMode=plain` und `?plain=1`, alle
+/// `.toml`), die Query-Muster `?displayMode=plain` und `?plain=1` und das
+/// Pfad-Muster `/api/article/body` (GitHub-Doku-Rohtext-Endpunkt), alle
 /// -> `text/plain`. Aus laesst nur die Host-Regeln uebrig
 /// (`servo_webview_add_mime_rule`). Rueckgabe: `0`.
 #[unsafe(no_mangle)]
