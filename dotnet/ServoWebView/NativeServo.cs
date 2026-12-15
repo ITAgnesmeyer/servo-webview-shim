@@ -20,6 +20,15 @@ namespace ServoWebView
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern void servo_webview_destroy(IntPtr handle);
 
+        /// <summary>
+        /// Laesst die prozessweite Anker-Referenz des Shims auf Servo los; der
+        /// Kern faellt danach, wenn das letzte Handle weg ist, und Servo laeuft
+        /// seinen Exit-Handshake aus (alle Threads enden sauber vor
+        /// ExitProcess). Idempotent; nur vom UI-Thread aufrufen.
+        /// </summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_shutdown();
+
         /// Prozessweiter WebGPU-Schalter (Servo-Pref `dom_webgpu_enabled`):
         /// 1 = an, 0 = aus. Vor dem ersten Control gesetzt wirkt er beim Start,
         /// danach sofort fuer neue Dokumente (Seiten neu laden). Braucht einen

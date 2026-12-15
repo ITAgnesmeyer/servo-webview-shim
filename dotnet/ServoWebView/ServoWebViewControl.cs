@@ -494,6 +494,16 @@ namespace ServoWebView
             base.Dispose(disposing); // zerstoert das Handle -> OnHandleDestroyed (idempotent)
         }
 
+        /// <summary>
+        /// Zahl der im Prozess lebenden WebView-Handles (Top-Level und Kind-
+        /// Views). Bei 0 gibt der Shim nach dem letzten Destroy seinen Anker
+        /// auf die geteilte Servo-Instanz frei, damit Servos Threads vor dem
+        /// Prozess-Exit sauber beendet werden (sonst haengt ExitProcess in der
+        /// DLL-Abmeldung fest — Haengsleichen im Taskmanager).
+        /// Nur vom UI-Thread manipuliert.
+        /// </summary>
+        private static int _liveHandles;
+
         private void CreateWebView()
         {
             if (HasWebView)
@@ -515,6 +525,7 @@ namespace ServoWebView
                 return;
             }
 
+            _liveHandles++;
             WireWebView();
         }
 
@@ -609,6 +620,17 @@ namespace ServoWebView
             _pendingEvals.Clear();
             NativeServo.servo_webview_destroy(_webView);
             _webView = IntPtr.Zero;
+            if (_liveHandles > 0)
+            {
+                _liveHandles--;
+            }
+            if (_liveHandles == 0)
+            {
+                // Letztes Handle weg: Shim-Anker freigeben, Servo laeuft damit
+                // seinen Exit-Handshake aus, bevor der Prozess ExitProcess
+                // erreicht (verhindert die Haengsleichen im Taskmanager).
+                NativeServo.servo_webview_shutdown();
+            }
             _lastCursorCode = int.MinValue;
             _zoomStep = 0;
             _pageTitle = null;
@@ -1488,6 +1510,7 @@ namespace ServoWebView
                 return false;
             }
             child._webView = childHandle;
+            _liveHandles++;
             child.WireWebView();
             return true;
         }
