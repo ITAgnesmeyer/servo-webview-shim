@@ -13,3 +13,6 @@ obj/
 # Lokale Pfad-Konfiguration (falls vorhanden)
 .env
 servo-root.local
+
+# TEMP-Harnesses (Diagnose und Repro — Arbeitsmittel, nie committen)
+.tmp-*/
