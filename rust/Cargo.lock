@@ -7840,13 +7840,18 @@ dependencies = [
 name = "servo_webview_shim"
 version = "0.1.0"
 dependencies = [
+ "content-security-policy",
  "dpi",
  "euclid",
+ "flate2",
+ "http",
  "raw-window-handle",
  "rustls",
+ "rustls-native-certs",
  "servo",
  "stylo_static_prefs",
  "url",
+ "webpki-roots",
 ]
 
 [[package]]

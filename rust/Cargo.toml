@@ -56,3 +56,16 @@ rustls = { version = "0.23", default-features = false, features = [
     "std",
     "tls12",
 ] }
+# P21 (MIME-Eingriff): HTTP-Typen (HeaderMap/StatusCode) fuer die
+# Response-Interception; liegen ueber Servo bereits im Graph.
+http = "1"
+# TLS-Roots fuer den Vorabruf der Interception: gebuendelte Roots +
+# Betriebssystem-Speicher (Servo nutzt dieselben Crate-Lieferanten).
+webpki-roots = "1"
+rustls-native-certs = "0.8"
+# gzip/deflate fuer den Vorabruf (Servo dekomprimiert selbst auch).
+flate2 = "1"
+# Typ der Request-Destination (`Destination::Document`); dieselbe
+# crates.io-Linie wie Servos Workspace-Dep "content-security-policy" 0.9,
+# damit Cargo beide zu EINER Crate-Instanz eint.
+content-security-policy = "0.9"

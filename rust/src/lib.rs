@@ -74,7 +74,8 @@ impl HasWindowHandle for HostWindow {
 /// Schliess-Anfragen an die Host-Bruecke (`HostMenu`) weiter, fuehrt den
 /// Cursor-Wunsch der Seite nach, meldet Status-Text-Aenderungen (Link-Hover)
 /// an `HostStatus`, Vollbild-Wechsel an `HostFullscreen` und informiert
-/// `HostNewWindow` bei `window.open`-Anfragen.
+/// `HostNewWindow` bei `window.open`-Anfragen; ueber `load_web_resource`
+/// laeuft ausserdem die MIME-Eingriff-Maschine (P21, `MimePool`).
 struct FrameDelegate {
     frame_ready: Rc<Cell<bool>>,
     menu: Rc<HostMenu>,
@@ -85,6 +86,7 @@ struct FrameDelegate {
     animating: Rc<Cell<bool>>,
     fullscreen: Rc<HostFullscreen>,
     new_window: Rc<HostNewWindow>,
+    mime: Rc<mime_retype::MimePool>,
 }
 
 impl WebViewDelegate for FrameDelegate {
@@ -163,6 +165,14 @@ impl WebViewDelegate for FrameDelegate {
     fn hide_embedder_control(&self, _webview: WebView, control_id: EmbedderControlId) {
         self.menu.hide(control_id);
         self.controls.hide(control_id);
+    }
+
+    fn load_web_resource(&self, _webview: WebView, load: servo::WebResourceLoad) {
+        // P21: Regel-Treffer => Last parken und Vorabruf starten; sonst einfach
+        // droppen (Servos Drop-Antwort ist `DoNotIntercept` = durchlassen).
+        // Laeuft auf dem Host-Thread mitten im pump; der Hook darf nicht
+        // blockieren, `intercept_request` haelt sonst den Network-Fetch an.
+        self.mime.consider(load);
     }
 }
 
@@ -1104,6 +1114,814 @@ const WEBVIEW_BRIDGE_SCRIPT: &str = r#"
 })();
 "#;
 
+/// MIME-Typ-Eingriff (P21): "Unknown content type" in Rohtext wandeln.
+///
+/// Servos Kern kennt als Text nur `text/plain` und `text/vtt`
+/// (`components/shared/net/mime_classifier.rs`, keine Pref, kein Sniffing bei
+/// geliefertem Typ); alles andere landet auf der Fallback-Seite
+/// "Unknown content type (...)". Der Hook laeuft Shim-seitig ueber
+/// `WebViewDelegate::load_web_resource` + `WebResourceLoad::intercept` — der
+/// einzige upstream-sanctionierte Hebel am Kern; `http`/`https` lassen sich als
+/// Protokoll-Handler nicht registrieren (`FORBIDDEN_SCHEMES`).
+///
+/// Ablauf pro Last: Der Delegate prueft GET + Hauptframe + Dokument und ob eine
+/// Regel (URL-Endung) greift; dann parkt er die Last (sie haelt einen
+/// nicht-`Send`-Responder, also kein Umzug in andere Threads) und gibt einen
+/// Vorabruf an einen eigenen Worker-Thread. Der naechste `pump`-Tick nimmt das
+/// Ergebnis ab und beantwortet die Last: neuer `Content-Type` (Zieltyp, Standard
+/// `text/plain`) + Body — oder Durchlassen (Last droppen; Servos Drop-Antwort
+/// ist `DoNotIntercept`) ueberall, wo Servo allein besser faehrt: gelieferter
+/// Typ schon verdaulich oder gar keiner (Sniffing), Abruffehler, Redirect-Kette
+/// nicht durchgekommen, Brainsplit-Codierungen (br, zstd), Body ueber der
+/// Groessengrenze.
+///
+/// Worker-Daten (Url, Header, Zieltyp) sind `Send`; die Last selbst bleibt im
+/// Parkbereich auf dem Host-Thread.
+mod mime_retype {
+    use std::cell::{Cell, RefCell};
+    use std::collections::HashMap;
+    use std::io::{self, BufRead, BufReader, Cursor, Read, Write};
+    use std::net::{TcpStream, ToSocketAddrs};
+    use std::rc::Rc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{mpsc, Arc, LazyLock};
+    use std::thread::JoinHandle;
+    use std::time::{Duration, Instant};
+
+    use content_security_policy::Destination;
+    use flate2::read::{DeflateDecoder, MultiGzDecoder, ZlibDecoder};
+    use http::header::{self, HeaderMap, HeaderName, HeaderValue};
+    use http::{Method, StatusCode};
+    use rustls::pki_types::ServerName;
+    use servo::{WebResourceLoad, WebResourceResponse};
+    use url::Url;
+
+    /// Maximale Body-Groesse des Vorabrufs; darueber lieber durchlassen.
+    const MAX_BODY: usize = 8 * 1024 * 1024;
+    /// Maximale Groesse des Kopfblocks (Schutz vor pathologischen Servern).
+    const MAX_HEADER_BLOCK: usize = 64 * 1024;
+    /// Socket-Timeouts (Verbindungsaufbau / je Lese-Schreib-Operation).
+    const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+    const IO_TIMEOUT: Duration = Duration::from_secs(5);
+    /// Gesamtzeitbudget des Vorabrufs inklusive Redirects.
+    const TOTAL_BUDGET: Duration = Duration::from_secs(8);
+    /// Hoechstzahl Redirects im Vorabruf; danach durchlassen (Servo kann es).
+    const MAX_REDIRECTS: usize = 3;
+    /// Obergrenzen des Parkbereichs (Puffer, falls der Worker ausfaellt).
+    const PARKED_MAX: usize = 64;
+    const PARKED_MAX_AGE: Duration = Duration::from_secs(20);
+    /// User-Agent des Vorabrufs (gegenueber docs.github.com so verifiziert).
+    const FETCH_USER_AGENT: &str = "Mozilla/5.0";
+    /// Endungen der eingebauten Default-Regeln (case-insensitive).
+    const DEFAULT_SUFFIXES: &[&str] = &[
+        ".md", ".markdown", ".csv", ".tsv", ".yaml", ".yml", ".log", ".ini", ".toml",
+    ];
+    /// Zieltypen, die der Host setzen darf; es musten Typen sein, die Servo
+    /// selbst rendert (sonst waere die ganze Muehe umsonst).
+    const ALLOWED_TARGETS: &[&str] = &[
+        "text/plain",
+        "text/html",
+        "text/xml",
+        "application/xml",
+        "application/json",
+        "text/css",
+    ];
+
+    /// Liefert Servo diesen MediaType (Essenz, Kleinschreibung) selbst? Die
+    /// Liste folgt `mime_classifier.rs::get_media_type()` plus den von
+    /// Inhaltstyp-Handlern erkannten Typen; ihr Ende entscheidet, ob
+    /// eingegriffen wird.
+    fn servo_understands(essence: &str) -> bool {
+        let e = essence.trim().to_ascii_lowercase();
+        if e.ends_with("+xml") {
+            return true;
+        }
+        match e.as_str() {
+            "text/html"
+            | "application/xhtml+xml"
+            | "text/xml"
+            | "application/xml"
+            | "text/css"
+            | "text/plain"
+            | "text/vtt"
+            | "text/javascript"
+            | "text/ecmascript"
+            | "application/javascript"
+            | "application/x-javascript"
+            | "application/ecmascript"
+            | "application/json"
+            | "text/json" => true,
+            other => {
+                let top = other.split('/').next().unwrap_or(other);
+                matches!(top, "image" | "video" | "audio" | "font")
+            }
+        }
+    }
+
+    struct Rule {
+        id: u64,
+        suffix: String,
+        target: Option<String>,
+    }
+
+    struct Job {
+        id: u64,
+        url: Url,
+        headers: HeaderMap,
+        target: Option<String>,
+        tx: mpsc::Sender<OutcomeMsg>,
+    }
+
+    enum Outcome {
+        Ok(Fetched),
+        Skip,
+    }
+
+    struct OutcomeMsg {
+        id: u64,
+        outcome: Outcome,
+    }
+
+    struct Fetched {
+        final_url: Url,
+        status: StatusCode,
+        content_type: Option<String>,
+        set_cookies: Vec<HeaderValue>,
+        body: Vec<u8>,
+        target: Option<String>,
+    }
+
+    /// Der ganze Zustand der MIME-Eingriff-Maschine pro View; Delegate,
+    /// Exporte und `pump` teilen sich die Instanz (Rc, Host-Thread).
+    pub struct MimePool {
+        enabled: Cell<bool>,
+        defaults_on: Cell<bool>,
+        rules: RefCell<Vec<Rule>>,
+        next_id: Cell<u64>,
+        parked: RefCell<HashMap<u64, (WebResourceLoad, Instant)>>,
+        job_tx: RefCell<Option<mpsc::Sender<Job>>>,
+        job_rx: RefCell<Option<mpsc::Receiver<Job>>>,
+        result_tx: mpsc::Sender<OutcomeMsg>,
+        result_rx: RefCell<mpsc::Receiver<OutcomeMsg>>,
+        worker: RefCell<Option<JoinHandle<()>>>,
+        stop: Arc<AtomicBool>,
+    }
+
+    impl MimePool {
+        pub fn new() -> Rc<Self> {
+            let (job_tx, job_rx) = mpsc::channel();
+            let (result_tx, result_rx) = mpsc::channel();
+            Rc::new(Self {
+                enabled: Cell::new(true),
+                defaults_on: Cell::new(true),
+                rules: RefCell::new(Vec::new()),
+                next_id: Cell::new(0),
+                parked: RefCell::new(HashMap::new()),
+                job_tx: RefCell::new(Some(job_tx)),
+                job_rx: RefCell::new(Some(job_rx)),
+                result_tx,
+                result_rx: RefCell::new(result_rx),
+                worker: RefCell::new(None),
+                stop: Arc::new(AtomicBool::new(false)),
+            })
+        }
+
+        pub fn set_enabled(&self, on: bool) {
+            self.enabled.set(on);
+        }
+
+        pub fn set_defaults(&self, on: bool) {
+            self.defaults_on.set(on);
+        }
+
+        /// Host-Regel anlegen; Suffix muss mit '.' beginnen (case-insensitive),
+        /// `target` NULL/leer bedeutet `text/plain`. Rueckgabe None = abgelehnt.
+        pub fn add_rule(&self, suffix: &str, target: Option<&str>) -> Option<u64> {
+            let suffix = suffix.trim().to_ascii_lowercase();
+            if !suffix.starts_with('.') || suffix.len() < 2 || !suffix.is_ascii() {
+                return None;
+            }
+            let target = match target {
+                None | Some("") => None,
+                Some(t) => {
+                    let t = t.trim().to_ascii_lowercase();
+                    if ALLOWED_TARGETS.contains(&t.as_str()) {
+                        Some(t)
+                    } else {
+                        return None;
+                    }
+                }
+            };
+            let id = self.next_id.get() + 1;
+            self.next_id.set(id);
+            self.rules.borrow_mut().push(Rule { id, suffix, target });
+            Some(id)
+        }
+
+        pub fn remove_rule(&self, id: u64) -> bool {
+            let before = self.rules.borrow().len();
+            self.rules.borrow_mut().retain(|r| r.id != id);
+            self.rules.borrow().len() < before
+        }
+
+        pub fn clear_rules(&self) {
+            self.rules.borrow_mut().clear();
+        }
+
+        /// Delegate-Hook `load_web_resource`: parken + Vorabruf anstossen oder
+        /// unbeantwortet lassen (der Drop beantwortet Servo selbst mit
+        /// `DoNotIntercept`).
+        pub fn consider(self: &Rc<Self>, load: WebResourceLoad) {
+            if !self.enabled.get() {
+                return;
+            }
+            let req = load.request();
+            // Nur Hauptseiten-Navigationen (auch Popups/Kind-Views) und nur
+            // GET; Unter-Ressourcen und POST/PUT bleiben Servo selbst.
+            if req.method != Method::GET
+                || !req.is_for_main_frame
+                || !matches!(req.destination, Destination::Document | Destination::Frame)
+            {
+                return;
+            }
+            let Ok(url) = Url::parse(req.url.as_str()) else {
+                return;
+            };
+            if url.scheme() != "http" && url.scheme() != "https" {
+                return;
+            }
+            let Some(target) = self.match_rule(&url) else {
+                return;
+            };
+            if self.parked.borrow().len() >= PARKED_MAX {
+                return;
+            }
+            // Einzelne Header des Originalrequests mitnehmen — aber NICHT
+            // `Accept`: das wuerde die Content-Negotiation zurueck auf HTML
+            // biegen. `Cookie` erhaelt den Login-Status der Seite.
+            let mut headers = HeaderMap::new();
+            for name in [header::COOKIE, header::REFERER, header::ACCEPT_LANGUAGE] {
+                if let Some(v) = req.headers.get(name.clone()) {
+                    headers.insert(name, v.clone());
+                }
+            }
+            let id = self.next_id.get() + 1;
+            self.next_id.set(id);
+            let Some(job_tx) = self.ensure_worker() else {
+                return;
+            };
+            let tx = self.result_tx.clone();
+            self.parked.borrow_mut().insert(id, (load, Instant::now()));
+            let job = Job {
+                id,
+                url,
+                headers,
+                target,
+                tx,
+            };
+            if job_tx.send(job).is_err() {
+                // Worker fort: Last zurueck (durchlassen) und Kanal erneuern.
+                self.parked.borrow_mut().remove(&id);
+                self.rearm();
+            }
+        }
+
+        /// Aus `pump`: fertige Vorabrufe beantworten, Altersfaelle freilassen.
+        pub fn drain(&self) {
+            let mut received: Vec<OutcomeMsg> = Vec::new();
+            loop {
+                match self.result_rx.borrow_mut().try_recv() {
+                    Ok(o) => received.push(o),
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        // Worker-Thread ist fort (Panic): alles Parkierte
+                        // durchlassen und Kanal neu aufziehen.
+                        self.parked.borrow_mut().clear();
+                        *self.worker.borrow_mut() = None;
+                        self.rearm();
+                        break;
+                    }
+                }
+            }
+            for o in received {
+                let Some((load, _)) = self.parked.borrow_mut().remove(&o.id) else {
+                    continue;
+                };
+                match o.outcome {
+                    Outcome::Ok(f) => Self::answer(load, f),
+                    Outcome::Skip => drop(load),
+                }
+            }
+            let now = Instant::now();
+            let stale: Vec<u64> = self
+                .parked
+                .borrow()
+                .iter()
+                .filter(|(_, (_, at))| now.duration_since(*at) > PARKED_MAX_AGE)
+                .map(|(id, _)| *id)
+                .collect();
+            if !stale.is_empty() {
+                let mut parked = self.parked.borrow_mut();
+                for id in stale {
+                    parked.remove(&id);
+                }
+            }
+        }
+
+        /// Beim Destroy: Worker stoppen, kurz nachlaufen lassen, Parkierte
+        /// freilassen (Drop => `DoNotIntercept`).
+        pub fn shutdown(&self) {
+            self.stop.store(true, Ordering::Relaxed);
+            self.job_tx.borrow_mut().take();
+            if let Some(h) = self.worker.borrow_mut().take() {
+                let until = Instant::now() + Duration::from_millis(300);
+                while !h.is_finished() && Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+            self.parked.borrow_mut().clear();
+        }
+
+        /// Passt eine Regel (erst Host-Regeln, dann Defaults) auf die URL?
+        /// Some(target) = Treffer; target None = Standard `text/plain`.
+        fn match_rule(&self, url: &Url) -> Option<Option<String>> {
+            let path = url.path().to_ascii_lowercase();
+            for r in self.rules.borrow().iter() {
+                if path.ends_with(&r.suffix) {
+                    return Some(r.target.clone());
+                }
+            }
+            if self.defaults_on.get() {
+                for s in DEFAULT_SUFFIXES {
+                    if path.ends_with(s) {
+                        return Some(None);
+                    }
+                }
+            }
+            None
+        }
+
+        fn ensure_worker(self: &Rc<Self>) -> Option<mpsc::Sender<Job>> {
+            {
+                let mut w = self.worker.borrow_mut();
+                if let Some(h) = w.as_ref() {
+                    if h.is_finished() {
+                        *w = None;
+                    }
+                }
+                if w.is_none() {
+                    let Some(rx) = self.job_rx.borrow_mut().take() else {
+                        return None;
+                    };
+                    let stop = self.stop.clone();
+                    match std::thread::Builder::new()
+                        .name("servo-shim-mime".to_string())
+                        .spawn(move || worker_loop(rx, stop))
+                    {
+                        Ok(h) => *w = Some(h),
+                        Err(_) => {
+                            // Thread erzeug fehlgeschlagen: Kanal verwerfen
+                            // und frischen aufziehen (naechster Versuch hat
+                            // dann wieder einen Receiver).
+                            self.rearm();
+                            return None;
+                        }
+                    }
+                }
+            }
+            self.job_tx.borrow().clone()
+        }
+
+        fn rearm(&self) {
+            let (tx, rx) = mpsc::channel();
+            *self.job_tx.borrow_mut() = Some(tx);
+            *self.job_rx.borrow_mut() = Some(rx);
+        }
+
+        /// Auswertung des Vorabrufs: umbenennen und ausliefern oder durchlassen.
+        fn answer(load: WebResourceLoad, f: Fetched) {
+            if f.status.is_redirection() {
+                // Kette nicht durchgekommen: Servo uebernimmt lieber selbst.
+                return;
+            }
+            let ct_raw = f.content_type.unwrap_or_default();
+            let essence = ct_raw
+                .split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            // Ohne gelieferten Typ snifft Servo selbst (landet oft bei
+            // text/plain); ein verdaulicher Typ braucht keine Korrektur.
+            if essence.is_empty() || servo_understands(&essence) {
+                return;
+            }
+            let target = f.target.unwrap_or_else(|| "text/plain".to_string());
+            // Parameter (insbesondere charset) des gelieferten Typs beibehalten.
+            let params = ct_raw.split_once(';').map(|(_, p)| p.trim().to_string());
+            let charset = match params {
+                Some(p) if p.to_ascii_lowercase().contains("charset=") => p,
+                _ => "charset=utf-8".to_string(),
+            };
+            let Ok(ct) = HeaderValue::from_str(&format!("{target}; {charset}")) else {
+                return;
+            };
+            let Ok(len) = HeaderValue::from_str(&f.body.len().to_string()) else {
+                return;
+            };
+            let mut hm = HeaderMap::new();
+            hm.insert(header::CONTENT_TYPE, ct);
+            hm.insert(header::CONTENT_LENGTH, len);
+            for c in &f.set_cookies {
+                hm.append(header::SET_COOKIE, c.clone());
+            }
+            let mut intercepted = load.intercept(
+                WebResourceResponse::new(f.final_url)
+                    .status_code(f.status)
+                    .headers(hm),
+            );
+            intercepted.send_body_data(f.body);
+            intercepted.finish();
+        }
+    }
+
+    /// Worker-Schleife auf dem eigenen Thread; endet, wenn der Kanal schliesst
+    /// (`shutdown`) oder die Antworten nicht mehr ankommen (View fort).
+    fn worker_loop(rx: mpsc::Receiver<Job>, stop: Arc<AtomicBool>) {
+        while let Ok(job) = rx.recv() {
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            let outcome = fetch_job(&job.url, job.target.clone(), &job.headers);
+            if job
+                .tx
+                .send(OutcomeMsg {
+                    id: job.id,
+                    outcome,
+                })
+                .is_err()
+            {
+                break;
+            }
+        }
+    }
+
+    /// TLS-Config fuer den Vorabruf: dieselbe rustls-Instanz und
+    /// Root-Auswahl wie Servos eigener Fetch (TLS 1.3 mit 1.2-Fallback).
+    /// Gebuendelte Roots + Betriebssystem-Speicher (Servo nutzt auf Windows
+    /// den Platform-Verifier auf demselben Bestand).
+    static TLS_CONFIG: LazyLock<Option<Arc<rustls::ClientConfig>>> = LazyLock::new(|| {
+        let provider = rustls::crypto::CryptoProvider::get_default()
+            .cloned()
+            .unwrap_or_else(|| Arc::new(rustls::crypto::aws_lc_rs::default_provider()));
+        let mut roots =
+            rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+        let built = rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .ok()?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        Some(Arc::new(built))
+    });
+
+    /// Vorabruf mit Redirect-Kette (GET bleibt GET, Ziel muss http/https
+    /// bleiben); Fehler jeder Art ergeben `Skip` (= durchlassen).
+    fn fetch_job(url: &Url, target: Option<String>, headers: &HeaderMap) -> Outcome {
+        let deadline = Instant::now() + TOTAL_BUDGET;
+        let mut url = url.clone();
+        for hop in 0..=MAX_REDIRECTS {
+            let Some((status, resp_headers, body)) = fetch_once(&url, headers, deadline) else {
+                return Outcome::Skip;
+            };
+            if hop < MAX_REDIRECTS && status.is_redirection() {
+                let next = resp_headers
+                    .get(header::LOCATION)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|loc| url.join(loc.trim()).ok());
+                match next {
+                    Some(n) if n.scheme() == "http" || n.scheme() == "https" => {
+                        url = n;
+                        continue;
+                    }
+                    _ => return Outcome::Skip,
+                }
+            }
+            let enc = resp_headers
+                .get(header::CONTENT_ENCODING)
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.trim().to_ascii_lowercase());
+            let Some(body) = decode_body(body, enc.as_deref()) else {
+                return Outcome::Skip;
+            };
+            let content_type = resp_headers
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.trim().to_string());
+            let set_cookies = resp_headers
+                .get_all(header::SET_COOKIE)
+                .iter()
+                .cloned()
+                .collect();
+            return Outcome::Ok(Fetched {
+                final_url: url,
+                status,
+                content_type,
+                set_cookies,
+                body,
+                target,
+            });
+        }
+        Outcome::Skip
+    }
+
+    /// Ein HTTP/1.1-Request (ohne Redirect-Folge); None = Fehler.
+    fn fetch_once(
+        url: &Url,
+        headers: &HeaderMap,
+        deadline: Instant,
+    ) -> Option<(StatusCode, HeaderMap, Vec<u8>)> {
+        let host = url.host_str()?;
+        let port = url.port_or_known_default()?;
+        let request = build_request(url, headers);
+        match url.scheme() {
+            "http" => {
+                let mut tcp = connect(host, port)?;
+                tcp.write_all(&request).ok()?;
+                let mut r = BufReader::new(tcp);
+                read_http(&mut r, deadline).ok()
+            }
+            "https" => {
+                let config = TLS_CONFIG.as_ref()?;
+                let tcp = connect(host, port)?;
+                let name = ServerName::try_from(host.to_string()).ok()?;
+                let conn = rustls::ClientConnection::new(config.clone(), name).ok()?;
+                let mut stream = rustls::StreamOwned::new(conn, tcp);
+                stream.write_all(&request).ok()?;
+                let mut r = BufReader::new(stream);
+                read_http(&mut r, deadline).ok()
+            }
+            _ => None,
+        }
+    }
+
+    fn host_authority(url: &Url) -> String {
+        let host = url.host_str().unwrap_or("");
+        match (url.scheme(), url.port_or_known_default()) {
+            ("http", Some(80)) | ("https", Some(443)) | (_, None) => host.to_string(),
+            (_, Some(p)) => format!("{host}:{p}"),
+        }
+    }
+
+    fn request_target(url: &Url) -> String {
+        let path = if url.path().is_empty() { "/" } else { url.path() };
+        match url.query() {
+            Some(q) => format!("{path}?{q}"),
+            None => path.to_string(),
+        }
+    }
+
+    fn build_request(url: &Url, extra: &HeaderMap) -> Vec<u8> {
+        let mut req = format!(
+            "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: {FETCH_USER_AGENT}\r\nAccept: */*\r\nAccept-Encoding: gzip, deflate\r\nConnection: close\r\n",
+            request_target(url),
+            host_authority(url),
+        );
+        for (name, value) in extra {
+            // HeaderValues enthalten per Bauart keine Kontrollzeichen;
+            // Nicht-ASCII/DEL trotzdem raus: kein Request-Splitting.
+            let clean: Vec<u8> = value
+                .as_bytes()
+                .iter()
+                .copied()
+                .filter(|b| (0x20..0x7f).contains(b))
+                .collect();
+            req.push_str(name.as_str());
+            req.push_str(": ");
+            req.push_str(&String::from_utf8_lossy(&clean));
+            req.push_str("\r\n");
+        }
+        req.push_str("\r\n");
+        req.into_bytes()
+    }
+
+    fn connect(host: &str, port: u16) -> Option<TcpStream> {
+        let addrs: Vec<_> = (host, port).to_socket_addrs().ok()?.take(4).collect();
+        for addr in addrs {
+            if let Ok(tcp) = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT) {
+                let _ = tcp.set_read_timeout(Some(IO_TIMEOUT));
+                let _ = tcp.set_write_timeout(Some(IO_TIMEOUT));
+                let _ = tcp.set_nodelay(true);
+                return Some(tcp);
+            }
+        }
+        None
+    }
+
+    /// Kopfblock + Body (roh; Dekompression spaeter) lesen.
+    fn read_http(r: &mut impl BufRead, deadline: Instant) -> io::Result<(StatusCode, HeaderMap, Vec<u8>)> {
+        let mut lines: Vec<String> = Vec::new();
+        let mut counted = 0usize;
+        loop {
+            if Instant::now() >= deadline {
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "deadline"));
+            }
+            let mut line = Vec::new();
+            let n = r.read_until(b'\n', &mut line)?;
+            counted += n;
+            if counted > MAX_HEADER_BLOCK {
+                return Err(header_err());
+            }
+            let text = String::from_utf8_lossy(&line)
+                .trim_end_matches(['\r', '\n'])
+                .to_string();
+            if text.is_empty() || n == 0 {
+                break;
+            }
+            lines.push(text);
+        }
+        let status_line = lines.first().cloned().ok_or_else(header_err)?;
+        let code = status_line
+            .split_whitespace()
+            .nth(1)
+            .and_then(|c| c.parse::<u16>().ok())
+            .ok_or_else(header_err)?;
+        let status = StatusCode::from_u16(code).map_err(|_| header_err())?;
+        let mut headers = HeaderMap::new();
+        for line in &lines[1..] {
+            if let Some((name, value)) = line.split_once(':') {
+                if let (Ok(n), Ok(v)) = (
+                    name.trim().parse::<HeaderName>(),
+                    HeaderValue::from_bytes(value.trim().as_bytes()),
+                ) {
+                    headers.append(n, v);
+                }
+            }
+        }
+        let body = read_body(r, &headers, deadline)?;
+        Ok((status, headers, body))
+    }
+
+    fn header_err() -> io::Error {
+        io::Error::new(io::ErrorKind::InvalidInput, "bad response")
+    }
+
+    fn read_body(r: &mut impl BufRead, headers: &HeaderMap, deadline: Instant) -> io::Result<Vec<u8>> {
+        let te: Vec<String> = headers
+            .get_all(header::TRANSFER_ENCODING)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .map(|s| s.trim().to_ascii_lowercase())
+            .collect();
+        if te.iter().any(|t| t.contains("chunked")) {
+            return read_chunked(r, deadline);
+        }
+        if te.iter().any(|t| !t.is_empty()) {
+            // Unbekanntes Transfer-Encoding: lieber aufgeben als raten.
+            return Err(header_err());
+        }
+        let cl = headers
+            .get(header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.trim().parse::<usize>().ok());
+        match cl {
+            Some(n) if n > MAX_BODY => Err(too_large()),
+            Some(0) => Ok(Vec::new()),
+            Some(n) => {
+                let mut body = vec![0u8; n];
+                read_fill(r, &mut body, deadline)?;
+                Ok(body)
+            }
+            None => read_to_eof(r, deadline),
+        }
+    }
+
+    fn too_large() -> io::Error {
+        io::Error::new(io::ErrorKind::InvalidInput, "body too large")
+    }
+
+    fn read_fill(r: &mut impl Read, buf: &mut [u8], deadline: Instant) -> io::Result<()> {
+        let mut got = 0;
+        while got < buf.len() {
+            if Instant::now() >= deadline {
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "deadline"));
+            }
+            match r.read(&mut buf[got..]) {
+                Ok(0) => {
+                    return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "eof"));
+                }
+                Ok(n) => got += n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    fn read_chunked(r: &mut impl BufRead, deadline: Instant) -> io::Result<Vec<u8>> {
+        let mut body = Vec::new();
+        loop {
+            if Instant::now() >= deadline {
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "deadline"));
+            }
+            let mut line = Vec::new();
+            if r.read_until(b'\n', &mut line)? == 0 {
+                return Err(header_err());
+            }
+            let text = String::from_utf8_lossy(&line)
+                .trim_end_matches(['\r', '\n'])
+                .to_string();
+            let size_hex = text.split(';').next().unwrap_or("").trim();
+            let size = usize::from_str_radix(size_hex, 16).map_err(|_| header_err())?;
+            if size == 0 {
+                // Trailer bis Leerzeile schlucken.
+                loop {
+                    let mut t = Vec::new();
+                    let n = r.read_until(b'\n', &mut t)?;
+                    if n == 0 || t == b"\r\n" || t == b"\n" {
+                        break;
+                    }
+                }
+                return Ok(body);
+            }
+            if body.len() + size > MAX_BODY {
+                return Err(too_large());
+            }
+            let start = body.len();
+            body.resize(start + size, 0);
+            read_fill(r, &mut body[start..], deadline)?;
+            // CRLF nach dem Chunk muss sein, sonst sind wir aus dem Takt.
+            let mut sep = [0u8; 2];
+            read_fill(r, &mut sep, deadline)?;
+            if sep != *b"\r\n" && sep[0] != b'\n' {
+                return Err(header_err());
+            }
+        }
+    }
+
+    fn read_to_eof(r: &mut impl Read, deadline: Instant) -> io::Result<Vec<u8>> {
+        let mut body = Vec::new();
+        let mut tmp = [0u8; 32 * 1024];
+        loop {
+            if Instant::now() >= deadline {
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "deadline"));
+            }
+            match r.read(&mut tmp) {
+                Ok(0) => break,
+                Ok(n) => {
+                    body.extend_from_slice(&tmp[..n]);
+                    if body.len() > MAX_BODY {
+                        return Err(too_large());
+                    }
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(body)
+    }
+
+    /// Content-Encoding auspacken; br/zstd/compress koennen wir nicht -> None.
+    fn decode_body(raw: Vec<u8>, encoding: Option<&str>) -> Option<Vec<u8>> {
+        let e = encoding.unwrap_or("").trim().to_ascii_lowercase();
+        if e.is_empty() || e == "identity" {
+            return Some(raw);
+        }
+        if e.contains("br") || e.contains("zstd") || e.contains("compress") || e.contains('*') {
+            return None;
+        }
+        if e.contains("gzip") {
+            return read_all(MultiGzDecoder::new(Cursor::new(raw)));
+        }
+        if e.contains("deflate") {
+            // RFC-konform als zlib, manche Server schicken nacktes deflate.
+            read_all(ZlibDecoder::new(Cursor::new(raw.clone())))
+                .or_else(|| read_all(DeflateDecoder::new(Cursor::new(raw))))
+        } else {
+            None
+        }
+    }
+
+    fn read_all(mut d: impl Read) -> Option<Vec<u8>> {
+        let mut out = Vec::new();
+        let mut tmp = [0u8; 32 * 1024];
+        loop {
+            match d.read(&mut tmp) {
+                Ok(0) => break,
+                Ok(n) => {
+                    out.extend_from_slice(&tmp[..n]);
+                    if out.len() > MAX_BODY {
+                        return None;
+                    }
+                }
+                Err(_) => return None,
+            }
+        }
+        Some(out)
+    }
+}
+
+
 /// Eigentliches Objekt hinter dem opaken C-Handle. public, damit die Exporte
 /// keine private Typen in ihrer Signatur tragen; alle Felder bleiben privat.
 pub struct ServoWebView {
@@ -1161,6 +1979,8 @@ pub struct ServoWebView {
     user_scripts: RefCell<HashMap<u32, Rc<UserScript>>>,
     /// Zaehler fuer die Host-Ids der Wirtsskripte (Id bei Registrierung).
     next_script_id: Cell<u32>,
+    /// MIME-Eingriff-Maschine (P21); Delegate, Exporte und `pump` teilen sie.
+    mime: Rc<mime_retype::MimePool>,
 }
 
 /// Gemeinsame Montage fuer Top-Level- und Kind-Views (P14): Fenster-Huelle,
@@ -1184,6 +2004,7 @@ struct Assembly {
     fullscreen: Rc<HostFullscreen>,
     new_window: Rc<HostNewWindow>,
     eval: Rc<HostEval>,
+    mime: Rc<mime_retype::MimePool>,
     ucm: Rc<UserContentManager>,
 }
 
@@ -1250,6 +2071,7 @@ impl Assembly {
         let fullscreen = Rc::new(HostFullscreen::new());
         let new_window = Rc::new(HostNewWindow::new());
         let eval = Rc::new(HostEval::new());
+        let mime = mime_retype::MimePool::new();
         let delegate = Rc::new(FrameDelegate {
             frame_ready: frame_ready.clone(),
             menu: menu.clone(),
@@ -1260,6 +2082,7 @@ impl Assembly {
             animating: animating.clone(),
             fullscreen: fullscreen.clone(),
             new_window: new_window.clone(),
+            mime: mime.clone(),
         });
 
         // Inhalts-Manager mit der Bruecke fuer den Message-Kanal (P12): vor
@@ -1288,6 +2111,7 @@ impl Assembly {
             new_window,
             eval,
             ucm,
+            mime,
         })
     }
 
@@ -1317,6 +2141,7 @@ impl Assembly {
             ucm: self.ucm,
             user_scripts: RefCell::new(HashMap::new()),
             next_script_id: Cell::new(0),
+            mime: self.mime,
         }
     }
 }
@@ -1618,6 +2443,9 @@ pub extern "C" fn servo_webview_destroy(handle: *mut ServoWebView) {
         return;
     }
     let _ = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        // P21: MIME-Worker stoppen und parkierte Lasten auf dem Host-Thread
+        // freilassen (Drop => DoNotIntercept), bevor das Objekt zerlegt wird.
+        (*handle).mime.shutdown();
         // Box rekonstruieren -> Drop von WebView/Servo/RenderingContext läuft.
         drop(Box::from_raw(handle));
     }));
@@ -1753,6 +2581,102 @@ pub extern "C" fn servo_webview_set_has_selector(enabled: i32) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn servo_webview_set_svg_properties(enabled: i32) -> i32 {
     stylo_static_prefs::set_pref!("layout.css.svg-properties.enabled", enabled != 0);
+    0
+}
+
+/// Master-Schalter fuer den MIME-Typ-Eingriff (P21): `1` = an (Default),
+/// `0` = aus. An benennt der Shim Dokument-Lasten um, deren URL-Endung auf
+/// eine Regel passt und deren gelieferter Content-Type Servo unverstanden
+/// ließe ("Unknown content type"); Aus laesst alles ungeaendert durch.
+/// wirkt sofort auf die naechste Navigation. Rueckgabe: `0`.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_set_mime_retype(handle: *mut ServoWebView, enabled: i32) -> i32 {
+    if handle.is_null() {
+        return -3;
+    }
+    let _ = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        (*handle).mime.set_enabled(enabled != 0);
+    }));
+    0
+}
+
+/// An/Aus der eingebauten Default-Regeln (P21): `.md`, `.markdown`, `.csv`,
+/// `.tsv`, `.yaml`, `.yml`, `.log`, `.ini`, `.toml` -> `text/plain`.
+/// Aus laesst nur die Host-Regeln uebrig (`servo_webview_add_mime_rule`).
+/// Rueckgabe: `0`.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_set_mime_defaults(
+    handle: *mut ServoWebView,
+    enabled: i32,
+) -> i32 {
+    if handle.is_null() {
+        return -3;
+    }
+    let _ = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        (*handle).mime.set_defaults(enabled != 0);
+    }));
+    0
+}
+
+/// Regel fuer den MIME-Eingriff (P21): URL-Endung `suffix` (muss mit `.`
+/// beginnen, case-insensitive) zieht die Last in die Umbenennung; `target`
+/// ist der Zieltyp (NULL oder leer = `text/plain`; erlaubt sind nur Typen,
+/// die Servo selbst rendert: text/plain, text/html, text/xml,
+/// application/xml, application/json, text/css). Rueckgabe: Id >= 1 zum
+/// Entfernen, `0` = abgelehnt (ungueltige Endung/Zieltyp oder NULL).
+///
+/// # Safety
+/// `suffix` muss ein gueltiger Zeiger auf NUL-terminiertes UTF-8 sein;
+/// `target` ebenso oder NULL.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_add_mime_rule(
+    handle: *mut ServoWebView,
+    suffix: *const c_char,
+    target: *const c_char,
+) -> u64 {
+    if handle.is_null() || suffix.is_null() {
+        return 0;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        let suffix = CStr::from_ptr(suffix).to_str().ok()?;
+        let target = if target.is_null() {
+            None
+        } else {
+            Some(CStr::from_ptr(target).to_str().ok()?)
+        };
+        obj.mime.add_rule(suffix, target)
+    }));
+    result.ok().flatten().unwrap_or(0)
+}
+
+/// Regel anhand ihrer Id entfernen (P21). Rueckgabe: `0` = entfernt,
+/// `1` = unbekannter Id, `-3` = ungueltiger Handle.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_remove_mime_rule(handle: *mut ServoWebView, id: u64) -> i32 {
+    if handle.is_null() {
+        return -3;
+    }
+    let removed = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        (*handle).mime.remove_rule(id)
+    }));
+    match removed {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(_) => -3,
+    }
+}
+
+/// Alle Host-Regeln loeschen (P21); die Defaults bleiben, wenn sie nicht per
+/// `servo_webview_set_mime_defaults` ausgeschaltet sind. Rueckgabe: `0`.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_clear_mime_rules(handle: *mut ServoWebView) -> i32 {
+    if handle.is_null() {
+        return -3;
+    }
+    let _ = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        (*handle).mime.clear_rules();
+    }));
     0
 }
 
@@ -1945,6 +2869,8 @@ pub extern "C" fn servo_webview_pump(handle: *mut ServoWebView) {
     let _ = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
         let obj = &mut *handle;
         obj.servo.spin_event_loop();
+        // P21: fertige MIME-Vorabrufe beantworten (parkierte Lasten).
+        obj.mime.drain();
         if obj.frame_ready.replace(false) {
             obj.webview.paint();
             obj.rendering_context.present();
