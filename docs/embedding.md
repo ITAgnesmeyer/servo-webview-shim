@@ -357,6 +357,10 @@ Query-Muster**:
   anderem Zieltyp; als Zieltypen sind nur Servo-verdauliche Typen erlaubt
   (`text/plain`, `text/html`, `text/xml`, `application/xml`,
   `application/json`, `text/css`).
+- Ein neu erzeugtes Fenster (`window.open`/`target=_blank`, also jeder
+  Kind-View aus `servo_webview_accept_new_window`) **erbt** die Schalter und
+  Host-Regeln der Eltern-View (P22-Nachtrag); ohne Vererbung stünde im zweiten
+  Fenster nur die Defaults-Konfiguration.
 
 Passt eine Dokument-Last (nur `GET`, nur Hauptnavigation/Popup, nur
 `http`/`https`, keine Unter-Ressource) auf eine Regel **und** wäre ihr

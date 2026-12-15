@@ -1023,6 +1023,18 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   `dotnet build` ist der gemeldete Klickpfad
   `/api/article/body?pathname=/de&displayMode=plain` (200, `text/markdown`) live
   grün: Rohtext statt Fallbackseite. README-Bauhinweis entsprechend ergänzt.
+- **Zweiter Nachtrag (Nutzerhypothese „2. Fenster"):** Berechtigt, aber anders
+  als vermutet: Der built-in Popup-Pfad (`CreateForNewWindow` +
+  `AcceptNewWindow` → `WireWebView`) setzt die Kind-View per .NET-Default auf
+  an/an, Mock- und Live-Popup zeigen dort Rohtext. Die echte Lücke: eigene
+  Regeln (`AddMimeRule`) und zur Laufzeit geänderte Schalter der Eltern-View
+  galten im neuen Fenster nicht, denn der Kind-`Assembly` bekam einen frischen
+  `MimePool`. Beoben im Shim: `MimePool::inherit_from` kopiert beim
+  `servo_webview_accept_new_window` Schalter und Regeln der Eltern-View
+  (Host-Thread), .NET zieht die Control-Felder nach, damit `WireWebView` sie
+  nicht überschreibt. Harness-Fälle: Popup mit geerbter Regel `.myext` bei
+  aus Defaults → Rohtext; Eltern-Eingriff aus → Kind zeigt bewusst wieder
+  Fallbackseite; Kontroll- und Live-Fälle bleiben grün.
 
 ## Gesamt-Doku nach Abschluss ✅
 

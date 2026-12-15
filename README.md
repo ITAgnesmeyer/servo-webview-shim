@@ -206,7 +206,9 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   Query-Muster `?displayMode=plain` und `?plain=1`; der Host ergänzt Regeln per
   `ServoWebViewControl.AddMimeRule` und schaltet Defaults/Eingriff über
   `MimeDefaultsEnabled`/`MimeRetypeEnabled` (im Beispiel standardmäßig an,
-  `SERVO_MIME=0` aus). Grenzen: Auslöser ist die URL-Endung oder das
+  `SERVO_MIME=0` aus). Neu geöffnete Fenster (`window.open`, `target=_blank`)
+  erben Schalter und Regeln der Eltern-View. Grenzen: Auslöser ist die
+  URL-Endung oder das
   Query-Muster (den Typ kennt man vor dem Request nicht), Nur-GET-Navigationen
   im Hauptrahmen, der Vorabruf führt
   nur die Cookie-Zeile der Anfrage mit, tauscht aber keinen Vorrat mit Servo —

@@ -1302,6 +1302,23 @@ mod mime_retype {
             self.defaults_on.set(on);
         }
 
+        /// Kind-View uebernimmt Schalter und Host-Regeln der Eltern-View
+        /// (P22-Nachtrag: das zweite Fenster soll wie das erste konfiguriert
+        /// sein). Laeuft im Host-Thread aus `servo_webview_accept_new_window`.
+        pub fn inherit_from(&self, parent: &Self) {
+            self.enabled.set(parent.enabled.get());
+            self.defaults_on.set(parent.defaults_on.get());
+            for rule in parent.rules.borrow().iter() {
+                let id = self.next_id.get() + 1;
+                self.next_id.set(id);
+                self.rules.borrow_mut().push(Rule {
+                    id,
+                    suffix: rule.suffix.clone(),
+                    target: rule.target.clone(),
+                });
+            }
+        }
+
         /// Host-Regel anlegen; Suffix muss mit '.' beginnen (case-insensitive),
         /// `target` NULL/leer bedeutet `text/plain`. Rueckgabe None = abgelehnt.
         pub fn add_rule(&self, suffix: &str, target: Option<&str>) -> Option<u64> {
@@ -3441,6 +3458,8 @@ pub unsafe extern "C" fn servo_webview_accept_new_window(
             // GL-Kontext des Kindes gebunden — Eltern-Kontext wieder binden.
             let obj = unsafe { &*handle };
             let _ = obj.rendering_context.make_current();
+            // Einstellungen der Eltern-View weiterreichen (Schalter + Regeln).
+            view.mime.inherit_from(&obj.mime);
             Box::into_raw(Box::new(view))
         }
         _ => std::ptr::null_mut(),

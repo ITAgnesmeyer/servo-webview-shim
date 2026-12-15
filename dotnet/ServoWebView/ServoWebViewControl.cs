@@ -1543,6 +1543,10 @@ namespace ServoWebView
                 return false;
             }
             child._webView = childHandle;
+            // Der Shim erbt Schalter und Regeln aus der Eltern-View (P22); die
+            // Felder hier nachziehen, damit WireWebView sie nicht ueberwrite.
+            child._mimeRetypeEnabled = _mimeRetypeEnabled;
+            child._mimeDefaultsEnabled = _mimeDefaultsEnabled;
             _liveHandles++;
             child.WireWebView();
             return true;
