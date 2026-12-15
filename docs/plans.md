@@ -950,6 +950,57 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   den Markdown-Rohtext, `https://example.com/` unverändert. Grenzen in
   `docs/embedding.md`.
 
+## P22 - Trefferquellen verbreitern: Query-Muster + Endungs-Registry (Nutzerbericht zu P21)
+
+- **Motivation (Nutzerbericht, Dez 2026):** Der Klickpfad „Als Markdown
+  anzeigen" in der GitHub-Doku erzeugt keine `.md`-URL, sondern
+  `/pfad?displayMode=plain` — ohne Endungs-Treffer wird durchgelassen und es
+  bleibt bei „Unknown content type (text/markdown)". Außerdem: die starren
+  9 Default-Endungen kann eine echte Registry ersetzen; der Nutzer besitzt mit
+  `ITAgnesmeyer/MimeTypeExtension` (MIT) eine 894-Einträge-Tabelle.
+- **Diagnose/Entscheid „warum nicht `application/octet-stream` als Ziel?"
+  (Gedanke des Nutzers, Servo-Quelle gelesen, Checkout unverändert):**
+  - mimesniff Schritt 9 (`mime_classifier.rs:140`): bei **geliefertem** Typ
+    bleibt der im Browsing-Kontext der Compute-Typ — octet-stream greift dort
+    nur als Ersatz für „Server sendet gar keinen Typ" (`:92-94`, `:542`).
+  - `get_media_type` (`:340-362`) kennt octet-stream in keiner Liste → mit
+    umbenannter Last erschiene **dieselbe** Fallbackseite, nur mit anderer
+    Überschrift. Einen Download-Zweig für Navigationen gibt es in Servo nicht
+    (einzige Fundstelle: Fetch-Fehler `script_runtime.rs:1298`). Also bleibt
+    `text/plain` (Rohtext-Ansicht, Firefox-Verhalten) das richtige Ziel.
+- **Design:**
+  - **Query-Muster als zweite Trefferquelle in den Defaults:** Paar-Tabelle
+    `DEFAULT_QUERY_FLAGS` (Parameter klein, Wert klein): `displaymode=plain`
+    (docs.github.com) und `plain=1` (github.com-Blob-Ansicht). Treffer nur bei
+    exaktem Parameter=Wert-Paar, ebenso nur bei `defaults_on`; die
+    Type-Prüfung nach dem Vorabruf bleibt die Gate-Instanz, also kein Risiko
+    für HTML-Seiten mit `?plain=1` (Typ verdaulich → durchlassen).
+  - **Endungs-Defaults aus der Registry:** Generator-Skript liest die
+    vendorierte `otherTypes.json` (MIT-Lizenz daneben, Quell-URL + sha ins
+    Skript) und erzeugt `rust/src/mime_defaults.gen.rs` (include!): alle
+    Endungen, deren Typ-Essenz mit `text/` beginnt, die Servo **nicht** schon
+    versteht (`servo_understands`-Liste, kein `+xml`) — Vereinigungsmenge mit
+    den 9 bekannten Defaults (`.md`, `.markdown`, `.csv`, `.tsv`, `.yaml`,
+    `.yml`, `.log`, `.ini`, `.toml`) ⇒ 51 Endungen. Filtergründe: Endungen,
+    die auf verdauliche Typen gemappt sind (`.txt`, `.html`, `.js`, `.css`,
+    `.xml`, Bilder …), würden nur nutzlose Vorabrufe erzeugen; Binär-Typen
+    (`application/*`, `image/*`) wären als Rohtext Unsinn. Kuriosität der
+    Registry: `.rs` → `application/rls-services+xml` — fällt raus, gut so.
+  - Host-API unverändert (Regeln, Schalter); keine neuen Exporte, keine
+    .NET-Änderung — **Schritt 2 entfällt**.
+- **Umsetzung (Schritte):**
+  1. Rust: `rust/vendor/mimetypes/` (JSON + LICENSE),
+     `rust/tools/gen_mime_defaults.ps1`, `include!` in `mime_retype`,
+     `DEFAULT_QUERY_FLAGS` + Abgleich in `match_rule` (Query-Paare der URL).
+  2. — (kein .NET-Schritt) —
+  3. Test und Doku: Harness mit Routen `.rtx`/`.ics` (neue Endungen) und
+     `?displayMode=plain`/`?plain=1` (Query-Treffer, gelieferter Typ
+     `text/markdown`); HTML-Kontrolle mit `?plain=1` muss unverändert
+     durchgelassen werden; live die gemeldete
+     `docs.github.com/.../hello-world?displayMode=plain`; README und
+     `docs/embedding.md` auf die 51 Defaults + Query-Muster aktualisieren,
+     MIT-Attribution.
+
 ## Gesamt-Doku nach Abschluss ✅
 
 - README „Bekannte Grenzen / To-dos" gelichtet: erledigte Punkte sind zu
