@@ -1172,9 +1172,17 @@ mod mime_retype {
     const PARKED_MAX_AGE: Duration = Duration::from_secs(20);
     /// User-Agent des Vorabrufs (gegenueber docs.github.com so verifiziert).
     const FETCH_USER_AGENT: &str = "Mozilla/5.0";
-    /// Endungen der eingebauten Default-Regeln (case-insensitive).
-    const DEFAULT_SUFFIXES: &[&str] = &[
-        ".md", ".markdown", ".csv", ".tsv", ".yaml", ".yml", ".log", ".ini", ".toml",
+    // Endungen der eingebauten Defaults (case-insensitive); generiert aus der
+    // MimeTypeExtension-Registry, siehe rust/tools/gen_mime_defaults.ps1.
+    include!("mime_defaults.gen.rs");
+    /// Query-Muster der Defaults (P22): (Parameter, Wert), beide kleingeschrie-
+    /// ben; Treffer, wenn die URL das exakte Paar enthaelt. `displaymode=plain`
+    /// ist der Klickpfad der GitHub-Doku ("Als Markdown anzeigen"), `plain=1`
+    /// die Roh-Ansicht auf github.com. Der Verdaulichkeits-Check nach dem
+    /// Vorabruf haelt weiterhin auch HTML-Seiten mit solchen Parametern aus.
+    const DEFAULT_QUERY_FLAGS: &[(&str, &str)] = &[
+        ("displaymode", "plain"),
+        ("plain", "1"),
     ];
     /// Zieltypen, die der Host setzen darf; es musten Typen sein, die Servo
     /// selbst rendert (sonst waere die ganze Muehe umsonst).
@@ -1452,9 +1460,20 @@ mod mime_retype {
                 }
             }
             if self.defaults_on.get() {
-                for s in DEFAULT_SUFFIXES {
+                for s in GENERATED_DEFAULT_SUFFIXES {
                     if path.ends_with(s) {
                         return Some(None);
+                    }
+                }
+                // P22: zweite Trefferquelle - Query-Paar wie ?displayMode=plain
+                // (URLs ohne Endungs-Treffer, bei denen der Server trotzdem
+                // einen Rohtext-Typ liefert).
+                for (key, value) in url.query_pairs() {
+                    for (pk, pv) in DEFAULT_QUERY_FLAGS {
+                        if key.eq_ignore_ascii_case(pk) && value.eq_ignore_ascii_case(pv)
+                        {
+                            return Some(None);
+                        }
                     }
                 }
             }
@@ -2600,10 +2619,12 @@ pub extern "C" fn servo_webview_set_mime_retype(handle: *mut ServoWebView, enabl
     0
 }
 
-/// An/Aus der eingebauten Default-Regeln (P21): `.md`, `.markdown`, `.csv`,
-/// `.tsv`, `.yaml`, `.yml`, `.log`, `.ini`, `.toml` -> `text/plain`.
-/// Aus laesst nur die Host-Regeln uebrig (`servo_webview_add_mime_rule`).
-/// Rueckgabe: `0`.
+/// An/Aus der eingebauten Defaults (P21, verbreitert in P22): Endungen aus
+/// der MimeTypeExtension-Registry mit text/*-Typ, den Servo nicht versteht
+/// (u. a. `.md`, `.markdown`, `.csv`, `.tsv`, `.yaml`, `.yml`, `.log`, `.ini`,
+/// `.toml`) sowie die Query-Muster `?displayMode=plain` und `?plain=1`, alle
+/// -> `text/plain`. Aus laesst nur die Host-Regeln uebrig
+/// (`servo_webview_add_mime_rule`). Rueckgabe: `0`.
 #[unsafe(no_mangle)]
 pub extern "C" fn servo_webview_set_mime_defaults(
     handle: *mut ServoWebView,
