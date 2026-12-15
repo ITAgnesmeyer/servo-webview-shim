@@ -1740,6 +1740,22 @@ pub extern "C" fn servo_webview_set_has_selector(enabled: i32) -> i32 {
     0
 }
 
+/// Prozessweiter Schalter fuer Stylos SVG-Eigenschaften (stylo_static_prefs
+/// `layout.css.svg-properties.enabled`, von Servo ebenfalls nicht gebridged;
+/// in Gecko standardmaessig an). Zusammen mit den SVG-CSS-Eigenschaften
+/// schaltet er vor allem die SVG-Werte des CSS-Attributs `pointer-events` an
+/// (`all`, `visible*`, `fill`, `stroke`, ...): ohne ihn werden diese Werte
+/// nicht geparst, die Declaration faellt weg und der berechnete Wert erbt — ein
+/// `pointer-events: all`-Element in einem `none`-Container ist dann
+/// nicht trafbar (so bauen ARD-/tagesschau-Player ihre Bedienknopfe).
+/// Wirkt ab dem naechsten Stylesheet-Parse; geladene Seiten dafuer neu
+/// laden. Rueckgabe wie bei den anderen Schaltern: `0`.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_set_svg_properties(enabled: i32) -> i32 {
+    stylo_static_prefs::set_pref!("layout.css.svg-properties.enabled", enabled != 0);
+    0
+}
+
 /// Generischer prozessweiter Pref-Schalter (P17): Servo-Pref **per
 /// Feldname** (nicht der Punktstil der servoshell-CLI;
 /// `layout.css.has-selector.enabled` z. B. ist kein Feld und hier
