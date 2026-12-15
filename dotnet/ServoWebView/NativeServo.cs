@@ -55,6 +55,15 @@ namespace ServoWebView
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern int servo_webview_set_has_selector(int enabled);
 
+        /// Prozessweiter Schalter fuer Stylos SVG-Eigenschaften
+        /// (stylo_static_prefs `layout.css.svg-properties.enabled`; in Gecko
+        /// an). Schaltet vor allem die SVG-Werte von `pointer-events` an
+        /// (`all`, `visible*`, ...): sonst parst Servo sie nicht und Knopfe
+        /// mit `pointer-events: all` in `none`-Containern sind nicht trafbar
+        /// (ARD-/tagesschau-Player). Wirkt ab dem naechsten Stylesheet-Parse.
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_svg_properties(int enabled);
+
         /// Generisches prozessweites Pref-Schalten (P17) nach Servo-Feldnamen
         /// (nicht der Punktstil der CLI). Der Wert wird nach dem Feldtyp
         /// geparst. Rueckgabe: 0=OK, 1=Name unbekannt, 2=Wert passt nicht zum

@@ -119,6 +119,34 @@ namespace ServoWebView
             }
         }
 
+        private static bool _cssSvgPropertiesEnabled;
+
+        /// <summary>
+        /// Prozessweiter Schalter fuer Stylos SVG-Eigenschaften (Stylos
+        /// statische Pref `layout.css.svg-properties.enabled`, von Servo
+        /// nicht gebridged; in Gecko standardmaessig an). Schaltet neben den
+        /// SVG-CSS-Eigenschaften vor allem die SVG-Werte von
+        /// `pointer-events` an (`all`, `visible*`, `fill`, `stroke`): ohne
+        /// sie erbt ein `pointer-events: all`-Knopf in einem
+        /// `pointer-events: none`-Container dessen `none` und ist damit
+        /// nicht trafbar — so bauen der ARD- und der tagesschau-Player
+        /// ihre Bedienleiste. Wirkt ab dem naechsten Stylesheet-Parse;
+        /// geladene Seiten dafuer neu laden.
+        /// </summary>
+        public static bool CssSvgPropertiesEnabled
+        {
+            get => _cssSvgPropertiesEnabled;
+            set
+            {
+                if (_cssSvgPropertiesEnabled == value)
+                {
+                    return;
+                }
+                _cssSvgPropertiesEnabled = value;
+                NativeServo.servo_webview_set_svg_properties(value ? 1 : 0);
+            }
+        }
+
         /// <summary>
         /// Generisches prozessweites Pref-Schalten (P17): Servos Preferences-
         /// Feld namentlich setzen, z. B. "dom_web_animations_enabled" (NICHT

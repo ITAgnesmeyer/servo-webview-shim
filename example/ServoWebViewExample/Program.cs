@@ -25,6 +25,11 @@ namespace ServoWebViewExample
                 Environment.GetEnvironmentVariable("SERVO_INDEXEDDB") != "0";
             ServoWebView.ServoWebViewControl.CssHasSelectorEnabled =
                 Environment.GetEnvironmentVariable("SERVO_CSS_HAS") != "0";
+            // Stylos SVG-Eigenschaften — sie schalten auch die SVG-Werte von
+            // pointer-events an (`all`, `visible*`, ...); wie Gecko standard-
+            // maessig AN (Stylo-Default aus), SERVO_CSS_SVG=0 schaltet ab.
+            ServoWebView.ServoWebViewControl.CssSvgPropertiesEnabled =
+                Environment.GetEnvironmentVariable("SERVO_CSS_SVG") != "0";
             ServoWebView.ServoWebViewControl.IntersectionObserverEnabled =
                 Environment.GetEnvironmentVariable("SERVO_IO") != "0";
 
