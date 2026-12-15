@@ -564,6 +564,11 @@ namespace ServoWebView
         /// </summary>
         private void WireWebView()
         {
+            // Vor der Erzeugung gesetzte MIME-Schalter (P21) auf das frische
+            // Handle anwenden (Default ist an/an, dann sind die Aufrufe folgenlos).
+            NativeServo.servo_webview_set_mime_retype(_webView, _mimeRetypeEnabled ? 1 : 0);
+            NativeServo.servo_webview_set_mime_defaults(_webView, _mimeDefaultsEnabled ? 1 : 0);
+
             // Servo malt selbst keine Scrollbars -> native Win32-Scrollbars als
             // Overlay rechts/unten im Control; Metrik per JS aus dem Dokument.
             CreateScrollbars();
@@ -2188,6 +2193,92 @@ namespace ServoWebView
         public bool RemoveUserScript(uint scriptId)
             => HasWebView
                 && NativeServo.servo_webview_remove_user_script(_webView, scriptId) == 0;
+
+        private bool _mimeRetypeEnabled = true;
+        private bool _mimeDefaultsEnabled = true;
+
+        /// <summary>
+        /// Master-Schalter des MIME-Typ-Eingriffs (P21): Servo kennt als Text
+        /// nur text/plain und text/vtt; alles andere (z. B. text/markdown von
+        /// der GitHub-Doku) landet auf der Fallback-Seite "Unknown content
+        /// type". An (Default) benennt der Shim Dokument-Lasten um, deren
+        /// URL-Endung auf eine Regel passt und deren gelieferter Content-Type
+        /// Servo unverlassen ließe — per Vorabruf auf einem eigenen Thread,
+        /// ausgeliefert als text/plain (oder Zieltyp der Regel). Wirkt ab der
+        /// naechsten Navigation; darf auch schon vor der Erzeugung gesetzt
+        /// werden.
+        /// </summary>
+        [System.ComponentModel.Browsable(false)] // kein Designer-Eintrag; Laufzeit-API
+        [System.ComponentModel.DesignerSerializationVisibility(
+            System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public bool MimeRetypeEnabled
+        {
+            get => _mimeRetypeEnabled;
+            set
+            {
+                if (_mimeRetypeEnabled == value)
+                {
+                    return;
+                }
+                _mimeRetypeEnabled = value;
+                if (HasWebView)
+                {
+                    NativeServo.servo_webview_set_mime_retype(_webView, value ? 1 : 0);
+                }
+            }
+        }
+
+        /// <summary>
+        /// An/Aus der eingebauten Default-Regeln (P21): .md, .markdown, .csv,
+        /// .tsv, .yaml, .yml, .log, .ini, .toml -> text/plain. Aus laesst nur
+        /// die eigenen Regeln (<see cref="AddMimeRule"/>). Darf auch schon vor
+        /// der Erzeugung gesetzt werden.
+        /// </summary>
+        [System.ComponentModel.Browsable(false)] // kein Designer-Eintrag; Laufzeit-API
+        [System.ComponentModel.DesignerSerializationVisibility(
+            System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public bool MimeDefaultsEnabled
+        {
+            get => _mimeDefaultsEnabled;
+            set
+            {
+                if (_mimeDefaultsEnabled == value)
+                {
+                    return;
+                }
+                _mimeDefaultsEnabled = value;
+                if (HasWebView)
+                {
+                    NativeServo.servo_webview_set_mime_defaults(_webView, value ? 1 : 0);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Eigene Regel fuer den MIME-Eingriff (P21): URL-Endung (muss mit '.'
+        /// beginnen, case-insensitive) zieht die Last in die Umbenennung;
+        /// <paramref name="targetType"/> ist der Zieltyp, leer/null bedeutet
+        /// text/plain. Erlaubt sind nur Typen, die Servo selbst rendert:
+        /// text/plain, text/html, text/xml, application/xml,
+        /// application/json, text/css. Rueckgabe: Id (&gt;= 1) zum Entfernen,
+        /// 0 = abgelehnt oder ohne View.
+        /// </summary>
+        public ulong AddMimeRule(string suffix, string? targetType = null)
+        {
+            ArgumentNullException.ThrowIfNull(suffix);
+            return HasWebView
+                ? NativeServo.servo_webview_add_mime_rule(_webView, suffix, targetType)
+                : 0;
+        }
+
+        /// <summary>Regel per Id entfernen. false bei unbekannter Id/ohne View.</summary>
+        public bool RemoveMimeRule(ulong id)
+            => HasWebView && NativeServo.servo_webview_remove_mime_rule(_webView, id) == 0;
+
+        /// <summary>Alle eigenen Regeln loeschen; die Defaults bleiben, sofern
+        /// <see cref="MimeDefaultsEnabled"/>. false ohne View.</summary>
+        public bool ClearMimeRules()
+            => HasWebView && NativeServo.servo_webview_clear_mime_rules(_webView) == 0;
 
         /// <summary>Holt die Seiten-Queue ab (nur bei abonniertem Event und wenn
         /// gerade kein Poller laeuft); Ergebnis kommt im spaeteren Pump an.</summary>

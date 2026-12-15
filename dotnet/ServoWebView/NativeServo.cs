@@ -406,5 +406,33 @@ namespace ServoWebView
         /// 0 = ok, -2 = unbekannte Id, sonst &lt;0 = Fehler.</summary>
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern int servo_webview_remove_user_script(IntPtr handle, uint scriptId);
+
+        // --- MIME-Typ-Eingriff (P21) ---
+
+        /// <summary>Master-Schalter je View: 1 = an (Default), 0 = aus; wirkt ab
+        /// der naechsten Navigation. Rueckgabe 0.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_mime_retype(IntPtr handle, int enabled);
+
+        /// <summary>An/Aus der eingebauten Endungs-Defaults (.md/.csv/.yaml/...).
+        /// Rueckgabe 0.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_mime_defaults(IntPtr handle, int enabled);
+
+        /// <summary>Regel anlegen: URL-Endung -> Zieltyp (NULL/leer =
+        /// text/plain). Rueckgabe Id &gt;= 1 zum Entfernen, 0 = abgelehnt.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern ulong servo_webview_add_mime_rule(
+            IntPtr handle,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string suffix,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string? target);
+
+        /// <summary>Regel per Id entfernen. 0 = entfernt, 1 = unbekannt.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_remove_mime_rule(IntPtr handle, ulong id);
+
+        /// <summary>Alle Host-Regeln loeschen (Defaults bleiben). Rueckgabe 0.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_clear_mime_rules(IntPtr handle);
     }
 }

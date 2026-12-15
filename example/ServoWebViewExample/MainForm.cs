@@ -25,6 +25,9 @@ namespace ServoWebViewExample
                 Dock = DockStyle.Fill,
                 Url = initialUrl, // vor dem Handle-Aufbau gesetzt -> Start-URL
             };
+            // P21: MIME-Typ-Eingriff ("Unknown content type" -> Rohtext) ist
+            // ein View-Schalter; standardmaessig AN, SERVO_MIME=0 schaltet ab.
+            _webView.MimeRetypeEnabled = Environment.GetEnvironmentVariable("SERVO_MIME") != "0";
             if (two)
             {
                 // Zwei unabhaengige Views (P8): je ein Control in den Split-Paneelen,
