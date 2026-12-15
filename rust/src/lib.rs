@@ -1412,8 +1412,19 @@ impl ServoWebView {
 thread_local! {
     /// Die eine Servo-Instanz dieses Threads (UI-Thread-Konvention wie bei
     /// allen Exporten); alle `ServoWebView`-Handles teilen sie als Rc-Klon.
-    static SHARED_SERVO: std::cell::OnceCell<Servo> = const { std::cell::OnceCell::new() };
+    /// Der Slot haelt zusaetzlich zu den Handle-Klonen einen starken Anker —
+    /// `servo_webview_shutdown` gibt ihn frei, damit der Kern nicht alle
+    /// Views ueberlebt (sonst drehen Servos Threads beim Prozess-Exit weiter
+    /// und ExitProcess haengt in der DLL-Abmeldung fest).
+    static SHARED_SERVO: std::cell::RefCell<Option<Servo>> =
+        const { std::cell::RefCell::new(None) };
 }
+
+/// Merkt, dass in diesem Prozess schon einmal ein Servo gebaut wurde. Servos
+/// globale `Opts` vertragen genau ein `build()` pro Prozess; nach einem
+/// `servo_webview_shutdown` kann daher kein neuer View mehr entstehen.
+static SERVO_BUILT: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// Prozessweiter WebGPU-Schalter (Servos Pref `dom_webgpu_enabled` ist
 /// global). Er wirkt auf zwei Wegen: vor dem ersten `servo_webview_create` ueber die
@@ -1512,10 +1523,16 @@ fn sync_flag_statics(name: &str, value: &PrefValue) {
 /// Liefert die prozess-weit einzige Servo-Instanz und baut sie beim ersten
 /// Aufruf. Ein zweites `ServoBuilder::build()` panics in Servos globalem
 /// `Opts`-OnceLock (`Already initialized`), daher teilen sich alle Views
-/// diese Instanz; `Drop` des Kerns laeuft erst beim letzten Handle.
+/// diese Instanz; `Drop` des Kerns laeuft erst beim letzten Handle — und
+/// nur, wenn der Anker-Slot leer ist (`servo_webview_shutdown`).
 fn shared_servo() -> Servo {
     SHARED_SERVO.with(|cell| {
-        cell.get_or_init(|| {
+        let mut slot = cell.borrow_mut();
+        if slot.is_none() {
+            assert!(
+                !SERVO_BUILT.load(std::sync::atomic::Ordering::SeqCst),
+                "Servo wurde per shutdown abgeschlossen: in diesem Prozess ist kein neuer View moeglich"
+            );
             // Der Builder setzt beim build() die globalen Preferences (und
             // wuerde sie sonst zurueck auf Standard drehen), also muessen die
             // Schalter hier mitgegeben werden.
@@ -1550,9 +1567,11 @@ fn shared_servo() -> Servo {
                     ..Default::default()
                 });
             }
-            builder.build()
-        })
-        .clone()
+            let built = builder.build();
+            SERVO_BUILT.store(true, std::sync::atomic::Ordering::SeqCst);
+            *slot = Some(built);
+        }
+        slot.as_ref().unwrap().clone()
     })
 }
 
@@ -1604,6 +1623,33 @@ pub extern "C" fn servo_webview_destroy(handle: *mut ServoWebView) {
     }));
 }
 
+/// Laesst die prozessweite Anker-Referenz auf Servo los (den Inhalt des
+/// `SHARED_SERVO`-Cells), damit Servos Lebenszeit ausschliesslich von den
+/// WebView-Handles abhaengt: der Kern faellt dann beim Drop des letzten
+/// Views und `ServoInner::Drop` laeuft seinen Exit-Handshake mit samtlichen
+/// Threads (Constellation, Storage, Media, tokio) auf diesem Thread aus —
+/// der Prozess kann danach sauber ExitProcess erreichen, ohne Haengsleichen
+/// zu hinterlassen. Idempotent; waehrend noch Views leben, ist der Aufruf
+/// folgenlos (deren Rc-Klone halten den Kern). Nach einem Shutdown mit
+/// leerem Stand ist kein neues `servo_webview_create` moeglich (Servos
+/// globales `Opts` vertraegt genau ein `build()` pro Prozess); der Versuch
+/// panikt mit klarer Meldung und haelt als Fehlercode fest.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_shutdown() -> i32 {
+    let result = panic::catch_unwind(AssertUnwindSafe(|| {
+        // Erst innerhalb des TLS den Wert holen, dann ausserhalb droppen:
+        // ServoInner::Drop spinnt die Eventloop; dabei aufgerufene Exporte
+        // sollen den Cell nicht belegt vorfinden.
+        let anchor = SHARED_SERVO.with(|cell| cell.borrow_mut().take());
+        drop(anchor);
+    }));
+    if result.is_ok() {
+        0
+    } else {
+        1
+    }
+}
+
 /// Prozessweiter Schalter fuer WebGPU (Servos Pref `dom_webgpu_enabled`;
 /// programmatischer Key = Feldname, in der servoshell-CLI als
 /// `--pref dom.webgpu.enabled` zugaenglich — Punkte stehen fuer Unterstriche);
@@ -1621,7 +1667,7 @@ pub extern "C" fn servo_webview_set_webgpu(enabled: i32) -> i32 {
     // globalen Preferences sonst auf seinen Builder-Stand zuruecksetzen.
     let _ = panic::catch_unwind(AssertUnwindSafe(|| {
         SHARED_SERVO.with(|cell| {
-            if let Some(servo) = cell.get() {
+            if let Some(servo) = cell.borrow().clone() {
                 // Pref-Namen sind bei Servo die Feldnamen der Preferences-
                 // Struktur (kein Punktstil wie in der servoshell-CLI).
                 servo.set_preference("dom_webgpu_enabled", PrefValue::Bool(on));
@@ -1648,7 +1694,7 @@ pub extern "C" fn servo_webview_set_indexeddb(enabled: i32) -> i32 {
     INDEXEDDB_ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
     let _ = panic::catch_unwind(AssertUnwindSafe(|| {
         SHARED_SERVO.with(|cell| {
-            if let Some(servo) = cell.get() {
+            if let Some(servo) = cell.borrow().clone() {
                 servo.set_preference("dom_indexeddb_enabled", PrefValue::Bool(on));
             }
         });
@@ -1670,7 +1716,7 @@ pub extern "C" fn servo_webview_set_intersection_observer(enabled: i32) -> i32 {
     IO_ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
     let _ = panic::catch_unwind(AssertUnwindSafe(|| {
         SHARED_SERVO.with(|cell| {
-            if let Some(servo) = cell.get() {
+            if let Some(servo) = cell.borrow().clone() {
                 servo.set_preference(
                     "dom_intersection_observer_enabled",
                     PrefValue::Bool(on),
@@ -1744,7 +1790,7 @@ pub unsafe extern "C" fn servo_webview_set_pref(
     }
     drop(overrides);
     let applied = panic::catch_unwind(AssertUnwindSafe(|| {
-        SHARED_SERVO.with(|cell| match cell.get() {
+        SHARED_SERVO.with(|cell| match cell.borrow().clone() {
             Some(servo) => servo.set_preference(name_str, parsed.clone()),
             None => {
                 // Vor dem build(): direkt in die globalen Preferences
@@ -1863,7 +1909,7 @@ pub unsafe extern "C" fn servo_webview_set_storage_dir(path: *const c_char) -> i
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .replace(dir);
-    if SHARED_SERVO.with(|cell| cell.get().is_some()) {
+    if SHARED_SERVO.with(|cell| cell.borrow().is_some()) {
         return 3;
     }
     0
