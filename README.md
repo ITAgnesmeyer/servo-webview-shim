@@ -190,6 +190,22 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   Ohne die SVG-Eigenschaften erben Bedienelemente des ARD-/tagesschau-Players
   (`pointer-events: all` in `none`-Containern) das `none` und sind nicht
   trafbar (P20).
+- Content-Typen: Servo kennt als Text nur `text/plain` und `text/vtt`; was der
+  Server sonst als Text liefert (`text/markdown` aus der GitHub-Doku, CSV,
+  YAML, Logs …), zeigt Servo als „Unknown content type"-Fallbackseite. Der Shim
+  greift deshalb bei Dokument-Lasten ein, deren URL-Endung auf eine Regel passt:
+  Er ruft die URL auf einem eigenen Thread vor und liefert sie als `text/plain`
+  (oder den Zieltyp der Regel) an Servo um, aber nur, wenn der gelieferte Typ
+  Servo wirklich unverstanden ließe — sonst lässt er Servo selbst laden.
+  Eingebaute Defaults: `.md`, `.markdown`, `.csv`, `.tsv`, `.yaml`, `.yml`,
+  `.log`, `.ini`, `.toml`; der Host ergänzt Regeln per
+  `ServoWebViewControl.AddMimeRule` und schaltet Defaults/Eingriff über
+  `MimeDefaultsEnabled`/`MimeRetypeEnabled` (im Beispiel standardmäßig an,
+  `SERVO_MIME=0` aus). Grenzen: Auslöser ist die URL-Endung (den Typ kennt man
+  vor dem Request nicht), Nur-GET-Navigationen im Hauptrahmen, der Vorabruf führt
+  nur die Cookie-Zeile der Anfrage mit, tauscht aber keinen Vorrat mit Servo —
+  bei Fehler, Redirect-Kette ohne Ziel, mehr als
+  8 MiB Body oder unklarer Kodierung wird durchgelassen (P21).
 - Persistente Profile: Mit `ServoWebViewControl.StorageDirectory` bzw.
   `servo_webview_set_storage_dir` setzt der Host Servos
   `Opts.storage_directory` — IndexedDB, Web Storage, Cookies und Caches

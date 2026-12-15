@@ -57,6 +57,11 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 | `servo_webview_set_eval_callback(handle, cb, user_data) -> int` | Registriert den Ergebnis-Callback `cb(user_data, eval_id, ok, json)`; `json` (UTF-8-Payload, siehe „JS-Auswertung") ist **nur während des Callbacks** gültig (`NULL` = abmelden, nachlaufende Ergebnisse werden verworfen). `0` = OK. |
 | `servo_webview_add_user_script(handle, source) -> u32` | UserScript eintragen, das in jedes **neu ladende** Dokument injiziert wird (ab der nächsten Navigation, wie WebView2). Rückgabe = Id (`>= 1`; `0` = abgelehnt). Das Message-Kanal-Brückenskript hängt der Shim selbst schon bei `create` an. |
 | `servo_webview_remove_user_script(handle, id) -> int` | Eingetragenes UserScript entfernen (ab der nächsten Navigation). `0` = OK, `-2` = unbekannte Id. |
+ | `servo_webview_set_mime_retype(handle, enabled) -> int` | Master-Schalter des MIME-Typ-Eingriffs (P21) für diese View: `1` = an (Default), `0` = aus; wirkt ab der nächsten Navigation. `0` = OK, `-3` = Handle null. |
+ | `servo_webview_set_mime_defaults(handle, enabled) -> int` | An/Aus der eingebauten Endungs-Defaults (`.md`, `.markdown`, `.csv`, `.tsv`, `.yaml`, `.yml`, `.log`, `.ini`, `.toml` → `text/plain`). Aus lässt nur die Host-Regeln. `0` = OK, `-3` = Handle null. |
+ | `servo_webview_add_mime_rule(handle, suffix, target) -> u64` | Eigene Regel: URL-Endung (muss mit `.` beginnen, case-insensitive) → Zieltyp (`NULL`/leer = `text/plain`; erlaubt sind nur Servo-verdauliche Typen). Rückgabe = Id (`>= 1`), `0` = abgelehnt. |
+ | `servo_webview_remove_mime_rule(handle, id) -> int` | Regel per Id entfernen. `0` = entfernt, `1` = unbekannt, `-3` = Handle null. |
+ | `servo_webview_clear_mime_rules(handle) -> int` | Alle Host-Regeln löschen (die Defaults bleiben, sofern nicht per `set_mime_defaults` aus). `0` = OK. |
 
 ## Kontextmenü (Rechtsklick)
 
@@ -321,6 +326,64 @@ bool/i64/u64/f64/String werden unterstützt — die eine Array-Pref
 (`[f64; 4]`) wird mit Typfehler abgewiesen. Ob eine so aktivierte API
 funktioniert, bleibt Servos „experimentell“-Urteil: das ist ein Hebel zum
 Experimentieren, keine Kompatibilitätszusage.
+
+## MIME-Typ-Eingriff (Rohtext statt „Unknown content type")
+
+Servo klassifiziert gelieferte Content-Typen gegen eine feste Liste und kennt
+als **Text** nur `text/plain` und `text/vtt` (`components/shared/net/
+mime_classifier.rs`); ein `text/markdown` von der „Als Markdown anzeigen"-
+Funktion der GitHub-Doku (wie CSV, YAML oder Logs) landet deshalb auf der
+Fallbackseite „Unknown content type (…)". Das kann man ohne Kernänderung auf
+der Embedder-Seite lösen: `WebViewDelegate::load_web_resource` läuft bei jedem
+HTTP-Load, und `WebResourceLoad::intercept(WebResourceResponse)` ersetzt
+Status, Header — also auch den `Content-Type` — und Body; eine unbeantwortet
+gelassene Last beantwortet ihren Drop selbst mit `DoNotIntercept`, Durchlassen
+ist also kostenlos und servo-seitig unversioniert vorgesehen.
+
+Der Shim nutzt den Haken für eine **Regel-Tabelle nach URL-Endung**:
+
+- Eingebaute Defaults (abschaltbar): `.md`, `.markdown`, `.csv`, `.tsv`,
+  `.yaml`, `.yml`, `.log`, `.ini`, `.toml` → Zieltyp `text/plain`.
+- Der Host legt eigene Regeln dazu (`servo_webview_add_mime_rule`), auch mit
+  anderem Zieltyp; als Zieltypen sind nur Servo-verdauliche Typen erlaubt
+  (`text/plain`, `text/html`, `text/xml`, `application/xml`,
+  `application/json`, `text/css`).
+
+Passt eine Dokument-Last (nur `GET`, nur Hauptnavigation/Popup, nur
+`http`/`https`, keine Unter-Ressource) auf eine Regel **und** wäre ihr
+gelieferter Typ für Servo unverstanden, beantwortet der Shim die Last mit dem
+Zieltyp; sonst lässt er Servo selbst laden. Weil die Last nicht `Send` ist,
+parkt sie der Delegate in einer Map auf dem Host-Thread; ein eigener Worker-
+Thread (HTTP/1.1 auf `rustls` mit System-Roots plus `webpki-roots`, gzip/
+deflate über `flate2`, 8 s Gesamtbudget, folgt bis zu 3 Redirects) ruft die
+URL vor und liefert Status/Typ/Body; beantwortet wird im nächsten `pump`-Tick,
+nichts blockiert den Event-Loop. Ausstiegsgründe (dann Durchlassen):
+Abruffehler, nicht-2xx nach Redirects, Body über 8 MiB, `Content-Encoding`
+`br`/`zstd`/`compress`, oder der gelieferte Typ ist für Servo ohnehin verdaulich
+(html/xhtml/`+xml`/css/plain/vtt/js/json/font/Bild/Media) — den Typ erfährt der
+Shim aber erst durch den Vorabruf, also folgt dann ein zweiter Load durch Servo
+selbst (Nebeneffekt im Server-Log; das Ergebnis bleibt korrekt).
+
+- `servo_webview_set_mime_retype(handle, 1|0)`: Master-Schalter je View
+  (Default an), wirkt ab der nächsten Navigation.
+- `servo_webview_set_mime_defaults(handle, 1|0)`: Defaults an/aus.
+- `servo_webview_add_mime_rule(handle, suffix, target)` → Id (`0` = abgelehnt),
+  `servo_webview_remove_mime_rule` (`0`/`1`/`-3`), `servo_webview_clear_mime_rules`.
+
+Im WinForms-Control entsprechen `ServoWebViewControl.MimeRetypeEnabled` und
+`MimeDefaultsEnabled` (dürfen schon vor der Erzeugung gesetzt werden und werden
+dann beim Verdrahten nachgetragen), `AddMimeRule`/`RemoveMimeRule`/
+`ClearMimeRules`; das Beispiel hält den Eingriff standardmäßig an,
+`SERVO_MIME=0` schaltet ihn ab.
+
+Grenzen der Bauart: Auslöser ist die URL-Endung — den gelieferten Typ kennt man
+erst nach dem Vorabruf; Endungen ohne Punkt am Dokument trifft keine Regel
+(GitHub-Doku-URLs ohne `.md` senden ohnehin keinen Typ, und dann sniffet Servo
+selbst auf `text/plain`). Und der Vorabruf führt nur
+die Cookie-Zeile der Originalanfrage mit, tauscht aber keinen Vorrat mit Servo
+— bei Fehler oder Redirect-Kette ohne Ziel wird deshalb lieber durchgelassen
+als falsch umbenannt (Login-geschützte Rohtexte erscheinen also weiterhin als
+Servo-Fallbackseite, aber nicht kaputter).
 
 ## Persistente Profile (`storage_directory`)
 

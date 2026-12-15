@@ -862,7 +862,7 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   eher Erwartungshaltung als Risiko; theoretisch kann eine Seite, die auf Servos
   `false`-Default gebaut hat, anders aussehen.
 
-## P21 - MIME-Typ-Eingriff: Rohtext statt „Unknown content type" 🟨
+## P21 - MIME-Typ-Eingriff: Rohtext statt „Unknown content type" ✅
 
 - **Motivation (Nutzerbericht, Dez 2026):** `docs.github.com/.../what-is-github`
   hat das Menü „Markdown kopieren" / „Als Markdown anzeigen". Firefox zeigt das
@@ -925,6 +925,30 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   3. Test und Doku: Harness gegen einen lokalen Server (text/markdown,
      text/plain, text/html) und gegen die echte GitHub-Doku-URL; A/B mit und ohne
      Schalter; README-Schaltertabelle, `docs/embedding.md`, Gesamt-Doku.
+- **Umsetzung und Test (Dez 2026):** Rust: Modul `mime_retype` in
+  `rust/src/lib.rs`: Regel-Tabelle (Defaults + Host-Regeln mit Id),
+  Delegate-Haken `load_web_resource` (nur GET, Hauptrahmen,
+  `Destination::Document | Frame`, http/https, Endung passt), Park-Map auf dem
+  Host-Thread (Last ist nicht `Send`; max. 64 Entries, 20 s alt), Worker-Thread
+  mit eigenem HTTP/1.1-Client (`rustls` + `rustls-native-certs` +
+  `webpki-roots`, `flate2`; 8 s Gesamtbudget, folgt bis zu 3 Redirects);
+  Antwort im `pump`-Tick, Durchlassen per Drop. Der Verdaulichkeits-Check läuft
+  nach dem Vorabruf — ist der Typ für Servo ohnehin genießbar, lädt Servo
+  ein zweites Mal (Nebeneffekt im Server-Log, Ergebnis korrekt). Exporte:
+  `servo_webview_set_mime_retype`, `servo_webview_set_mime_defaults`,
+  `servo_webview_add_mime_rule` (Id >= 1, 0 = abgelehnt),
+  `servo_webview_remove_mime_rule` (0/1/-3), `servo_webview_clear_mime_rules`.
+  .NET: `ServoWebViewControl.MimeRetypeEnabled`/`MimeDefaultsEnabled`
+  (View-Schalter, dürfen schon vor der Erzeugung gesetzt werden und werden beim
+  Verdrahten nachgetragen), `AddMimeRule`/`RemoveMimeRule`/`ClearMimeRules`;
+  Beispiel: Default an, `SERVO_MIME=0` schaltet ab.
+  Harness (lokaler MIME-Server, feste Routen): `.md` mit `text/markdown` und
+  `.md`-Endung mit exotischem Typ → Rohtext; `text/plain` und `text/html` →
+  unverändert; `.mdblock` (Endung ohne Regel) → Servo-Fallback. A/B: mit
+  Eingriff Rohtext, ohne Eingriff in beiden `.md`-Fällen
+  „Unknown content type“. Live: `docs.github.com/.../what-is-github.md` zeigt
+  den Markdown-Rohtext, `https://example.com/` unverändert. Grenzen in
+  `docs/embedding.md`.
 
 ## Gesamt-Doku nach Abschluss ✅
 
@@ -970,4 +994,9 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   `servo_webview_set_svg_properties` bzw.
   `ServoWebViewControl.CssSvgPropertiesEnabled` prozessweit an; die
   ARD-/tagesschau-Bedienleiste ist damit trafbar; Grenzen in
-  `docs/embedding.md`).
+  `docs/embedding.md`),
+  P21 ✅ (MIME-Typ-Eingriff: Rohtext statt „Unknown content type“ bei
+  Dokumenten mit bekannter Endung via `load_web_resource`-Interception;
+  Schalter `servo_webview_set_mime_retype`/`..._set_mime_defaults` und
+  `ServoWebViewControl.MimeRetypeEnabled`/`MimeDefaultsEnabled`, eigene Regeln
+  per `servo_webview_add_mime_rule`; Grenzen in `docs/embedding.md`).
