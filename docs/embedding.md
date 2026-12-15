@@ -58,7 +58,7 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 | `servo_webview_add_user_script(handle, source) -> u32` | UserScript eintragen, das in jedes **neu ladende** Dokument injiziert wird (ab der nächsten Navigation, wie WebView2). Rückgabe = Id (`>= 1`; `0` = abgelehnt). Das Message-Kanal-Brückenskript hängt der Shim selbst schon bei `create` an. |
 | `servo_webview_remove_user_script(handle, id) -> int` | Eingetragenes UserScript entfernen (ab der nächsten Navigation). `0` = OK, `-2` = unbekannte Id. |
  | `servo_webview_set_mime_retype(handle, enabled) -> int` | Master-Schalter des MIME-Typ-Eingriffs (P21) für diese View: `1` = an (Default), `0` = aus; wirkt ab der nächsten Navigation. `0` = OK, `-3` = Handle null. |
- | `servo_webview_set_mime_defaults(handle, enabled) -> int` | An/Aus der eingebauten Endungs-Defaults (`.md`, `.markdown`, `.csv`, `.tsv`, `.yaml`, `.yml`, `.log`, `.ini`, `.toml` → `text/plain`). Aus lässt nur die Host-Regeln. `0` = OK, `-3` = Handle null. |
+ | `servo_webview_set_mime_defaults(handle, enabled) -> int` | An/Aus der eingebauten Defaults (P21, in P22 verbreitert): 51 Endungen mit text/*-Typen, die Servo nicht versteht (aus der MimeTypeExtension-Registry, u. a. `.md`, `.csv`, `.tsv`, `.yaml`, `.log`, `.rtx`, `.ics`), und die Query-Muster `?displayMode=plain`/`?plain=1` → `text/plain`. Aus lässt nur die Host-Regeln. `0` = OK, `-3` = Handle null. |
  | `servo_webview_add_mime_rule(handle, suffix, target) -> u64` | Eigene Regel: URL-Endung (muss mit `.` beginnen, case-insensitive) → Zieltyp (`NULL`/leer = `text/plain`; erlaubt sind nur Servo-verdauliche Typen). Rückgabe = Id (`>= 1`), `0` = abgelehnt. |
  | `servo_webview_remove_mime_rule(handle, id) -> int` | Regel per Id entfernen. `0` = entfernt, `1` = unbekannt, `-3` = Handle null. |
  | `servo_webview_clear_mime_rules(handle) -> int` | Alle Host-Regeln löschen (die Defaults bleiben, sofern nicht per `set_mime_defaults` aus). `0` = OK. |
@@ -340,10 +340,19 @@ Status, Header — also auch den `Content-Type` — und Body; eine unbeantwortet
 gelassene Last beantwortet ihren Drop selbst mit `DoNotIntercept`, Durchlassen
 ist also kostenlos und servo-seitig unversioniert vorgesehen.
 
-Der Shim nutzt den Haken für eine **Regel-Tabelle nach URL-Endung**:
+Der Shim nutzt den Haken für eine **Regel-Tabelle nach URL-Endung und
+Query-Muster**:
 
-- Eingebaute Defaults (abschaltbar): `.md`, `.markdown`, `.csv`, `.tsv`,
-  `.yaml`, `.yml`, `.log`, `.ini`, `.toml` → Zieltyp `text/plain`.
+- Eingebaute Defaults (abschaltbar; P21, in P22 verbreitert): die 51 Endungen
+  der MimeTypeExtension-Registry (MIT, https://github.com/ITAgnesmeyer/MimeTypeExtension,
+  vendoriert unter `rust/vendor/mimetypes/`, generiert mit
+  `rust/tools/gen_mime_defaults.ps1`), deren text/*-Typ Servo nicht selbst
+  versteht — darunter `.md`, `.markdown`, `.csv`, `.tsv`, `.yaml`, `.yml`,
+  `.log`, `.ini`, `.toml`, `.rtx`, `.ics`, `.vcf` — sowie die Query-Muster
+  `?displayMode=plain` (Klickpfad „Als Markdown anzeigen" der GitHub-Doku) und
+  `?plain=1` (github.com-Rohansicht); alle mit Zieltyp `text/plain`. Das
+  Query-Muster ist nur der Auslöser — der Verdaulichkeits-Check nach dem
+  Vorabruf hält HTML-Seiten mit solchen Parametern weiterhin unangetastet.
 - Der Host legt eigene Regeln dazu (`servo_webview_add_mime_rule`), auch mit
   anderem Zieltyp; als Zieltypen sind nur Servo-verdauliche Typen erlaubt
   (`text/plain`, `text/html`, `text/xml`, `application/xml`,
@@ -376,10 +385,11 @@ dann beim Verdrahten nachgetragen), `AddMimeRule`/`RemoveMimeRule`/
 `ClearMimeRules`; das Beispiel hält den Eingriff standardmäßig an,
 `SERVO_MIME=0` schaltet ihn ab.
 
-Grenzen der Bauart: Auslöser ist die URL-Endung — den gelieferten Typ kennt man
-erst nach dem Vorabruf; Endungen ohne Punkt am Dokument trifft keine Regel
-(GitHub-Doku-URLs ohne `.md` senden ohnehin keinen Typ, und dann sniffet Servo
-selbst auf `text/plain`). Und der Vorabruf führt nur
+Grenzen der Bauart: Auslöser ist die URL-Endung oder ein Query-Muster — den
+gelieferten Typ kennt man erst nach dem Vorabruf; was von beidem nicht getroffen
+wird, bleibt Servo selbst überlassen (das Klick-Ziel der GitHub-Doku heißt
+übrigens `/api/article/body?pathname=…&displayMode=plain` und trifft über das
+Muster). Und der Vorabruf führt nur
 die Cookie-Zeile der Originalanfrage mit, tauscht aber keinen Vorrat mit Servo
 — bei Fehler oder Redirect-Kette ohne Ziel wird deshalb lieber durchgelassen
 als falsch umbenannt (Login-geschützte Rohtexte erscheinen also weiterhin als

@@ -2229,8 +2229,11 @@ namespace ServoWebView
         }
 
         /// <summary>
-        /// An/Aus der eingebauten Default-Regeln (P21): .md, .markdown, .csv,
-        /// .tsv, .yaml, .yml, .log, .ini, .toml -> text/plain. Aus laesst nur
+        /// An/Aus der eingebauten Defaults (P21, in P22 verbreitert): 51 Endungen
+        /// mit text/*-Typen, die Servo nicht versteht (aus der MimeTypeExtension-
+        /// Registry, u. a. .md, .markdown, .csv, .tsv, .yaml, .yml, .log, .ini,
+        /// .toml, .rtx, .ics), sowie die Query-Muster ?displayMode=plain und
+        /// ?plain=1 -&gt; text/plain. Aus laesst nur
         /// die eigenen Regeln (<see cref="AddMimeRule"/>). Darf auch schon vor
         /// der Erzeugung gesetzt werden.
         /// </summary>

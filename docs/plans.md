@@ -950,7 +950,7 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   den Markdown-Rohtext, `https://example.com/` unverändert. Grenzen in
   `docs/embedding.md`.
 
-## P22 - Trefferquellen verbreitern: Query-Muster + Endungs-Registry (Nutzerbericht zu P21)
+## P22 - Trefferquellen verbreitern: Query-Muster + Endungs-Registry (Nutzerbericht zu P21) ✅
 
 - **Motivation (Nutzerbericht, Dez 2026):** Der Klickpfad „Als Markdown
   anzeigen" in der GitHub-Doku erzeugt keine `.md`-URL, sondern
@@ -1000,6 +1000,22 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
      `docs.github.com/.../hello-world?displayMode=plain`; README und
      `docs/embedding.md` auf die 51 Defaults + Query-Muster aktualisieren,
      MIT-Attribution.
+- **Ergebnis (Dez 2026):** Harness gegen Mock-Server grün: neue Registry-Endung
+  `.rtx` (`text/richtext`) und `.ics` (`text/calendar`) → Rohtext; Query-Treffer
+  `?displayMode=plain` und `?plain=1` (gelieferter Typ `text/markdown`) →
+  Rohtext; HTML-Kontrolle mit `?plain=1` bleibt unverändert gerendert
+  (Durchlassen, Gate „Typ verdaulich" greift vor dem Umbenennen); `.rtx`-URL mit
+  Binär-Körper bleibt Fallbackseite (Text-Gate hält); `MimeDefaultsEnabled=false`
+  deaktiviert die neuen Treffer wieder. Feldaufklärung: Das Klick-Ziel der
+  GitHub-Doku ist nicht die Seiten-URL selbst, sondern
+  `/api/article/body?pathname=…&displayMode=plain` (die Dokumentseite kündigt es
+  mit `<link rel="alternate" type="text/markdown">` an); live zeigt der Shim dort
+  jetzt den Rohtext statt „Unknown content type". Randbefund beim Live-Test:
+  Die normale Dokumentseite (ohne `pathname`-Endpunkt) antwortet Servo
+  aktuell mit GitHubs „Ooops"-Fehlerseite - identisch mit ausgeschaltetem
+  Eingriff (`SERVO_MIME=0`), also eine Servo↔CDN-Edge-Baustelle, keine
+  P22-Wirkung. Generator liefert 51 Endungen
+  (`rust/src/mime_defaults.gen.rs`); Query-Paare in `DEFAULT_QUERY_FLAGS`.
 
 ## Gesamt-Doku nach Abschluss ✅
 
