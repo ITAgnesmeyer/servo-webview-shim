@@ -98,8 +98,10 @@ dotnet build
 bin\Debug\net10.0-windows\ServoWebViewExample.exe
 ```
 
-Die Beispiel-App übernimmt die Shim-DLL automatisch in ihren Output-Ordner und
-findet das GStreamer-Runtime über `SERVO_ROOT` bzw. die Ordner-Konvention.
+Die Beispiel-App übernimmt die Shim-DLL automatisch in ihren Output-Ordner —
+aber nur beim Bauen: nach jedem `rust/build.ps1` also erneut `dotnet build`
+ausführen, sonst läuft sie mit der alten DLL weiter. Sie findet das
+GStreamer-Runtime über `SERVO_ROOT` bzw. die Ordner-Konvention.
 
 Andere Startseite: `ServoWebViewExample.exe https://example.com` oder
 `$env:SERVO_EXAMPLE_URL`. `--two` zeigt zwei unabhängige Views im selben

@@ -1016,6 +1016,13 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   Eingriff (`SERVO_MIME=0`), also eine Servo↔CDN-Edge-Baustelle, keine
   P22-Wirkung. Generator liefert 51 Endungen
   (`rust/src/mime_defaults.gen.rs`); Query-Paare in `DEFAULT_QUERY_FLAGS`.
+- **Nachtrag (Nutzerbericht, zweiter Anschein):** Der Nutzer sah den Fehler
+  weiterhin - Ursache war nicht der Code, sondern eine **veraltete Beispiel-DLL**:
+  das Beispiel kopiert `servo_webview_shim.dll` nur beim `dotnet build` in seinen
+  Output-Ordner, sein Build lief aber vor dem P22-`build.ps1`. Nach erneutem
+  `dotnet build` ist der gemeldete Klickpfad
+  `/api/article/body?pathname=/de&displayMode=plain` (200, `text/markdown`) live
+  grün: Rohtext statt Fallbackseite. README-Bauhinweis entsprechend ergänzt.
 
 ## Gesamt-Doku nach Abschluss ✅
 
