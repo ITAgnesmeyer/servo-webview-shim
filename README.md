@@ -140,7 +140,10 @@ New-Item -ItemType Junction -Path D:\dev\servo -Target D:\anderswo\servo
 3. [`dotnet/ServoWebView/NativeServo.cs`](dotnet/ServoWebView/NativeServo.cs)
    als P/Invoke-Vorlage nehmen und [`docs/embedding.md`](docs/embedding.md) beachten —
    insbesondere: alle Aufrufe vom UI-Thread, physische Pixel, `pump` periodisch
-   aufrufen, Start-URL über `create` (nicht über `load_url`) übergeben.
+   aufrufen, Start-URL über `create` (nicht über `load_url`) übergeben., und nach
+   dem letzten `destroy` einmal `servo_webview_shutdown` aufrufen, damit Servos
+   Threads vor dem Prozess-Exit sauber enden (sonst bleiben sie beim
+   `ExitProcess` hängen).
    Unter WinForms geht's kürzer: auf das Projekt `dotnet/ServoWebView`
    verweisen (ProjectReference; später als NuGet-Paket `ServoWebView`, siehe
    `docs/plans.md` P10) und das `ServoWebViewControl` platzieren — alles
@@ -210,7 +213,11 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   Animation oder frischer Eingabe, 60 ms im Idle (`servo_webview_animating`).
 - Multi-WebView pro Prozess: Alle Handles teilen die eine Servo-Instanz
   (Servos globale `Opts` vertragen nur ein `build()`); getestet mit
-  `ServoWebViewExample.exe --two` (zwei Views, eine schließbar).
+  `ServoWebViewExample.exe --two` (zwei Views, eine schließbar). Damit
+  Servos Threads vor dem Prozess-Exit enden (sonst Hängsleiche), gibt
+  `servo_webview_shutdown` nach dem letzten `destroy` die Anker-Referenz
+  frei und Servos Exit-Handshake läuft; das `ServoWebViewControl` erledigt
+  das über einen Handle-Zähler selbst.
 - Tastatur/IME: Sondertasten per VK-Tabelle, Zeichen als Commit; Auto-Wiederholung
   (`event.repeat`) und IME-Komposition (`WM_IME_COMPOSITION` → Update/Commit/
   Dismissed) sind gebridgt — der IME-Pfad ist mangels installierter fernöstlicher

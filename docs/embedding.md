@@ -10,7 +10,8 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 | Funktion | Bedeutung |
 |---|---|
 | `servo_webview_create(hwnd, w, h, scale, url) -> handle` | Erzeugt ein WebView auf dem gegebenen `HWND`; die Servo-Instanz selbst wird pro Prozess nur einmal gebaut und von allen Handles geteilt. `url` darf `NULL` sein. Bei Fehler `NULL`. |
-| `servo_webview_destroy(handle)` | WebView herunterfahren und Speicher freigeben; die geteilte Servo-Instanz fährt erst beim letzten Handle herunter. |
+| `servo_webview_destroy(handle)` | WebView herunterfahren und Speicher freigeben; die geteilte Servo-Instanz fährt erst beim letzten Handle zusammen mit `servo_webview_shutdown` herunter. |
+| `servo_webview_shutdown() -> int` | Gibt den prozessweiten Anker des Shims auf die geteilte Servo-Instanz frei; ist das letzte Handle vorher weg, läuft Servos Exit-Handshake (alle Threads enden sauber) **vor** `ExitProcess` — ohne diesen Aufruf bleiben die Servo-Threads beim Beenden hängen (Hängsleiche im Taskmanager). Idempotent, `0` = OK. Danach ist kein neues `create` in diesem Prozess möglich. |
 | `servo_webview_set_webgpu(enabled) -> int` | Prozessweiter WebGPU-Schalter (Servo-Pref `dom_webgpu_enabled`), kein Handle-Argument: `1` = an. Vor dem ersten `create` gesetzt wirkt er beim Start, danach sofort für neue Dokumente (siehe Abschnitt „WebGPU“). `0` = OK. |
 | `servo_webview_set_indexeddb(enabled) -> int` | Prozessweiter IndexedDB-Schalter (Servo-Pref `dom_indexeddb_enabled`), kein Handle-Argument: `1` = an. Timing wie `set_webgpu`, aber ohne Cargo-Feature (Implementierung immer einkompiliert); siehe Abschnitt „Web-Kompatibilität“. `0` = OK. |
 | `servo_webview_set_intersection_observer(enabled) -> int` | Prozessweiter IntersectionObserver-Schalter (Servo-Pref `dom_intersection_observer_enabled`), `1` = an; betrifft die Exponierung der Schnittstelle (siehe „Web-Kompatibilität“). `0` = OK. |
@@ -348,9 +349,15 @@ von allen Handles als `Rc`-Klon geteilt — ein zweites `ServoBuilder::build()`
 panics in Servos globalem `Opts`-OnceLock. Jedes Handle bringt seinen eigenen
 `WindowRenderingContext` (eigene GL-Contexte pro `HWND`) und seinen eigenen
 Delegate/Callbacks mit; Input, Rendering und Events laufen daher pro View
-unabhängig. `servo_webview_destroy` fährt nur das WebView herunter, der Kern
-erst beim letzten Handle (`Drop` des geteilten `Rc`). Das Beispiel zeigt das
-mit `ServoWebViewExample.exe --two` (zwei Views im `SplitContainer`).
+unabhängig. `servo_webview_destroy` fährt nur das WebView herunter; der Kern
+hängt zusätzlich an einer Anker-Referenz im Shim-Slot, die erst
+`servo_webview_shutdown` freigibt (einmal nach dem letzten `destroy`
+aufrufen). Dann erst läuft Servos Exit-Handshake (`Drop` des geteilten `Rc`
+mit Spin auf dem UI-Thread) und alle Threads enden **vor** `ExitProcess`;
+ohne den Aufruf blieben sie beim Beenden alive und blockierten die
+DLL-Abmeldung (Hängsleiche im Taskmanager). Das Beispiel zeigt das
+mit `ServoWebViewExample.exe --two` (zwei Views im `SplitContainer`); das
+`ServoWebViewControl` zählt die Handles und ruft den Shutdown selbst.
 
 ## Link-Hover (Status-Text)
 
@@ -579,6 +586,8 @@ Prozessstart: GStreamer-bin in PATH (falls Feature media-gstreamer)
   -> pump in einer Schleife (Timer, vsync o. ä.)
   -> Eingabe-/Geometrie-Events bei Bedarf
   -> servo_webview_destroy (vor dem Schliessen des Fensters)
+   -> servo_webview_shutdown (nach dem letzten destroy, damit Servos Threads
+      vor ExitProcess enden)
 ```
 
 ## Warum die Start-URL über `create` läuft
