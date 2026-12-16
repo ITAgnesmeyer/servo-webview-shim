@@ -1136,7 +1136,12 @@ const WEBVIEW_BRIDGE_SCRIPT: &str = r#"
 /// spaeter eingefuegte oder umgehaengte Nodes ab; ein Attributs-Bump am
 /// Eltern-`<svg>` (`data-servo-shim-bump`) stellt die Neu-Rasterisierung
 /// sicher, falls das `<defs>` bereits existierte (children_changed an einem
-/// tieferen Node invalidiert Servos SVG-Cache nicht).
+/// tieferen Node invalidiert Servos SVG-Cache nicht). Auf Seiten mit
+/// React-Wasserzeichen (`__NEXT_DATA__`, `self.__next_f`, `data-reactroot`)
+/// beginnen Erstdurchsuchung und Observer erst ~5 s nach load: die
+/// Hydration solcher Apps vergleicht Server-HTML mit Client-Render und
+/// meldet unsere zusaetzlichen `<defs>`-Kinder andernfalls als #418
+/// (Nutzerbericht zdf.de); reine Attribut-Diffs toleriert der Prod-Build.
 ///
 /// Grenzen (bewusst): nur Gleichursprung (Cross-Origin-Sprites bleiben leer —
 /// Sicherheitsvorlage), nur Light-DOM (keine Shadow-DOM-Traversierung), keine
@@ -1326,14 +1331,61 @@ const SVG_SPRITE_SCRIPT: &str = r##"
         }
     }
 
-    if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", function () {
-            scan(document);
-        });
-    } else {
+    var begun = false;
+    function start() {
+        if (begun) {
+            return;
+        }
+        begun = true;
         scan(document);
+        observe();
     }
-    observe();
+
+    // Reaktive SSR-Seiten (Next.js, React-Wasserzeichen) bekommen die
+    // Erstdurchsuchung erst ~5 s nach load: legt man <defs> in die von React
+    // gerenderten <svg>-Baeume, BEVOR die Hydration verglichen hat, meldet
+    // React im Prod-Build #418 ("server rendered HTML didn't match the
+    // client") und verwirft den Server-Baum (Nutzerbericht zdf.de, Dez 2026;
+    // reine Attribut-Unterschiede toleriert React, zusaetzliche Kinder
+    // nicht — war mit Variante "defs zentral ausserhalb" belegt, die dafuer
+    // aber Servos Id-Aufloesung ueber svg-Roots hinweg ins Leere laeuft).
+    function hydrated() {
+        if (window.__NEXT_DATA__ || window.next) {
+            return true;
+        }
+        if (document.getElementById("__NEXT_DATA__") ||
+            document.querySelector("[data-reactroot]")) {
+            return true;
+        }
+        var s = document.getElementsByTagName("script");
+        for (var i = 0; i < s.length; i++) {
+            if ((s[i].textContent || "").indexOf("self.__next_f") !== -1) {
+                return true; // Next.js App-Router: Flight-Daten im HTML
+            }
+        }
+        return false;
+    }
+
+    function boot() {
+        if (!hydrated()) {
+            start();
+            return;
+        }
+        if (document.readyState === "complete") {
+            setTimeout(start, 5000);
+        } else {
+            window.addEventListener("load", function () {
+                setTimeout(start, 5000);
+            });
+            setTimeout(start, 15000); // load platzt nie: spaetestens nachholen
+        }
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", boot);
+    } else {
+        boot();
+    }
 })();
 "##;
 

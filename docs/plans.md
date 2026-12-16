@@ -1124,6 +1124,43 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
     (alle extern im HTML) → `marked:91`, `fragHref:91`, `stillExternal:0`,
     91 Shim-`<defs>`; Screenshot-Diff der View-Kopfzeile: 123 901 helle
     Pixel (Icons auf dunklem Grund) vs. 44 155 ohne Polyfill.
+- **Nachsteuerung (Nutzerbericht: „Uncaught Minified React error #418“ beim
+  Laden von zdf.de im DevTools-Log, Dez 2026):** Die Startseite ist eine
+  Next.js-App (App-Router, Flugdaten-Marker `self.__next_f` im HTML), und
+  Reacts Hydration vergleicht Server-HTML mit Client-Render. Liegt da unser
+  Sprite-Rewrite schon in den von React gerenderten `<svg>`-Bäumen, zählt
+  das ergänzte `<defs>` als Struktur-Unterschied: React meldet #418
+  („server rendered HTML didn't match the client“; Prod-Build,
+  `_next/static/chunks/…:32`) und verwirft den Server-Baum. Ob man in die
+  Welle läuft, ist Netzwerk-/Cache-Glück — im Default-Profil einmal
+  beobachtet, in sieben folgenden Läufen nicht mehr; reproduzieren ließ
+  sich der Fehler nicht zuverlässig, der Mechanik-Nachweis aber schon:
+  - Variante „Kopien in zentralem, verstecktem Sprites-`<svg>` außerhalb
+    jeder React-Box; im Baum nur `href`/MarkerAttribute“: **kein #418
+    mehr**, selbst wenn der Rewrite vor der Hydration landet —
+    Attribut-Diffs toleriert React im Prod-Build, keine Struktur-Diffs.
+    Aber: Servo löst `use href="#id"` nur auf, wenn die Ziel-Defs im
+    selben `<svg>`-Wurzelbaum sitzen (Quelle: `process_single_use_
+    element`; Bildbefund: Logo/Spiel-Button/Lupe bleiben leer) — Variante
+    tot, die `defs` müssen in die React-Box.
+  - Variante „DOM-Eingriff wie bisher, aber Erstdurchsuchung und Observer
+    erst ~5 s nach `load`“: **kein #418, Icons sichtbar** (Screenshot).
+- **Umsetzung der Nachsteuerung:** Das Script prüft beim
+  `DOMContentLoaded`, ob die Seite nach React-Hydration aussieht
+  (`__NEXT_DATA__`-Global oder -Script, `self.__next_f`-Inline-Skripte,
+  `data-reactroot`, `window.next`); nur dann beginnt es verzögert
+  (`load` + 5 s, Obergrenze 15 s, falls `load` nie feuert), sonst wie
+  bisher sofort zur Durchsuchung. Damit wartet keine nicht-Reaktive Seite
+  länger auf Icons, und Reaktive bekommen die `defs` erst, nachdem die
+  Hydrationswelle gelaufen ist. Nachweis mit dem Shim selbst (kein
+  Host-Injektionspfad), `SERVO_SVG_SPRITE` an: warmes Default-Profil und
+  frisches Profil, je ein Lauf von 25 s — kein Fehler, 95 `use`
+  umgeschrieben, Erstumsetzung bei ~7,3–7,8 s (`load` bei ~2,3–2,8 s +
+  5 s), Screenshots mit Logo/Spiel-Button/Lupe wie bisher.
+  Restrisiko (Grenze): spät hydratisierte Grenzen (Interaktion triggert
+  Hydration einer noch nicht verglichenen Box) können weiterhin #418
+  auslösen; sichtbar ist der Fall nur im Log, der Baum regeneriert sich
+  clientseitig wie bisher.
 - **Grenzen:** Cross-Origin-Sprites (Sicherheitsvorlage, bewusst nicht umsetz-
   bar ohne Proxy im Host), Shadow-DOM (kein Zugriff auf `<use>` in Slots),
   CSP-seitig blockierte `fetch`; bestehende Views behalten ihren Stand zur

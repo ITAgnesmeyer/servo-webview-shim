@@ -206,7 +206,10 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   Shim einen **SVG-Sprite-Polyfill** (P23) als UserScript ein: Er holt
   gleichursprünliche http/https-Sprites per `fetch`, kopiert das Ziel in ein
   `<defs>` desselben SVGs und schreibt `href` auf `#id` um — genau den Pfad,
-  den Servo rendert. Prozessweit über
+  den Servo rendert. Auf Seiten mit React-Hydration-Anzeichen (Next.js u. ä)
+   beginnt der Eingriff verspätet (~5 s nach `load`), damit er nicht in die
+   Vergleichswelle der Hydration fällt (React-Fehler #418; Details P23 in
+   `docs/plans.md`). Prozessweit über
   `ServoWebViewControl.SvgSpriteInliningEnabled` (im Beispiel standardmäßig
   an, `SERVO_SVG_SPRITE=0` aus; zählt pro View-Erzeugung, bestehende Views
   ändern sich nicht). Grenzen: Cross-Origin-Sprites, Shadow-DOM, CSP-blockierte

@@ -358,7 +358,9 @@ alle vier **per Default an** (dafür ist die Web-Kompatibilität da), abschaltba
 über `SERVO_INDEXEDDB=0` / `SERVO_CSS_HAS=0` / `SERVO_IO=0` /
 `SERVO_CSS_SVG=0`. Hinzu kommt `ServoWebViewControl.SvgSpriteInliningEnabled`
 (SVG-Sprite-Polyfill, P23 — ein polyfillartender UserScript-Einsatz, deshalb
-als solcher dokumentiert und abschaltbar); das Beispiel setzt auch ihn per
+als solcher dokumentiert und abschaltbar; auf Seiten mit React-Hydration-
+Anzeichen greift er verspätet ~5 s nach `load`, damit die Hydration keinen
+#418 meldet); das Beispiel setzt auch ihn per
 Default an, `SERVO_SVG_SPRITE=0` aus. Ebenso `ServoWebViewControl.CssAspectRatioEnabled`
 (aspect-ratio an nicht-ersetzten Boxen, P24 — eine Servo-Pref, immer
 einkompiliert, kein Cargo-Feature nötig): das Beispiel setzt ihn per Default
