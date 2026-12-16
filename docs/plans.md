@@ -1284,6 +1284,51 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
     (hls.js/Shaka-Bauart) bleiben unberührt; ZDF-Mediathek bleibt wegen
     MSE-Gating eine Grenze.
 
+## P26 - ZDF-Mediathek: natives HLS aus dem ld+json der Seite (Dez 2026) 🟨
+
+- **Auslöser (Nutzerbericht):** „`SERVO_HLS_FIX` bringt nichts bei ZDF.“ —
+  Richtig, denn der Fix (P25-Nachlese) fängt native `.m3u8`-`src`-Angaben;
+  der NGPlayer der Mediathek spielt aber über MSE und bleibt damit in der
+  P25-Grenze. Die Suche nach dem nächsten Hebel förderte jedoch zutage, dass
+  die Grenze für Mediathek-VOD doch eine Host-Brücke hat.
+- **Befund (neu):** Die Videoseite liefert dasselbe Programm nativ mit: Die
+  serverseitig gerenderten `ld+json`-Blöcke enthalten unter `contentUrl` ein
+  öffentliches, DRM-freies `master.m3u8` (`zdfvod.akamaized.net`, MPEG-TS,
+  `avc1.4d401f,mp4a.40.2`; alle Variant- und Segment-URIs absolut).
+  Direkttest in einem lokalen `<video src=…m3u8>`: `readyState:4`,
+  `currentTime` läuft (duration 1943 s). Zugleich bestätigte die Sonde den
+  P25-Befund von der anderen Seite: das initiale HTML enthält **kein
+  `<video>`** (`videoTagCount:0`, keine Player-Ids/-Klassen/-Custom-Elements),
+  und auch der Chromium-Vergleich zeigt das Video nicht im Light-DOM — ein
+  nur übernehmendes Script griffe also nie, nötig war ein Injektions-Zweig.
+- **Einordnung (AGENTS-Reihenfolge):** Kein Kernhebel (MSE-Grenze bleibt);
+  aber die Seite selbst stellt die abspielbare Quelle bereit → Stufe 2:
+  Host-Seite. Polyfillartig und seitenbezogen, deshalb dokumentiert und
+  per Default **abgeschaltet**.
+- **Umsetzung:** Export `servo_webview_set_zdf_hls(1|0)` (prozessweit, zählt
+  pro View-Erzeugung), Control-Schalter
+  `ServoWebViewControl.ZdfHlsFallbackEnabled`, Beispiel-Env
+  `SERVO_ZDF_HLS=1`. Das UserScript `ZDF_HLS_SCRIPT` (Hauptwelt, vor den
+  Page-Scripts, Muster P23/P25) nimmt pro Dokument höchstens ein Video ins
+  Spiel: taucht ein sichtbares, leeres `<video>` (kein `src`/`srcObject`,
+  ≥200×80 px) auf, erhält es die Playlist; sonst setzt es nach ~4 s
+  Hydration-Frist ein eigenes `<video controls playsinline>` in den größten
+  player-artigen Kasten (Treffer „player“ in Id/Klasse, sonst größtes
+  16:9-artiges Feld oben im Dokument, sonst `main`/`article`; vor deren
+  erstem Kind, bei Einfüge-Fehlern an den `document.body`-Anfang, ohne
+  Anker: Aufgabe). Anlauf zuerst ohne Ton, eine Runde später gemuteter
+  Zweitanlauf, falls noch `paused` (Autoplay-Block, P25-Befund).
+  SPA-Navigationen (`history.pushState`) entfernen das eigene Video und
+  starten je Dokument neu. Die ZDF-Manifests nennen durchgehend absolute
+  URIs, der HLS-Fix (P25) ist also nicht nötig.
+- **Grenzen (bewusst):** nur `*.zdf.de`/`*.zdfmedia.de`; höchstens ein Video
+  pro Dokument; auth-pflichtige Beitrags-JSONs (FSK-/Geo-Sperren) werden
+  nicht nachgebaut — eine gesperrte Sendung scheitert wie auf der Seite am
+  CDN; kein Live, keine EME-verschlüsselten Filme; Injektionsort bleibt
+  Heuristik. Die MSE-Grenze selbst besteht weiter (upstream
+  servo/servo#22416) und gilt für jede Seite, deren Player kein natives
+  HLS-Angebot macht.
+
 ## Gesamt-Doku nach Abschluss ✅
 
 - README „Bekannte Grenzen / To-dos" gelichtet: erledigte Punkte sind zu
