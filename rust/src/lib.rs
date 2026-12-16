@@ -1114,6 +1114,229 @@ const WEBVIEW_BRIDGE_SCRIPT: &str = r#"
 })();
 "#;
 
+/// SVG-Sprite-Polyfill (P23): externe `<use href="datei.svg#id">` in
+/// Gleichdokument-Referenzen umschreiben. Servo loest beim Serialisieren
+/// seiner Inline-SVGs nur hrefs der Form `#id` auf
+/// (`components/script/dom/svg/svgsvgelement.rs`,
+/// `process_single_use_element`; das Ziel muss einen `<svg>`-Vorfahren haben
+/// und — beim Klonen in die Serialisierung — aus einem anderen `<svg>`
+/// stammen; ein eigenes `<defs>` im selben `<svg>` loest usvg intern auf —
+/// genau der Pfad, den dieses Skript erzwungen nutzt). Laeuft als
+/// UserScript in jedem Dokument (an den UserContentManager, nur wenn der
+/// Schalter `servo_webview_set_svg_sprite` beim Anlegen der View an stand);
+/// idempotent, doppelte Injection schadet nicht.
+///
+/// Ablauf: jedes nicht-markierte `<use>` mit externem, gleichurspruenglichem
+/// http(s)-href wird markiert; die Sprite-Datei wird pro URL genau einmal per
+/// `fetch` geholt und mit `DOMParser` geparst; das referenzierte Element wird
+/// (deep) in ein `<defs>` des Eltern-`<svg>` kopiert (Attribut
+/// `data-servo-shim-defs`) und der href auf `#id` umgeschrieben — mit
+/// Kollisionsumbenennung, falls die Seite die id schon vergibt. Ein
+/// MutationObserver (childList+subtree, attributes href/xlink:href) faengt
+/// spaeter eingefuegte oder umgehaengte Nodes ab; ein Attributs-Bump am
+/// Eltern-`<svg>` (`data-servo-shim-bump`) stellt die Neu-Rasterisierung
+/// sicher, falls das `<defs>` bereits existierte (children_changed an einem
+/// tieferen Node invalidiert Servos SVG-Cache nicht).
+///
+/// Grenzen (bewusst): nur Gleichursprung (Cross-Origin-Sprites bleiben leer —
+/// Sicherheitsvorlage), nur Light-DOM (keine Shadow-DOM-Traversierung), keine
+/// CSP-Aushebelung (ein CSP-blockiertes `fetch` faehrt durch), verschachtelte
+/// externe Referenzen in kopierten Symbolen bleiben ungeoeffnet.
+const SVG_SPRITE_SCRIPT: &str = r##"
+(function () {
+    "use strict";
+    if (window.__servoSvgSprite) {
+        return;
+    }
+    window.__servoSvgSprite = true;
+    var SVG_NS = "http://www.w3.org/2000/svg";
+    var XLINK_NS = "http://www.w3.org/1999/xlink";
+    var MARK = "data-servo-shim-sprite";
+    var DEFS_MARK = "data-servo-shim-defs";
+    var sprites = {};
+    var seq = 0;
+
+    function inOurDefs(node) {
+        for (var n = node; n && n.nodeType === 1; n = n.parentElement) {
+            if (n.hasAttribute(DEFS_MARK)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function svgAncestor(node) {
+        for (var n = node.parentElement; n; n = n.parentElement) {
+            if (n.namespaceURI === SVG_NS && n.localName === "svg") {
+                return n;
+            }
+        }
+        return null;
+    }
+
+    function spriteDoc(key) {
+        var p = sprites[key];
+        if (!p) {
+            p = sprites[key] = fetch(key).then(function (r) {
+                return r.ok ? r.text() : null;
+            }).then(function (t) {
+                if (t === null || t === undefined) {
+                    return null;
+                }
+                var d = new DOMParser().parseFromString(t, "image/svg+xml");
+                return d && !d.getElementsByTagName("parsererror").length ? d : null;
+            }).then(function (d) {
+                if (!d) {
+                    delete sprites[key]; // Fehlerpfad: naechster Versuch darf erneut holen
+                }
+                return d;
+            }, function () {
+                delete sprites[key];
+                return null;
+            });
+        }
+        return p;
+    }
+
+    function findById(doc, frag) {
+        var all = doc.getElementsByTagName("*");
+        for (var i = 0; i < all.length; i++) {
+            if (all[i].getAttribute("id") === frag) {
+                return all[i];
+            }
+        }
+        return null;
+    }
+
+    function handleUse(u) {
+        if (!u || u.nodeType !== 1 || u.hasAttribute(MARK) || inOurDefs(u)) {
+            return;
+        }
+        var href = u.getAttribute("href");
+        if (!href) {
+            href = u.getAttributeNS(XLINK_NS, "href") || "";
+        }
+        if (!href || href.charAt(0) === "#") {
+            return;
+        }
+        var abs = null;
+        try {
+            abs = new URL(href, document.baseURI);
+        } catch (e) {
+            return;
+        }
+        if ((abs.protocol !== "http:" && abs.protocol !== "https:") ||
+            abs.origin !== location.origin) {
+            return;
+        }
+        var frag = abs.hash.replace(/^#/, "");
+        if (!frag) {
+            return;
+        }
+        try {
+            frag = decodeURIComponent(frag);
+        } catch (e) {
+        }
+        var key = abs.origin + abs.pathname + abs.search;
+        u.setAttribute(MARK, String(++seq)); // vor dem Async: keine Schleifen ueber den Observer
+        spriteDoc(key).then(function (doc) {
+            if (!doc || !document.contains(u)) {
+                return;
+            }
+            var t = findById(doc, frag);
+            var svg = t ? svgAncestor(u) : null;
+            if (!t || !svg) {
+                return;
+            }
+            var copy = document.importNode(t, true);
+            var id = frag;
+            var first = document.getElementById(frag);
+            if (first && !inOurDefs(first)) {
+                id = "servo-shim-" + (++seq) + "-" + frag; // Seite belegt die id schon
+                copy.setAttribute("id", id);
+            }
+            var defs = null;
+            var kids = svg.children;
+            for (var i = 0; i < kids.length; i++) {
+                if (kids[i].hasAttribute && kids[i].hasAttribute(DEFS_MARK)) {
+                    defs = kids[i];
+                    break;
+                }
+            }
+            if (!defs) {
+                defs = document.createElementNS(SVG_NS, "defs");
+                defs.setAttribute(DEFS_MARK, "1");
+                svg.appendChild(defs); // children_changed am <svg> invalidiert den Raster-Cache
+            }
+            defs.appendChild(copy);
+            u.setAttribute("href", "#" + id);
+            if (u.getAttributeNS(XLINK_NS, "href")) {
+                u.setAttributeNS(XLINK_NS, "xlink:href", "#" + id);
+            }
+            // Bump-Attribut am <svg>: sichert die Neu-Rasterisierung auch, wenn
+            // das <defs> schon existierte (Kinder eines <defs> aendern nur das
+            // defs-Element, nicht das <svg>; attribute_mutated am <svg>
+            // invalidiert bei Servo zuverlaessig).
+            svg.setAttribute("data-servo-shim-bump", String(++seq));
+        }).catch(function () {
+        });
+    }
+
+    function scan(root) {
+        if (!root || !root.getElementsByTagName) {
+            return;
+        }
+        var uses = root.getElementsByTagName("use");
+        for (var i = 0; i < uses.length; i++) {
+            handleUse(uses[i]);
+        }
+    }
+
+    function observe() {
+        if (!window.MutationObserver) {
+            return;
+        }
+        var mo = new MutationObserver(function (muts) {
+            for (var i = 0; i < muts.length; i++) {
+                var m = muts[i];
+                if (m.type === "attributes") {
+                    handleUse(m.target);
+                } else if (m.type === "childList") {
+                    for (var j = 0; j < m.addedNodes.length; j++) {
+                        var n = m.addedNodes[j];
+                        if (!n || n.nodeType !== 1) {
+                            continue;
+                        }
+                        if (n.localName === "use") {
+                            handleUse(n);
+                        }
+                        scan(n);
+                    }
+                }
+            }
+        });
+        try {
+            mo.observe(document, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ["href", "xlink:href"]
+            });
+        } catch (e) {
+        }
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", function () {
+            scan(document);
+        });
+    } else {
+        scan(document);
+    }
+    observe();
+})();
+"##;
+
 /// MIME-Typ-Eingriff (P21): "Unknown content type" in Rohtext wandeln.
 ///
 /// Servos Kern kennt als Text nur `text/plain` und `text/vtt`
@@ -2143,6 +2366,15 @@ impl Assembly {
             WEBVIEW_BRIDGE_SCRIPT.to_string(),
             None,
         )));
+        // P23: SVG-Sprite-Polyfill (abschaltbar; der Stand des Schalters zum
+        // Zeitpunkt der View-Erzeugung gilt, bestehende Views bleiben, wie sie
+        // sind — dasselbe Muster wie bei den Pref-Schaltern).
+        if SVG_SPRITE_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
+            ucm.add_script(Rc::new(UserScript::new(
+                SVG_SPRITE_SCRIPT.to_string(),
+                None,
+            )));
+        }
 
         Some(Self {
             host,
@@ -2323,6 +2555,13 @@ static INDEXEDDB_ENABLED: std::sync::atomic::AtomicBool =
 /// `servo_webview_create` ueber die Builder-Preferences, danach ueber
 /// `Servo::set_preference`; bestehende Seiten brauchen ein Neuladen.
 static IO_ENABLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Prozessweiter Schalter fuer den SVG-Sprite-Polyfill (P23); `true` = an.
+/// Kein Servo-Pref: der Hebel ist ein UserScript am UserContentManager, das
+/// beim Anlegen jeder View gemaess diesem Stand eingetragen wird (bestehende
+/// Views behalten ihren Stand).
+static SVG_SPRITE_ENABLED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 /// Vor dem ersten `servo_webview_create` per `servo_webview_set_pref`
@@ -2631,6 +2870,22 @@ pub extern "C" fn servo_webview_set_has_selector(enabled: i32) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn servo_webview_set_svg_properties(enabled: i32) -> i32 {
     stylo_static_prefs::set_pref!("layout.css.svg-properties.enabled", enabled != 0);
+    0
+}
+
+/// Prozessweiter Schalter fuer den SVG-Sprite-Polyfill (P23); `1` = an,
+/// `0` = aus (Default: aus), Rueckgabe `0`. Servo loest `<use href>` nur auf
+/// Gleichdokument-Fragmente `#id` auf, externe Sprite-Ziele (`datei.svg#id`)
+/// bleiben leer — deshalb fehlen z. B. auf zdf.de viele Buttons. Der Schalter
+/// tragt beim naechsten Anlegen einer View ein UserScript ein
+/// (`SVG_SPRITE_SCRIPT`), das externe gleichurspruengliche Referenzen durch
+/// Kopie ins Dokument + Umschreiben auf `#id` in den von Servo unterstuetzten
+/// Pfad zwingt. Der Stand gilt pro View ab ihrer Erzeugung; in dieser View
+/// trifft das Skript danach jedes neue Dokument (Navigation/Neuladen).
+/// Bestehende Views aendern sich nicht — fuer sie hilft erst eine neue View.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_set_svg_sprite(enabled: i32) -> i32 {
+    SVG_SPRITE_ENABLED.store(enabled != 0, std::sync::atomic::Ordering::Relaxed);
     0
 }
 
