@@ -64,6 +64,16 @@ namespace ServoWebView
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern int servo_webview_set_svg_properties(int enabled);
 
+        /// Prozessweiter Schalter fuer den SVG-Sprite-Polyfill (P23): 1 = an,
+        /// 0 = aus. Kein Servo-Pref — der Hebel ist ein UserScript, das beim
+        /// Anlegen einer View eingetragen wird und externe, gleichurspruengliche
+        /// &lt;use href="datei.svg#id"&gt;-Referenzen durch Kopie ins Dokument in
+        /// den von Servo unterstuetzten Gleichdokument-Pfad zwingt (sonst
+        /// bleiben z. B. die Icon-Buttons von zdf.de leer). Stand zur
+        /// View-Erzeugung zaehlt; bestehende Views aendern sich nicht.
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_svg_sprite(int enabled);
+
         /// Generisches prozessweites Pref-Schalten (P17) nach Servo-Feldnamen
         /// (nicht der Punktstil der CLI). Der Wert wird nach dem Feldtyp
         /// geparst. Rueckgabe: 0=OK, 1=Name unbekannt, 2=Wert passt nicht zum

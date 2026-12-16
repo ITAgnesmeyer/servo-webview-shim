@@ -32,6 +32,13 @@ namespace ServoWebViewExample
                 Environment.GetEnvironmentVariable("SERVO_CSS_SVG") != "0";
             ServoWebView.ServoWebViewControl.IntersectionObserverEnabled =
                 Environment.GetEnvironmentVariable("SERVO_IO") != "0";
+            // P23: SVG-Sprite-Polyfill - Servo zeichnet <use href="x.svg#id">
+            // nicht (nur Gleichdokument-#id); das Script kopiert externe
+            // gleichurspruengliche Ziele ins Dokument, damit zdf.de & Co. ihre
+            // Icon-Buttons zeigen. wie Gecko/Chromium-Verhalten standard-
+            // maessig AN (siehe README); SERVO_SVG_SPRITE=0 schaltet ab.
+            ServoWebView.ServoWebViewControl.SvgSpriteInliningEnabled =
+                Environment.GetEnvironmentVariable("SERVO_SVG_SPRITE") != "0";
 
             // P17: weitere Servo-Prefs generisch ueber die Umgebungsvariable
             // SERVO_PREF, komma- oder semikolongetrennte name=value-Paare

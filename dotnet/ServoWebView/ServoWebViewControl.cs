@@ -147,6 +147,35 @@ namespace ServoWebView
             }
         }
 
+        private static bool _svgSpriteInliningEnabled;
+
+        /// <summary>
+        /// Prozessweiter Schalter fuer den SVG-Sprite-Polyfill (P23). Servo
+        /// loest `&lt;use href="datei.svg#id"&gt;` nur auf Gleichdokument-Fragmente
+        /// `#id` auf; externe Sprite-Ziele bleiben leer — deshalb fehlen auf
+        /// Seiten wie zdf.de viele Icon-Buttons (Suche, Menue, Play). Der
+        /// Schalter tragt ein UserScript ein, das solche (gleichurspruenglichen,
+        /// http/https-)Referenzen aufloest: Sprite per `fetch` holen, das
+        /// referenzierte Element in ein `&lt;defs&gt;` desselben Dokuments
+        /// kopieren, href auf `#id` umschreiben — genau der Pfad, den Servo
+        /// rendert. Der Stand zur Control-Erzeugung zaehlt; bestehende Controls
+        /// aendern sich nicht, neue Dokumente der Control treffen das Skript.
+        /// Grenzen: Cross-Origin-Sprites, Shadow-DOM, CSP-blockierte `fetch`.
+        /// </summary>
+        public static bool SvgSpriteInliningEnabled
+        {
+            get => _svgSpriteInliningEnabled;
+            set
+            {
+                if (_svgSpriteInliningEnabled == value)
+                {
+                    return;
+                }
+                _svgSpriteInliningEnabled = value;
+                NativeServo.servo_webview_set_svg_sprite(value ? 1 : 0);
+            }
+        }
+
         /// <summary>
         /// Generisches prozessweites Pref-Schalten (P17): Servos Preferences-
         /// Feld namentlich setzen, z. B. "dom_web_animations_enabled" (NICHT
