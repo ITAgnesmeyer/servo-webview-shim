@@ -1134,7 +1134,7 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   (Export-Tabelle + Abschnitt „Web-Kompatibilität“; dabei fehlende Zeile zu
   `set_svg_properties` aus P20 nachgetragen).
 
-## P24 - `aspect-ratio` an nicht-ersetzten Boxen: ZDF-Rumpf kollabiert (Nutzerbericht Dez 2026)
+## P24 - `aspect-ratio` an nicht-ersetzten Boxen: ZDF-Rumpf kollabiert (Nutzerbericht Dez 2026) ✅
 
 - **Symptom (Nutzerbericht):** Nach P23 ist das ZDF-Logo samt Icons sichtbar,
   „aber 90 % der Seite fehlen“ — unter dem Header nur dunkle Fläche. DOM-Probe
@@ -1257,4 +1257,10 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   Gleichdokument-Pfad `#id` umgeschrieben; Schalter
   `servo_webview_set_svg_sprite`/`ServoWebViewControl.SvgSpriteInliningEnabled`,
   im Beispiel default-an, `SERVO_SVG_SPRITE=0` aus; die zdf.de-Icons sind
-  damit sichtbar; Grenzen in `docs/plans.md`/`docs/embedding.md`).
+  damit sichtbar; Grenzen in `docs/plans.md`/`docs/embedding.md`),
+  P24 ✅ (aspect-ratio an nicht-ersetzten Boxen prozessweit an über
+  `servo_webview_set_aspect_ratio` /
+  `ServoWebViewControl.CssAspectRatioEnabled`, im Beispiel default-an,
+  `SERVO_ASPECT_RATIO=0` aus; die zdf.de-Teaser-Wand kollabiert nicht mehr
+  (docH 4478 → 9551, Inhaltszeilen 29 → 137 von 144); Grenzen in
+  `docs/embedding.md`).

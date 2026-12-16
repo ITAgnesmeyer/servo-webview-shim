@@ -18,6 +18,7 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 | `servo_webview_set_has_selector(enabled) -> int` | Prozessweiter `:has()`-Schalter (stylo_static_prefs `layout.css.has-selector.enabled`, von Servo nicht gebridged - der Export schreibt Stylos statische Pref direkt); wirkt ab dem nächsten Selektor-Parse. `0` = OK. |
 | `servo_webview_set_svg_properties(enabled) -> int` | Prozessweiter Schalter für Stylos SVG-Eigenschaften (stylo_static_prefs `layout.css.svg-properties.enabled`), `1` = an; nötig u. a. für `pointer-events: all` in ARD-/tagesschau-Playern (siehe Abschnitt „Web-Kompatibilität“, P20). `0` = OK. |
 | `servo_webview_set_svg_sprite(enabled) -> int` | Prozessweiter Schalter für den SVG-Sprite-Polyfill (P23), `1` = an: trägt ein UserScript ein, das externe `<use href="datei.svg#id">`-Ziele (gleichursprünglich, http/https) ins Dokument kopiert und auf `#id` umschreibt — Servos einzigen `<use>`-Pfad. Stand zur View-Erzeugung zählt; bestehende Views ändern sich nicht (siehe Abschnitt „Web-Kompatibilität“). `0` = OK. |
+| `servo_webview_set_aspect_ratio(enabled) -> int` | Prozessweiter Schalter für `aspect-ratio` an nicht-ersetzten Boxen (Servo-Pref `layout_css_aspect_ratio_enabled`, P24), `1` = an: sonst bleibt die Eigenschaft auf ersetzte Boxen beschränkt und `picture{aspect-ratio} > img{absolut}`-Teaser (zdf.de) kollabieren auf Höhe 0. Timing wie IntersectionObserver (siehe Abschnitt „Web-Kompatibilität“). `0` = OK. |
 | `servo_webview_set_pref(name, value) -> int` | Setzt eine Servo-Pref generisch per **Feldname** (P17, ohne Handle); der Rohtext wird nach dem Feldtyp geparst. `0` = OK, `1` = Name unbekannt, `2` = Wert passt nicht zum Feldtyp (oder Typ nicht unterstützt), `3` = interner Fehler. |
 | `servo_webview_get_pref(name, buf, buf_len) -> int` | Schreibt den aktuellen Pref-Wert NUL-terminiert als UTF-8 in `buf`. `0` = OK, `1` = Name unbekannt, `2` = Puffer zu klein, `3` = Werttyp nicht darstellbar (Array-Pref). |
 | `servo_webview_pref_exists(name) -> int` | `1`, wenn der Name ein Feld von Servos `Preferences` ist, sonst `0`; panikt niemals. |
@@ -238,7 +239,7 @@ prozess-global ist); das Beispiel setzt sie über `SERVO_WEBGPU=1`.
 
 Wenn moderne Seiten bei Servo scheitern, liegt das meist nicht an fehlendem
 Code, sondern an Servos Freigabe-Schaltern: Die API ist implementiert, aber
-standardmäßig aus. Drei davon hat der Shim als prozessweite Schalter (alle
+standardmäßig aus. Mehrere davon hat der Shim als prozessweite Schalter (alle
 standardmäßig aus, Muster wie WebGPU: vor dem ersten `create` über die
 Builder-Preferences, danach über `set_preference`); bestehende Seiten brauchen
 dafür je ein Neuladen. Der Zeitpunkt, wann ein Umschalten im laufenden Dokument
@@ -293,6 +294,17 @@ sichtbar wird, unterscheidet sich pro API (getestet):
   verarbeitung. Der Stand zählt pro View-Erzeugung (UCM-Snapshot), bestehende
   Views ändern sich nicht — anders als die Pref-Schalter, die pro Dokument
   wirken. Grenzen: Cross-Origin-Sprites, Shadow-DOM, CSP-blockierte `fetch`.
+- `servo_webview_set_aspect_ratio(1|0)` (Pref `layout_css_aspect_ratio_enabled`,
+  P24): schaltet Servos seit 24.11.2026 experimentellen Support für
+  `aspect-ratio` an **nicht-ersetzten** Boxen an (das Layout liest die Pref bei
+  der Größenberechnung, `style_ext.rs` — bestehende Seiten neu laden). Ohne ihn
+  gilt die Eigenschaft nur für ersetzte Boxen (Bild/Video); Container-Höhen
+  aus `height:auto` + Verhältnis bleiben bei 0. Moderne Teaser-Baukästen
+  (`picture{aspect-ratio} > img{position:absolute;inset:0}`, so baut zdf.de
+  jede Karte) kollabieren damit komplett — der Nutzerbericht „Logo sichtbar,
+  90 % der Seite fehlen" war genau dieses Muster (Belege in `docs/plans.md`).
+  Die Pref markiert bei Servo Unfertiges; Feinheiten wie die min/max-
+  Interaktion in Flex-Containern bleiben experimentell, deshalb abschaltbar.
 
 Das WinForms-Control stellt die Schalter als statische Properties
 `ServoWebViewControl.IndexedDbEnabled`,
@@ -304,7 +316,10 @@ alle vier **per Default an** (dafür ist die Web-Kompatibilität da), abschaltba
 `SERVO_CSS_SVG=0`. Hinzu kommt `ServoWebViewControl.SvgSpriteInliningEnabled`
 (SVG-Sprite-Polyfill, P23 — ein polyfillartender UserScript-Einsatz, deshalb
 als solcher dokumentiert und abschaltbar); das Beispiel setzt auch ihn per
-Default an, `SERVO_SVG_SPRITE=0` aus.
+Default an, `SERVO_SVG_SPRITE=0` aus. Ebenso `ServoWebViewControl.CssAspectRatioEnabled`
+(aspect-ratio an nicht-ersetzten Boxen, P24 — eine Servo-Pref, immer
+einkompiliert, kein Cargo-Feature nötig): das Beispiel setzt ihn per Default
+an, `SERVO_ASPECT_RATIO=0` aus.
 
 Es gibt weitere implementierte, aber per Pref ausgeschaltete APIs bei Servo
 (z. B. `dom_web_animations_enabled`, `dom_webgl2_enabled`,

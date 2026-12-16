@@ -186,6 +186,13 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   `all`) sind bei Servo implementiert, aber per Pref standardmäßig aus; das
   Beispiel schaltet sie prozessweit **an** (`SERVO_INDEXEDDB=0` /
   `SERVO_CSS_HAS=0` / `SERVO_IO=0` / `SERVO_CSS_SVG=0` setzt sie zurück).
+  Ebenso `aspect-ratio` an nicht-ersetzten Boxen (Servo-Pref
+  `layout_css_aspect_ratio_enabled`, upstream seit 24.11.2026 und per Default
+  aus): das Beispiel schaltet sie prozessweit **an** über
+  `ServoWebViewControl.CssAspectRatioEnabled` (`SERVO_ASPECT_RATIO=0` aus);
+  ohne diesen Schalter kollabieren `picture{aspect-ratio} > img{absolut}`-
+  Teaser (zdf.de) auf Höhe 0, die Seite zeigt dann nur noch Header und
+  Icons (P24).
   Grenzen: `window.indexedDB` erscheint erst
   im nächsten Dokument (Neuladen), `:has()` bleibt experimentell und braucht
   im Shim eine Stylo-Abhängigkeit mit identischer Rev wie der Servo-Checkout.
