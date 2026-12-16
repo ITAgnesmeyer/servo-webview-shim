@@ -175,6 +175,8 @@ namespace ServoWebView
 
         private static bool _svgSpriteInliningEnabled;
 
+        private static bool _hlsFixEnabled;
+
         /// <summary>
         /// Prozessweiter Schalter fuer den SVG-Sprite-Polyfill (P23). Servo
         /// loest `&lt;use href="datei.svg#id"&gt;` nur auf Gleichdokument-Fragmente
@@ -199,6 +201,35 @@ namespace ServoWebView
                 }
                 _svgSpriteInliningEnabled = value;
                 NativeServo.servo_webview_set_svg_sprite(value ? 1 : 0);
+            }
+        }
+
+        /// <summary>
+        /// HLS-Playlist-Workaround (P25-Nachlese): Servos nativer HLS-Pfad
+        /// (&lt;video src="*.m3u8"&gt; ueber GStreamer `hlsdemux`) scheitert an
+        /// relativen Segment-Angaben, weil die Basis-URI der Playlist ueber die
+        /// `servosrc://`-Bridge verlorengeht ("Invalid playlist"); absolute
+        /// Playlists und progressive Dateien spielen dagegen (MSE/EME bleibt
+        /// Grenze, siehe Doku). Der Schalter traegt ein UserScript ein, das
+        /// `HTMLMediaElement.src` auf `.m3u8` faengt, die Playlist per `fetch`
+        /// holt, alle URIs absolut macht und das Ergebnis als Blob unters
+        /// Element legt. Der Stand zur Control-Erzeugung zaehlt; bestehende
+        /// Controls aendern sich nicht, neue Dokumente der Control treffen das
+        /// Skript. Grenzen: Live-Playlists werden nicht nachgeladen,
+        /// MediaSource-basierte Player (hls.js-artig) bleiben unberuehrt.
+        /// Default: aus.
+        /// </summary>
+        public static bool HlsPlaylistFixEnabled
+        {
+            get => _hlsFixEnabled;
+            set
+            {
+                if (_hlsFixEnabled == value)
+                {
+                    return;
+                }
+                _hlsFixEnabled = value;
+                NativeServo.servo_webview_set_hls_fix(value ? 1 : 0);
             }
         }
 

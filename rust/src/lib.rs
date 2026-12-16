@@ -1337,6 +1337,141 @@ const SVG_SPRITE_SCRIPT: &str = r##"
 })();
 "##;
 
+/// HLS-Workaround (P25-Nachlese): relative Segment-URLs in Playlists absolut machen.
+///
+/// Servos GStreamer-Backend reicht Medien-URLs ueber die `servosrc://`-Bridge
+/// (`components/media/backends/gstreamer/source.rs`, `player.rs`) an
+/// `playbin` weiter; dabei geht die Basis-URI der Playlist verloren, und
+/// `hlsdemux` schlaegt jede Playlist mit relativen Segment-Angaben mit
+/// "Invalid playlist" (`Could not parse playlist`) fehl — absolute Playlists
+/// und progressive Dateien spielen dagegen. Der Kern bietet dafuer keine
+/// Pref; also host-seitiger Hebel (AGENTS-Regel, Stufe 2): ein UserScript am
+/// UserContentManager faengt das Setzen von `HTMLMediaElement.src` auf eine
+/// `.m3u8`-URL ab, holt die Playlist per `fetch`, ersetzt die URI-Zeilen
+/// durch absolute URLs und setzt das Ergebnis als Blob-URL — genau der
+/// eine Root-Cause, sonst keine Nachahmung von MSE/hls.js. Kette:
+/// Blob -> Servo-Blob-URL -> `servosrc` -> `souphttpsrc` (absolute HTTP-
+/// URIs in der Playlist). Der Player merkt die Ueberschreibung nicht;
+/// Live-Playlists (ohne `#EXT-X-ENDLIST`) werden nicht nachgeladen und
+/// laufen nach Ablauf des ersten Segments ins Leere.
+///
+/// Grenzen (bewusst): MediaSource/EME bleibt unberuehrt (P25-Grenze), nur
+/// `http`/`https`-Playlists (keine `data:`-Playlists), Master-Manifests werden
+/// nur in den URI-Angaben absolut gemacht (die Variantenwahl trifft wie bisher
+/// `hlsdemux`), CORS wie bei einem Seiten-Fetch, und ein Seiten-Script, das
+/// `src` selbst auf eine Blob-/Data-URL setzt, wird nicht noch einmal
+/// umgeschrieben.
+const HLS_FIX_SCRIPT: &str = r##"
+(function () {
+    "use strict";
+    if (window.__servoHlsFix) {
+        return;
+    }
+    window.__servoHlsFix = true;
+    var M3U8_RE = /\.m3u8([?#]|$)/i;
+    var seen = new WeakSet();
+
+    function absolutize(base, txt) {
+        var out = [];
+        var lines = txt.split(/\r\n|\r|\n/);
+        for (var i = 0; i < lines.length; i++) {
+            var line = lines[i];
+            var t = line.trim();
+            if (!t) {
+                out.push(line);
+                continue;
+            }
+            if (t.charAt(0) !== "#") {
+                // URI-Zeile (optional mit Haenger nach Leerzeichen, z. B.
+                // "<uri> #EXT..."-Varianten): nur den URI-Teil absolut machen
+                var space = t.indexOf(" ");
+                var head = space === -1 ? t : t.slice(0, space);
+                var tail = space === -1 ? "" : t.slice(space);
+                out.push(resolve(head, base) + tail);
+                continue;
+            }
+            out.push(line);
+            var up = t.toUpperCase();
+            if (up.indexOf("#EXT-X-MEDIA:") === 0 ||
+                up.indexOf("#EXT-X-STREAM-INF:") === 0 ||
+                up.indexOf("#EXT-X-I-FRAME-STREAM-INF:") === 0 ||
+                up.indexOf("#EXT-X-MAP:") === 0) {
+                var m = /URI\s*=\s*(?:"([^"]*)"|([^",\s]*))/i.exec(t);
+                if (m) {
+                    var raw = m[1] !== undefined ? m[1] : m[2];
+                    out[out.length - 1] = t.replace(m[0], m[0].replace(raw, resolve(raw, base)));
+                }
+            }
+        }
+        return out.join("\n");
+    }
+
+    function resolve(u, base) {
+        try {
+            if (/^[a-z][a-z0-9+.-]*:/i.test(u)) {
+                return u; // schon absolut (inkl. data:/blob: — unangetastet)
+            }
+            return new URL(u, base).href;
+        } catch (e) {
+            return u;
+        }
+    }
+
+    function rewrite(el, url) {
+        fetch(url, { credentials: "same-origin" })
+            .then(function (r) { return r.text(); })
+            .then(function (txt) {
+                var blob = new Blob([absolutize(url, txt)], {
+                    type: "application/vnd.apple.mpegurl",
+                });
+                var u = URL.createObjectURL(blob);
+                try {
+                    // direkt aufs Prototyp-Setter, trifft nicht rekursiv den Hook
+                    desc.set.call(el, u);
+                    var pr = el.play();
+                    if (pr && pr.catch) { pr.catch(function () {}); }
+                    // Servos Load-Start kann den play()-Aufruf direkt nach dem
+                    // src-Wechsel verpuffen lassen (Element bleibt paused bei
+                    // HAVE_CURRENT_DATA); ein zweiter Anlauf eine Task-Runde
+                    // spaeter spielt zuende-verlaesslich an.
+                    setTimeout(function () {
+                        try {
+                            if (el.paused) {
+                                var p2 = el.play();
+                                if (p2 && p2.catch) { p2.catch(function () {}); }
+                            }
+                        } catch (e) { /* Element/View schon weg */ }
+                    }, 300);
+                } catch (e) { /* Element/View schon weg */ }
+            })
+            .catch(function () { /* fetch-Fehler: Original-src belassen */ });
+    }
+
+    var desc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "src");
+    if (!desc || !desc.set) {
+        return;
+    }
+    Object.defineProperty(HTMLMediaElement.prototype, "src", {
+        configurable: true,
+        enumerable: desc.enumerable,
+        get: desc.get,
+        set: function (val) {
+            try {
+                var s = String(val);
+                var abs = M3U8_RE.test(s)
+                    ? resolve(s, document.baseURI) : "";
+                if (abs && /^https?:/i.test(abs) && !seen.has(this)) {
+                    seen.add(this);
+                    rewrite(this, abs);
+                    return;
+                }
+            } catch (e) { /* Hook darf src-Setzen nicht blockieren */ }
+            return desc.set.call(this, val);
+        },
+    });
+})();
+"##;
+
 /// MIME-Typ-Eingriff (P21): "Unknown content type" in Rohtext wandeln.
 ///
 /// Servos Kern kennt als Text nur `text/plain` und `text/vtt`
@@ -2375,6 +2510,14 @@ impl Assembly {
                 None,
             )));
         }
+        // P25-Nachlese: HLS-Playlist-Rewrite (abschaltbar; gleiches
+        // Schalter-Muster wie beim SVG-Sprite-Polyfill).
+        if HLS_FIX_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
+            ucm.add_script(Rc::new(UserScript::new(
+                HLS_FIX_SCRIPT.to_string(),
+                None,
+            )));
+        }
 
         Some(Self {
             host,
@@ -2576,6 +2719,13 @@ static ASPECT_RATIO_ENABLED: std::sync::atomic::AtomicBool =
 /// beim Anlegen jeder View gemaess diesem Stand eingetragen wird (bestehende
 /// Views behalten ihren Stand).
 static SVG_SPRITE_ENABLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Prozessweiter Schalter fuer den HLS-Playlist-Workaround (P25-Nachlese);
+/// `true` = an. Wie beim SVG-Sprite-Polyfill: kein Servo-Pref, der Hebel ist
+/// ein UserScript am UserContentManager, das beim Anlegen jeder View gemaess
+/// diesem Stand eingetragen wird (bestehende Views behalten ihren Stand).
+static HLS_FIX_ENABLED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 /// Vor dem ersten `servo_webview_create` per `servo_webview_set_pref`
@@ -2932,6 +3082,23 @@ pub extern "C" fn servo_webview_set_svg_properties(enabled: i32) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn servo_webview_set_svg_sprite(enabled: i32) -> i32 {
     SVG_SPRITE_ENABLED.store(enabled != 0, std::sync::atomic::Ordering::Relaxed);
+    0
+}
+
+/// Prozessweiter Schalter fuer den HLS-Playlist-Workaround (P25-Nachlese);
+/// `1` = an, `0` = aus (Default: aus), Rueckgabe `0`. Servos HLS-Pfad
+/// (`hlsdemux` ueber die `servosrc://`-Bridge) verliert die Basis-URI der
+/// Playlist, relative Segment-Angaben fuehren zu "Invalid playlist" —
+/// Wiedergabe scheitert, obwohl Decoder und Netzwerk da sind (servo/servo#22416
+/// haengt, P25). Der Schalter tragt beim naechsten Anlegen einer View ein
+/// UserScript ein (`HLS_FIX_SCRIPT`), das `HTMLMediaElement.src` auf `.m3u8`
+/// faengt und die Playlist mit absoluten URIs als Blob unters Element legt.
+/// Der Stand gilt pro View ab ihrer Erzeugung; in dieser View trifft das
+/// Skript danach jedes neue Dokument (Navigation/Neuladen). Bestehende Views
+/// aendern sich nicht — fuer sie hilft erst eine neue View.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_set_hls_fix(enabled: i32) -> i32 {
+    HLS_FIX_ENABLED.store(enabled != 0, std::sync::atomic::Ordering::Relaxed);
     0
 }
 

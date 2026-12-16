@@ -19,6 +19,7 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 | `servo_webview_set_svg_properties(enabled) -> int` | Prozessweiter Schalter für Stylos SVG-Eigenschaften (stylo_static_prefs `layout.css.svg-properties.enabled`), `1` = an; nötig u. a. für `pointer-events: all` in ARD-/tagesschau-Playern (siehe Abschnitt „Web-Kompatibilität“, P20). `0` = OK. |
 | `servo_webview_set_svg_sprite(enabled) -> int` | Prozessweiter Schalter für den SVG-Sprite-Polyfill (P23), `1` = an: trägt ein UserScript ein, das externe `<use href="datei.svg#id">`-Ziele (gleichursprünglich, http/https) ins Dokument kopiert und auf `#id` umschreibt — Servos einzigen `<use>`-Pfad. Stand zur View-Erzeugung zählt; bestehende Views ändern sich nicht (siehe Abschnitt „Web-Kompatibilität“). `0` = OK. |
 | `servo_webview_set_aspect_ratio(enabled) -> int` | Prozessweiter Schalter für `aspect-ratio` an nicht-ersetzten Boxen (Servo-Pref `layout_css_aspect_ratio_enabled`, P24), `1` = an: sonst bleibt die Eigenschaft auf ersetzte Boxen beschränkt und `picture{aspect-ratio} > img{absolut}`-Teaser (zdf.de) kollabieren auf Höhe 0. Timing wie IntersectionObserver (siehe Abschnitt „Web-Kompatibilität“). `0` = OK. |
+| `servo_webview_set_hls_fix(enabled) -> int` | Prozessweiter Schalter für den HLS-Playlist-Workaround (P25-Nachlese), `1` = an: trägt ein UserScript ein, das `HTMLMediaElement.src` auf `.m3u8` fängt, die Playlist per `fetch` holt, alle URIs absolut macht und das Ergebnis als Blob unters Element legt — nötig, weil Servos `servosrc://`-Bridge die Basis-URI verliert und `hlsdemux` relative Playlists mit „Invalid playlist“ ablehnt. Stand zur View-Erzeugung zählt; bestehende Views ändern sich nicht (siehe Abschnitt „Web-Kompatibilität“). `0` = OK. |
 | `servo_webview_set_pref(name, value) -> int` | Setzt eine Servo-Pref generisch per **Feldname** (P17, ohne Handle); der Rohtext wird nach dem Feldtyp geparst. `0` = OK, `1` = Name unbekannt, `2` = Wert passt nicht zum Feldtyp (oder Typ nicht unterstützt), `3` = interner Fehler. |
 | `servo_webview_get_pref(name, buf, buf_len) -> int` | Schreibt den aktuellen Pref-Wert NUL-terminiert als UTF-8 in `buf`. `0` = OK, `1` = Name unbekannt, `2` = Puffer zu klein, `3` = Werttyp nicht darstellbar (Array-Pref). |
 | `servo_webview_pref_exists(name) -> int` | `1`, wenn der Name ein Feld von Servos `Preferences` ist, sonst `0`; panikt niemals. |
@@ -305,6 +306,25 @@ sichtbar wird, unterscheidet sich pro API (getestet):
   90 % der Seite fehlen" war genau dieses Muster (Belege in `docs/plans.md`).
   Die Pref markiert bei Servo Unfertiges; Feinheiten wie die min/max-
   Interaktion in Flex-Containern bleiben experimentell, deshalb abschaltbar.
+- `servo_webview_set_hls_fix(1|0)`: **kein Pref** — Servos nativer HLS-Pfad
+  (`<video src=…m3u8>` → `playbin`/`hlsdemux`, ohne MSE) scheitert an
+  relativen Segment-URLs, weil die `servosrc://`-Bridge
+  (`components/media/backends/gstreamer/source.rs`, `player.rs`) die
+  Basis-URI der Playlist nicht durchreicht; `hlsdemux` meldet dann
+  „Invalid playlist“ (absolute Playlists und progressive Dateien spielen;
+  Belege und A/B-Test in `docs/plans.md`, P25-Nachlese). Der Export steuert
+  ein UserScript, das beim Anlegen einer View in deren `UserContentManager`
+  eingetragen wird (Muster wie P23): Es fängt das Setzen von
+  `HTMLMediaElement.src` auf eine `.m3u8`-URL (http/https, einmalig pro
+  Element) ab, holt die Playlist per `fetch`, ersetzt URI-Zeilen und die
+  `URI=`-Angaben von `EXT-X-STREAM-INF`/`EXT-X-MEDIA`/`EXT-X-MAP`/
+  `EXT-X-I-FRAME-STREAM-INF` gegen absolute URLs und legt das Ergebnis als
+  Blob unters Element — danach arbeitet das unveränderte `hlsdemux` mit
+  absoluten Angaben. Der Stand zählt pro View-Erzeugung, bestehende Views
+  ändern sich nicht. Grenzen (bewusst): Live-Playlists ohne
+  `#EXT-X-ENDLIST` werden nicht nachgeladen; MediaSource/EME bleibt
+  unangetastet (Grenze P25, upstream servo/servo#22416); CORS gilt wie bei
+  einem Seiten-Fetch.
 
 Das WinForms-Control stellt die Schalter als statische Properties
 `ServoWebViewControl.IndexedDbEnabled`,
@@ -319,7 +339,11 @@ als solcher dokumentiert und abschaltbar); das Beispiel setzt auch ihn per
 Default an, `SERVO_SVG_SPRITE=0` aus. Ebenso `ServoWebViewControl.CssAspectRatioEnabled`
 (aspect-ratio an nicht-ersetzten Boxen, P24 — eine Servo-Pref, immer
 einkompiliert, kein Cargo-Feature nötig): das Beispiel setzt ihn per Default
-an, `SERVO_ASPECT_RATIO=0` aus.
+an, `SERVO_ASPECT_RATIO=0` aus. Und `ServoWebViewControl.HlsPlaylistFixEnabled`
+ (HLS-Playlist-Rewrite, P25-Nachlese — ein polyfillartender UserScript-Einsatz
+ gegen eine Kern-Lücke, deshalb dokumentiert und abschaltbar): anders als die
+ Kompatibilitäts-Schalter standardmäßig **aus**; `SERVO_HLS_FIX=1` schaltet
+ ihn im Beispiel an.
 
 Es gibt weitere implementierte, aber per Pref ausgeschaltete APIs bei Servo
 (z. B. `dom_web_animations_enabled`, `dom_webgl2_enabled`,

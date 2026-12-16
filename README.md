@@ -211,9 +211,24 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   an, `SERVO_SVG_SPRITE=0` aus; zählt pro View-Erzeugung, bestehende Views
   ändern sich nicht). Grenzen: Cross-Origin-Sprites, Shadow-DOM, CSP-blockierte
   `fetch`; Befund und Belege in `docs/plans.md` (P23).
+- HLS mit **relativen Segment-URLs** (`<video src="index.m3u8">`): Servos
+  nativer HLS-Pfad (`hlsdemux` über GStreamer) läuft gegen eine
+  `servosrc://`-Bridge, die die Basis-URI der Playlist verliert — jede
+  Playlist mit relativen Segment-Angaben stirbt mit „Invalid playlist“,
+  obwohl Decoder und Netzwerk da sind (absolute Playlists spielen). Dagegen
+  trägt der Shim einen **abschaltbaren HLS-Workaround** (P25-Nachlese) als
+  UserScript ein: Er fängt `HTMLMediaElement.src` auf `.m3u8`, holt die
+  Playlist per `fetch`, setzt alle URIs absolut und legt das Ergebnis als
+  Blob unters Element. Prozessweit über
+  `ServoWebViewControl.HlsPlaylistFixEnabled` (Standard: **aus**; zählt pro
+  View-Erzeugung, bestehende Views ändern sich nicht). Grenzen:
+  Live-Playlists werden nicht nachgeladen, MSE-Player bleiben unberührt;
+  Befund und Belege in `docs/plans.md` (P25-Nachlese).
 - Video/Audio: progressive Quellen (`<video src>` mit mp4/webm über
   GStreamer, Feature `media-gstreamer`) spielen — auch in der Shim-DLL
-  getestet (readyState 4, `currentTime` läuft). **MediaSource Extensions
+  getestet (readyState 4, `currentTime` läuft). natives HLS spielt, wenn die
+  Playlist absolute Segment-URLs enthält (oder der Workaround-Schalter oben
+  an steht). **MediaSource Extensions
   fehlen** jedoch komplett (`window.MediaSource` ist in Servo `undefined`,
   der Checkout hat keine `SourceBuffer`-Implementierung): Adaptive-Streaming-
   Player (DASH/HLS über MSE), wie ihn zdf.de in der Mediathek einsetzt,

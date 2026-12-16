@@ -84,6 +84,17 @@ namespace ServoWebView
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern int servo_webview_set_svg_sprite(int enabled);
 
+        /// Prozessweiter Schalter fuer den HLS-Playlist-Workaround
+        /// (P25-Nachlese): 1 = an, 0 = aus. Servos `hlsdemux` verliert ueber
+        /// die `servosrc://`-Bridge die Basis-URI der Playlist; relative
+        /// Segment-Angaben fuehren zu "Invalid playlist". Der Hebel ist ein
+        /// UserScript, das beim Anlegen einer View eingetragen wird und
+        /// `HTMLMediaElement.src` auf `.m3u8` faengt: Playlist per `fetch`,
+        /// URIs absolut machen, Resultat als Blob unters Element. Stand zur
+        /// View-Erzeugung zaehlt; bestehende Views aendern sich nicht.
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_hls_fix(int enabled);
+
         /// Generisches prozessweites Pref-Schalten (P17) nach Servo-Feldnamen
         /// (nicht der Punktstil der CLI). Der Wert wird nach dem Feldtyp
         /// geparst. Rueckgabe: 0=OK, 1=Name unbekannt, 2=Wert passt nicht zum

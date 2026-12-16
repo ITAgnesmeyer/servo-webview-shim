@@ -1239,6 +1239,50 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   ZDF-Mediathek; progressive `<video src>` (mp4/webm) funktionieren.
   Referenz: Firefox/Chrome implementieren MSE vollständig; im Servo-Kern
   fehlt es (bewusst nicht angefasst).
+- **Aufarbeitung (P25-Nachlese, 16.12.2026):**
+  - Upstream-Lage: MSE ist in servo/servo als Issue
+    [#22416](https://github.com/servo/servo/issues/22416) offen und seit
+    30.11.2026 wieder aktiv (Label `B-roadmap`, `C-assigned`); zwei PRs
+    (#47269, #40423 — letzterer gated hinter Pref
+    `dom_media_source_extensions_enabled`, „Fixes #22416“) wurden ohne Merge
+    geschlossen, servo/media#458 (MSE in libmedia) offen. An der Grenze
+    ändert sich also nichts — aber sie hat einen Hebel.
+  - **HLS-Befund (neu):** Servos *nativer* HLS-Pfad (`<video src=…m3u8>` →
+    `playbin`/`hlsdemux`, ohne MSE!) funktioniert — **wenn die Playlist
+    absolute Segment-URLs enthält**. Mit relativen URIs (Normalfall, auch bei
+    ffmpeg-`-hls_playlist_type vod`-Ausgabe) stirbt er mit
+    `Could not parse playlist … Invalid playlist`
+    (`GstHLSDemux:hlsdemux0`). Root-Cause im unveränderten Kern: die
+    `servosrc://`-Bridge (`components/media/backends/gstreamer/player.rs`,
+    `source.rs`) gibt die Medien-URL als URI ohne Basis-URI weiter, `hlsdemux`
+    kann relative Angaben daher nicht auflösen.
+  - UserScript-Welttest: `servo_webview_add_user_script`-Skripte laufen in
+    der **Hauptwelt** und **vor** den Page-Skripten (Sonde: alle Page-Marks
+    sahen `typeof window.__us === "string"` bei 76 ms; Bestätigung im Kern:
+    `components/script/dom/userscripts.rs` → `evaluate_js_on_global`).
+    Host-seitige Workarounds im P13-/P23-Muster sind damit machbar.
+  - **Umsetzung (AGENTS-Stufe 2 — Host-Seite, dokumentiert + abschaltbar):**
+    `servo_webview_set_hls_fix(1|0)` /
+    `ServoWebViewControl.HlsPlaylistFixEnabled` (prozessweit, Standard
+    **aus**, UserScript `HLS_FIX_SCRIPT` am UserContentManager, Muster P23):
+    fängt `HTMLMediaElement.src` auf `.m3u8` (http/https), holt die Playlist
+    per `fetch`, ersetzt URI-Zeilen und `URI=`-Attribute
+    (`EXT-X-STREAM-INF`/`MEDIA`/`MAP`/`I-FRAME-STREAM-INF`) gegen absolute
+    URLs und setzt das Ergebnis als Blob unters Element (einmalig pro
+    Element, `WeakSet`; danach natives `hlsdemux`-Demuxing). Ein `play()`
+    direkt nach dem Blob-`src`-Wechsel verpufft in Servo manchmal
+    (Element bleibt `paused` bei `readyState:2` — Load-Start-Race, im Test
+    wiederholt beobachtet); das Script spielt deshalb eine Task-Runde
+    spaeter erneut, falls das Element dann noch pausiert. Beispiel:
+    `SERVO_HLS_FIX=1` schaltet es an.
+  - **A/B-Beleg (Mini-Harness, ffmpeg-Fixture mit relativen URIs):** ohne
+    Schalter `err:4` + `Invalid playlist`; mit Schalter (zuerst über das
+    baugleiche UserScript extern, dann mit dem eingebauten Schalter):
+    `src` = Blob-URL, `readyState:4`, `currentTime` bis 5,8 s bei
+    `duration:5`, `timeupdate`×13, sauberes Ende. Grenzen:
+    Live-Playlists ohne `EXT-X-ENDLIST` laden nicht nach; MSE-Player
+    (hls.js/Shaka-Bauart) bleiben unberührt; ZDF-Mediathek bleibt wegen
+    MSE-Gating eine Grenze.
 
 ## Gesamt-Doku nach Abschluss ✅
 
@@ -1305,4 +1349,12 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   `ServoWebViewControl.CssAspectRatioEnabled`, im Beispiel default-an,
   `SERVO_ASPECT_RATIO=0` aus; die zdf.de-Teaser-Wand kollabiert nicht mehr
   (docH 4478 → 9551, Inhaltszeilen 29 → 137 von 144); Grenzen in
-  `docs/embedding.md`).
+  `docs/embedding.md`),
+  P25 ✅ (Video/MSE: progressive Quellen spielen; der native HLS-Pfad ist
+  vorhanden, scheitert aber an relativen Playlist-URIs (Basis-URI-Verlust der
+  `servosrc://`-Bridge) — dafür prozessweiter Schalter
+  `servo_webview_set_hls_fix` / `ServoWebViewControl.HlsPlaylistFixEnabled`
+  (Playlist-Rewrite per UserScript, Blob statt relativer URI; Beispiel
+  `SERVO_HLS_FIX=1`, Standard aus). MediaSource bleibt Grenze (upstream
+  servo/servo#22416, offen); ZDF-Mediathek daher weiter ohne Video; Grenzen
+  in `docs/plans.md`/`docs/embedding.md`).

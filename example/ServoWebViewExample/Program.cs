@@ -45,6 +45,14 @@ namespace ServoWebViewExample
             // standardmaessig AN; SERVO_ASPECT_RATIO=0 schaltet ab.
             ServoWebView.ServoWebViewControl.CssAspectRatioEnabled =
                 Environment.GetEnvironmentVariable("SERVO_ASPECT_RATIO") != "0";
+            // P25-Nachlese: HLS-Playlist-Rewrite — Servos hlsdemux verliert
+            // ueber die servosrc://-Bridge die Basis-URI, relative Playlists
+            // sterben mit "Invalid playlist". Das Script macht die URIs
+            // absolut (Blob-Zwischenschritt). Anders als P23/P24 hier
+            // standardmaessig AUS (echter Workaround, keine
+            // Verhaltensangleichung); SERVO_HLS_FIX=1 schaltet an.
+            ServoWebView.ServoWebViewControl.HlsPlaylistFixEnabled =
+                Environment.GetEnvironmentVariable("SERVO_HLS_FIX") == "1";
 
             // P17: weitere Servo-Prefs generisch ueber die Umgebungsvariable
             // SERVO_PREF, komma- oder semikolongetrennte name=value-Paare
