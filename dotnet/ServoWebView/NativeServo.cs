@@ -48,6 +48,16 @@ namespace ServoWebView
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern int servo_webview_set_intersection_observer(int enabled);
 
+        /// Prozessweiter Schalter fuer CSS aspect-ratio an nicht-ersetzten
+        /// Boxen (Servo-Pref `layout_css_aspect_ratio_enabled`): 1 = an,
+        /// 0 = aus. Wie IntersectionObserver (Layout liest die Pref bei der
+        /// Berechnung; bestehende Seiten neu laden). Aus kollabieren
+        /// Container-Hoehen aus `height:auto` + Verhaeltnis auf 0 - das
+        /// Teaser-Muster von zdf.de (`picture{aspect-ratio} &gt; img{absolut}`)
+        /// wird ohne diesen Schalter vollstaendig unsichtbar (P24).
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_aspect_ratio(int enabled);
+
         /// Prozessweiter :has()-Schalter (stylo_static_prefs
         /// `layout.css.has-selector.enabled`): 1 = an, 0 = aus. Servos
         /// Preferences kennen den Key nicht, der Export schreibt Stylos

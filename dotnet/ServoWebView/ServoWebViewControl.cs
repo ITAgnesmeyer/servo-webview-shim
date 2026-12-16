@@ -96,6 +96,32 @@ namespace ServoWebView
             }
         }
 
+        private static bool _cssAspectRatioEnabled;
+
+        /// <summary>
+        /// Prozessweiter Schalter fuer CSS `aspect-ratio` an nicht-ersetzten
+        /// Boxen (Servo-Pref `layout_css_aspect_ratio_enabled`). Aus kollabieren
+        /// Container-Hoehen aus `height:auto` + Verhaeltnis auf 0 — das
+        /// ZDF-artige Muster `picture{aspect-ratio} &gt; img{position:absolute}`
+        /// bleibt dann unsichtbar (P24). Vor der ersten Control-Erzeugung
+        /// gesetzt wirkt er beim Start, spaeter fuer neue Dokumente; bestehende
+        /// Seiten muessen dafuer neu geladen werden (das Layout liest die Pref
+        /// bei der Berechnung).
+        /// </summary>
+        public static bool CssAspectRatioEnabled
+        {
+            get => _cssAspectRatioEnabled;
+            set
+            {
+                if (_cssAspectRatioEnabled == value)
+                {
+                    return;
+                }
+                _cssAspectRatioEnabled = value;
+                NativeServo.servo_webview_set_aspect_ratio(value ? 1 : 0);
+            }
+        }
+
         private static bool _cssHasSelectorEnabled;
 
         /// <summary>

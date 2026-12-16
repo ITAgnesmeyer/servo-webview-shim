@@ -39,6 +39,12 @@ namespace ServoWebViewExample
             // maessig AN (siehe README); SERVO_SVG_SPRITE=0 schaltet ab.
             ServoWebView.ServoWebViewControl.SvgSpriteInliningEnabled =
                 Environment.GetEnvironmentVariable("SERVO_SVG_SPRITE") != "0";
+            // P24: aspect-ratio an nicht-ersetzten Boxen — Servos Pref ist aus,
+            // dann kollabieren picture{aspect-ratio}-Container und ganze
+            // Teaser-Waende (zdf.de) verschwinden. wie Gecko/Chromium
+            // standardmaessig AN; SERVO_ASPECT_RATIO=0 schaltet ab.
+            ServoWebView.ServoWebViewControl.CssAspectRatioEnabled =
+                Environment.GetEnvironmentVariable("SERVO_ASPECT_RATIO") != "0";
 
             // P17: weitere Servo-Prefs generisch ueber die Umgebungsvariable
             // SERVO_PREF, komma- oder semikolongetrennte name=value-Paare
