@@ -211,6 +211,14 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   an, `SERVO_SVG_SPRITE=0` aus; zählt pro View-Erzeugung, bestehende Views
   ändern sich nicht). Grenzen: Cross-Origin-Sprites, Shadow-DOM, CSP-blockierte
   `fetch`; Befund und Belege in `docs/plans.md` (P23).
+- Video/Audio: progressive Quellen (`<video src>` mit mp4/webm über
+  GStreamer, Feature `media-gstreamer`) spielen — auch in der Shim-DLL
+  getestet (readyState 4, `currentTime` läuft). **MediaSource Extensions
+  fehlen** jedoch komplett (`window.MediaSource` ist in Servo `undefined`,
+  der Checkout hat keine `SourceBuffer`-Implementierung): Adaptive-Streaming-
+  Player (DASH/HLS über MSE), wie ihn zdf.de in der Mediathek einsetzt,
+  starten dort gar nicht — oft wird nicht einmal eine Player-Oberfläche
+  angelegt. Befund und Belege in `docs/plans.md` (P25).
 - Content-Typen: Servo kennt als Text nur `text/plain` und `text/vtt`; was der
   Server sonst als Text liefert (`text/markdown` aus der GitHub-Doku, CSV,
   YAML, Logs …), zeigt Servo als „Unknown content type"-Fallbackseite. Der Shim

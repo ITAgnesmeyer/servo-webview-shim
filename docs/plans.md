@@ -1197,6 +1197,48 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   Neuladen. Ältere Shim-Builds (Servo-Checkout vor 24.11.2026) kennen die
   Pref nicht; dort wirkt der generische P17-Weg mit Rückgabe `1`
   (Name unbekannt), der dedizierte Export folgtlos.
+  Nachlese (Dez 2026, Nutzerbericht „Bilder nach Resize weg“): Ein
+  Kind-`<img>` mit `height:100%` in einer per `aspect-ratio` bestimmten Box
+  löst die Prozenthöhe zu „auto“ (natürliche Größe) statt zur Boxhöhe auf —
+  Kleinst-Repro: Box 902×387, `img` 902×507; mit Aspect AUS identisch zur
+  Referenz, reiner Breitenwechsel ohne Ratio-Box korrekt (984→554,
+  904→509). Genau diese Kante zeigt auf zdf.de die Überlappung nach Resize;
+  als Unfertigkeit der neuen Pref dokumentiert.
+
+## P25 - Videos auf zdf.de laufen gar nicht (Nutzerbericht Dez 2026) ✅
+
+- **Symptom (Nutzerbericht):** Auf zdf.de startet kein Video — anders als auf
+  tagesschau.de, wo progressive `<video>`-Quellen mit P20 schon liefen.
+- **Untersuchung (Dez 2026, Mini-Harness off-screen, Consent-Klick vorher):**
+  - Grundprinzip funktioniert: lokale, mit ffmpeg erzeugte `t.mp4`
+    (h264+aac) in `<video autoplay muted>` spielt in der Shim-DLL —
+    `readyState:4`, `currentTime` läuft, `canPlayType` sagt „probably“ für
+    MP4 und WebM. Feature `media-gstreamer` ist Default in `rust/Cargo.toml`;
+    das GStreamer-SDK bringt isomp4/matroska/hls/dash/adaptivedemux2/vpx/
+    openh264 mit.
+  - Die API fehlt: `window.MediaSource` und `window.ManagedMediaSource` sind
+    in Servo `undefined`; der Checkout kennt keinerlei
+    `MediaSource`/`SourceBuffer`-WebIDL/-Rust (in
+    `components/script/dom/media/` liegen nur MediaStream/MediaSession & co).
+    MSE-Player (dash.js/Shaka/HLS.js-Bauart) können damit prinzipbedingt nicht
+    füttern.
+  - ZDF-Mediathek-Artikel (video/dokus/wiso…): nach Navigation 22 s lang **kein
+    `<video>`, kein IFrame, kein Player-Knoten** (`playerN:0`), alle
+    Player-Bibliotheken (`jwplayer`,`Hls`,`dashjs`,`videojs`,`shaka`)
+    `undefined`; Klick auf den Play-Knopf (`clicked:#playLarge`) plus weitere
+    15 s ändert nichts — keine Konsole-Ausgaben (UserScript-Hook), keine
+    `.mpd`/`.m3u8`/Media-API-Requests (nur `api.zdf.de/graphql` fürs EPG).
+    Die Seite initialisiert ihren Player also gar nicht erst — plausibel eine
+    capability-Gating (`MediaSource` vorhanden?) beim Modul-Import, aber
+    Interpretation, nicht Beweis.
+- **Einordnung (AGENTS-Reihenfolge):** Kein Shim-Schalter möglich (Servo-Pref
+  existiert nicht, API fehlt komplett); Host-Polyfill verworfen — es hieße,
+  DASH/HLS-Demuxing und MSE komplett neu zu bauen. Also Option 3: Grenze.
+- **Grenze (in README dokumentiert):** Adaptive Ströme (DASH/HLS über MSE)
+  spielen auf keiner Seite, deren Player MSE braucht — dazu zählt die
+  ZDF-Mediathek; progressive `<video src>` (mp4/webm) funktionieren.
+  Referenz: Firefox/Chrome implementieren MSE vollständig; im Servo-Kern
+  fehlt es (bewusst nicht angefasst).
 
 ## Gesamt-Doku nach Abschluss ✅
 
