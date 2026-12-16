@@ -231,9 +231,10 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   Der Schalter `ServoWebViewControl.ZdfHlsFallbackEnabled` (Beispiel:
   `SERVO_ZDF_HLS=1`, Standard: **aus** — seitenbezogener Polyfill) trägt dafür
   ein UserScript für `*.zdf.de`/`*.zdfmedia.de` ein: es übernimmt ein
-  sichtbares, leeres `<video>`, sonst setzt es nach ~4 s ein eigenes
-  `<video controls>` in den größten player-artigen Kasten der Seite und spielt
-  die Playlist (bei Autoplay-Block gemuteten Zweitanlauf). Der HLS-Workaround
+  sichtbares, leeres `<video>`, sonst zeigt es nach ~4 s ein eigenes
+  `<video controls>` als festes Overlay oben am Fensterrand (x-Knopf blendet
+  es aus) und spielt die Playlist (bei Autoplay-Block gemuteten Zweitanlauf).
+  Der HLS-Workaround
   oben ist dafür nicht nötig (die ZDF-Manifests sind durchgehend absolut).
   Grenzen: nur Sendungen mit `ld+json`-Wiedergabe-Eintrag, kein Live, keine
   EME-verschlüsselten Filme; Befund und Belege in `docs/plans.md` (P26).

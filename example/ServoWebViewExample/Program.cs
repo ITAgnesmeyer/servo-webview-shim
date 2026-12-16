@@ -56,11 +56,12 @@ namespace ServoWebViewExample
             // P26: ZDF-HLS-Fallback — der NGPlayer der Mediathek braucht MSE
             // (Grenze, P25) und legt in Servo gar kein video-Element an; das
             // UserScript steckt das oeffentliche master.m3u8 aus dem ld+json
-            // der Seite in ein sichtbares, leeres Seitenvideo oder setzt nach
-            // vier Sekunden ein eigenes controls-Video in den groessten
-            // player-artigen Kasten. Der HLS-Fix (P25) ist dafuer nicht
-            // noetig (ZDF-Manifests sind absolut); https-HLS braucht
-            // zusaetzlich GIO_MODULE_DIR, siehe AddGStreamerToPath.
+            // der Seite in ein sichtbares, leeres Seitenvideo oder zeigt nach
+            // vier Sekunden ein eigenes controls-Video als festes Overlay
+            // oben am Fensterrand (x-Knopf blendet es aus). Der HLS-Fix
+            // (P25) ist dafuer nicht noetig (ZDF-Manifests sind absolut);
+            // https-HLS braucht zusaetzlich GIO_MODULE_DIR, siehe
+            // AddGStreamerToPath.
             ServoWebView.ServoWebViewControl.ZdfHlsFallbackEnabled =
                 Environment.GetEnvironmentVariable("SERVO_ZDF_HLS") == "1";
 

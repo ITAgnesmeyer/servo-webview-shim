@@ -243,10 +243,10 @@ namespace ServoWebView
         /// zugaengliches master.m3u8 (MPEG-TS, H.264/AAC, ohne DRM; URIs
         /// durchgehend absolut, der HLS-Fix ist also nicht noetig). Das
         /// UserScript auf *.zdf.de/*.zdfmedia.de uebernimmt ein sichtbares,
-        /// leeres &lt;video&gt;, sonst setzt es nach vier Sekunden Hydration
-        /// ein eigenes video-Element mit controls in den groessten
-        /// player-artigen Kasten der Seite (play-Versuch, gemutete
-        /// Zweit-Runde bei Autoplay-Block). Grenzen: nur ZDF-Hosts,
+        /// leeres &lt;video&gt;; legt die Seite keins an, erscheint nach vier
+        /// Sekunden ein eigenes video-Element mit controls als festes Overlay
+        /// oben am Fensterrand (per x-Knopf ausblendbar; play-Versuch,
+        /// gemutete Zweit-Runde bei Autoplay-Block). Grenzen: nur ZDF-Hosts,
         /// hoechstens ein Video pro Dokument, Live und Auth-/EME-pflichtige
         /// Inhalte bleiben zu. Default: aus.
         /// </summary>

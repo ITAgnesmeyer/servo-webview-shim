@@ -20,7 +20,7 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 | `servo_webview_set_svg_sprite(enabled) -> int` | Prozessweiter Schalter für den SVG-Sprite-Polyfill (P23), `1` = an: trägt ein UserScript ein, das externe `<use href="datei.svg#id">`-Ziele (gleichursprünglich, http/https) ins Dokument kopiert und auf `#id` umschreibt — Servos einzigen `<use>`-Pfad. Stand zur View-Erzeugung zählt; bestehende Views ändern sich nicht (siehe Abschnitt „Web-Kompatibilität“). `0` = OK. |
 | `servo_webview_set_aspect_ratio(enabled) -> int` | Prozessweiter Schalter für `aspect-ratio` an nicht-ersetzten Boxen (Servo-Pref `layout_css_aspect_ratio_enabled`, P24), `1` = an: sonst bleibt die Eigenschaft auf ersetzte Boxen beschränkt und `picture{aspect-ratio} > img{absolut}`-Teaser (zdf.de) kollabieren auf Höhe 0. Timing wie IntersectionObserver (siehe Abschnitt „Web-Kompatibilität“). `0` = OK. |
 | `servo_webview_set_hls_fix(enabled) -> int` | Prozessweiter Schalter für den HLS-Playlist-Workaround (P25-Nachlese), `1` = an: trägt ein UserScript ein, das `HTMLMediaElement.src` auf `.m3u8` fängt, die Playlist per `fetch` holt, alle URIs absolut macht und das Ergebnis als Blob unters Element legt — nötig, weil Servos `servosrc://`-Bridge die Basis-URI verliert und `hlsdemux` relative Playlists mit „Invalid playlist“ ablehnt. Stand zur View-Erzeugung zählt; bestehende Views ändern sich nicht (siehe Abschnitt „Web-Kompatibilität“). `0` = OK. |
-| `servo_webview_set_zdf_hls(enabled) -> int` | Prozessweiter Schalter für den ZDF-HLS-Fallback (P26), `1` = an: trägt ein UserScript ein, das auf `*.zdf.de`/`*.zdfmedia.de` das öffentliche `master.m3u8` aus dem `ld+json`-Block der Beitragsseite in ein `<video>` legt — übernommen wird ein sichtbares, leeres Seitenvideo, sonst setzt das Script nach ~4 s ein eigenes `<video controls>` in den größten player-artigen Kasten; nötig, weil der NGPlayer der Mediathek MediaSource braucht (Grenze P25) und in Servo gar kein `<video>` anlegt. Stand zur View-Erzeugung zählt; bestehende Views ändern sich nicht (siehe Abschnitt „Web-Kompatibilität“). `0` = OK. |
+| `servo_webview_set_zdf_hls(enabled) -> int` | Prozessweiter Schalter für den ZDF-HLS-Fallback (P26), `1` = an: trägt ein UserScript ein, das auf `*.zdf.de`/`*.zdfmedia.de` das öffentliche `master.m3u8` aus dem `ld+json`-Block der Beitragsseite in ein `<video>` legt — übernommen wird ein sichtbares, leeres Seitenvideo, sonst zeigt das Script nach ~4 s ein eigenes `<video controls>` als festes Overlay oben am Fensterrand (x-Knopf blendet es aus); nötig, weil der NGPlayer der Mediathek MediaSource braucht (Grenze P25) und in Servo gar kein `<video>` anlegt. Stand zur View-Erzeugung zählt; bestehende Views ändern sich nicht (siehe Abschnitt „Web-Kompatibilität“). `0` = OK. |
 | `servo_webview_set_pref(name, value) -> int` | Setzt eine Servo-Pref generisch per **Feldname** (P17, ohne Handle); der Rohtext wird nach dem Feldtyp geparst. `0` = OK, `1` = Name unbekannt, `2` = Wert passt nicht zum Feldtyp (oder Typ nicht unterstützt), `3` = interner Fehler. |
 | `servo_webview_get_pref(name, buf, buf_len) -> int` | Schreibt den aktuellen Pref-Wert NUL-terminiert als UTF-8 in `buf`. `0` = OK, `1` = Name unbekannt, `2` = Puffer zu klein, `3` = Werttyp nicht darstellbar (Array-Pref). |
 | `servo_webview_pref_exists(name) -> int` | `1`, wenn der Name ein Feld von Servos `Preferences` ist, sonst `0`; panikt niemals. |
@@ -336,9 +336,12 @@ sichtbar wird, unterscheidet sich pro API (getestet):
   auf `*.zdf.de`/`*.zdfmedia.de` und nimmt pro Dokument höchstens ein Video
   ins Spiel: taucht ein sichtbares, leeres `<video>` (kein `src`/`srcObject`)
   auf, bekommt es die Playlist unters `src`; sonst wartet es ~4 s
-  Hydration ab und setzt dann ein eigenes `<video controls>` in den
-  größten player-artigen Kasten (Element mit „player“ in Id/Klasse, sonst
-  größtes 16:9-artiges Feld oben im Dokument, sonst `main`/`article`).
+  Hydration ab und zeigt dann ein eigenes `<video controls>` als festes
+  Overlay oben am Fensterrand (zentriert, max. 920 px breit, x-Knopf blendet
+  es für dieses Dokument aus). Die frühere Kasten-Heuristik (größter
+  player-artiger Container) warf das Video in einen Inhalts-Block unterhalb
+  der Falz — im Beispiel-Fenster unsichtbar; deshalb nach Screenshot-Befund
+  auf Overlay umgestellt.
   Anlauf zuerst ohne Ton, eine Runde später gemuteter Zweitanlauf
   (Autoplay-Block, Muster wie P25). SPA-Navigationen (`history.pushState`)
   setzen die Übernahme zurück; ein eigenes, nicht übernommenes Video wird dann

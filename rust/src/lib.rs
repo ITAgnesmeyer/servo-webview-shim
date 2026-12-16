@@ -1487,11 +1487,11 @@ const HLS_FIX_SCRIPT: &str = r##"
 /// `*.zdfmedia.de` pro Dokument hoechstens ein Video anlegt: taucht ein
 /// sichtbares, leeres `<video>` auf (kein `src`/`srcObject`), wird es
 /// uebernommen; sonst wird nach vier Sekunden Hydration ein eigenes
-/// `<video controls>` in den groessten player-artigen Kasten der Seite
-/// eingesetzt (Klasse/Id mit "player", sonst groesstes 16:9-artiges Feld
-/// oben im Dokument, sonst `main`/`article`). Dann `play()`-Versuch, eine
-/// Runde spaeter gemuteter Zweitanlauf (Autoplay-Block). Das Script laeuft
-/// in der Hauptwelt vor den Page-Scripts; mit installiertem HLS-Fix (P25)
+/// `<video controls>` als festes Overlay oben am Fensterrand eingesetzt
+/// (Kasten-Anker wurden verworfen: im Beispiel-Fenster landete das Video
+/// unterhalb der Falz, Screenshot-Befund Dez 2026) — per x-Knopf
+/// ausblendbar. Dann `play()`-Versuch, eine Runde spaeter gemuteter
+/// Zweitanlauf (Autoplay-Block). Das Script laeuft in der Hauptwelt vor den Page-Scripts; mit installiertem HLS-Fix (P25)
 /// wandert auch diese URL durch den Blob-Rewrite, ohne laeuft sie direkt
 /// (die ZDF-Manifests sind durchgehend absolut). SPA-Navigationen (Umzug
 /// per `history.pushState`) setzen die Uebernahme pro Dokument zurueck.
@@ -1514,7 +1514,7 @@ const ZDF_HLS_SCRIPT: &str = r##"
     var done = false;    // dieses Dokument ist behandelt
     var lastHref = location.href;
     var since = Date.now();
-    var injected = null; // eigenes Video (bei SPA-Navigation zurueckbauen)
+    var injected = null; // eigenes Overlay (bei SPA-Navigation zurueckbauen)
     var M3U8_RE = /https:[^"]+\.m3u8[^"]*/;
 
     // master.m3u8 aus den ld+json-Blocken (regex statt JSON.parse: der Text
@@ -1565,32 +1565,39 @@ const ZDF_HLS_SCRIPT: &str = r##"
         }, 600);
     }
 
-    // Groester player-artiger Kasten: "player" in Id/Klasse, sonst groesstes
-    // 16:9-artige Feld oben im Dokument, sonst main/article (null = Aufgabe).
-    function findHost() {
-        var nodes = document.querySelectorAll("div,section,article");
-        var named = null, namedArea = 0, geo = null, geoArea = 0;
-        for (var i = 0; i < nodes.length; i++) {
-            var e = nodes[i];
-            var r = e.getBoundingClientRect();
-            if (r.width < 320 || r.height < 120) {
-                continue;
+    // Eigenes Video: festes Overlay oben am Fensterrand. Urspruenglich war
+    // der groesste player-artige Kasten als Anker geplant; Screenshot-Befund
+    // (Dez 2026): der echte Player-Kasten der Mediathek hat eine
+    // 16:9-nahe Hohe erst nach Hydration und die Kastenheuristik landete auf
+    // einem Inhalts-SECTION unterhalb der Falz - im Beispiel-Fenster
+    // (1000x640) damit unsichtbar. Ein fixed-Overlay ist deterministisch
+    // sichtbar; ein Knopf (x) entfernt es fuer dieses Dokument.
+    function makeOverlay() {
+        var box = document.createElement("div");
+        box.style.cssText = "position:fixed;top:8px;left:0;right:0;" +
+            "width:90%;max-width:920px;margin:0 auto;z-index:2147483000;" +
+            "background:#000;box-shadow:0 2px 14px rgba(0,0,0,0.55);";
+        var x = document.createElement("button");
+        x.textContent = "\u00d7";
+        x.setAttribute("aria-label", "Video ausblenden");
+        x.style.cssText = "position:absolute;top:2px;right:2px;width:26px;" +
+            "height:26px;border:0;background:rgba(0,0,0,0.55);color:#fff;" +
+            "font-size:16px;line-height:1;cursor:pointer;";
+        x.onclick = function () {
+            window.__servoZdfHlsOff = true;
+            if (box.parentNode) {
+                box.parentNode.removeChild(box);
             }
-            var cls = (e.id || "") + " " + (typeof e.className === "string" ? e.className : "");
-            var area = r.width * r.height;
-            if (/player/i.test(cls)) {
-                if (area > namedArea) {
-                    named = e;
-                    namedArea = area;
-                }
-            } else if (r.height / r.width > 0.35 && r.height / r.width < 0.9 && r.top < 2000) {
-                if (area > geoArea) {
-                    geo = e;
-                    geoArea = area;
-                }
-            }
-        }
-        return named || geo || document.querySelector("main,article") || null;
+        };
+        var el = document.createElement("video");
+        el.setAttribute("controls", "");
+        el.setAttribute("playsinline", "");
+        el.style.cssText = "display:block;width:100%;height:auto;" +
+            "aspect-ratio:16/9;background:#000;";
+        box.appendChild(x);
+        box.appendChild(el);
+        document.body.insertBefore(box, document.body.firstChild || null);
+        return box;
     }
 
     function tick() {
@@ -1627,27 +1634,21 @@ const ZDF_HLS_SCRIPT: &str = r##"
         if (Date.now() - since < GRAZE_MS) {
             return; // erst mal den Seitenspieler gewaehren
         }
+        if (window.__servoZdfHlsOff) {
+            done = true; // Nutzer hat das Overlay geschlossen: Ruhe
+            return;
+        }
         url = findPlaylist();
         if (!url) {
             done = true; // Beitragsseite ohne HLS-Angebot: nichts zu holen
             return;
         }
-        var host = findHost();
-        if (!host) {
-            done = true; // kein Anker-Element zu finden -> Aufgabe
-            return;
+        if (!document.body) {
+            return; // Spaeter noch einmal (Document-Body fehlt erst)
         }
-        var el = document.createElement("video");
-        el.setAttribute("controls", "");
-        el.setAttribute("playsinline", "");
-        el.style.cssText = "display:block;width:100%;height:auto;aspect-ratio:16/9;background:#000;position:relative;z-index:1;";
-        injected = el;
-        try {
-            host.insertBefore(el, host.firstChild || null);
-        } catch (e) {
-            document.body.insertBefore(el, document.body.firstChild || null);
-        }
-        adopt(el, url);
+        var box = makeOverlay();
+        injected = box;
+        adopt(box.getElementsByTagName("video")[0], url);
     }
     setInterval(tick, 800);
     tick();
@@ -3302,14 +3303,14 @@ pub extern "C" fn servo_webview_set_hls_fix(enabled: i32) -> i32 {
 /// `0` = aus (Default: aus), Rueckgabe `0`. Die ZDFmediathek spielt
 /// MSE-basiert (NGPlayer) und bleibt damit an der P25-Grenze haengen; die
 /// Seite bietet denselben Beitrag aber nativ: im ld+json steht oeffentlich
-/// ein `master.m3u8` (MPEG-TS, ohne DRM). Der Schalter traegt beim naechsten
-/// Anlegen einer View ein UserScript ein (`ZDF_HLS_SCRIPT`), das auf
-/// `*.zdf.de`/`*.zdfmedia.de` ein sichtbares, leeres `<video>` sucht und ihm
-/// diese Playlist unters `src` legt. Mit installiertem HLS-Fix (P25,
-/// empfohlen) laeuft auch sie ueber den Blob-Rewrite. Grenzen: nur ZDF-Hosts,
-/// hoechstens ein Video pro Dokument, Auth-/EME-pflichtige Inhalte bleiben
-/// zu. Der Stand gilt pro View ab ihrer Erzeugung; bestehende Views aendern
-/// sich nicht.
+/// ein `master.m3u8` (MPEG-TS, ohne DRM, URIs absolut). Der Schalter traegt
+/// beim naechsten Anlegen einer View ein UserScript ein (`ZDF_HLS_SCRIPT`),
+/// das auf `*.zdf.de`/`*.zdfmedia.de` ein sichtbares, leeres `<video>`
+/// uebernimmt; legt die Seite keins an, erscheint nach vier Sekunden ein
+/// eigenes `<video controls>` als festes Overlay oben am Fensterrand (per
+/// x-Knopf ausblendbar). Grenzen: nur ZDF-Hosts, hoechstens ein Video pro
+/// Dokument, Live und Auth-/EME-pflichtige Inhalte bleiben zu. Der Stand
+/// gilt pro View ab ihrer Erzeugung; bestehende Views aendern sich nicht.
 #[unsafe(no_mangle)]
 pub extern "C" fn servo_webview_set_zdf_hls(enabled: i32) -> i32 {
     ZDF_HLS_ENABLED.store(enabled != 0, std::sync::atomic::Ordering::Relaxed);

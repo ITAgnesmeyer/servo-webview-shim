@@ -101,10 +101,10 @@ namespace ServoWebView
         /// dieselben Beiträge stehen nativ im ld+json der Seite als
         /// oeffentliche master.m3u8 (MPEG-TS, ohne DRM, URIs absolut). Ein
         /// UserScript uebernimmt ein sichtbares, leeres video-Element oder
-        /// setzt nach vier Sekunden ein eigenes mit controls in den
-        /// groessten player-artigen Kasten. Nur auf *.zdf.de/*.zdfmedia.de;
-        /// Stand zur View-Erzeugung zaehlt; bestehende Views aendern sich
-        /// nicht.
+        /// setzt nach vier Sekunden ein eigenes mit controls als festes
+        /// Overlay oben am Fensterrand (x-Knopf blendet es aus). Nur auf
+        /// *.zdf.de/*.zdfmedia.de; Stand zur View-Erzeugung zaehlt;
+        /// bestehende Views aendern sich nicht.
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern int servo_webview_set_zdf_hls(int enabled);
 
