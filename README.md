@@ -40,7 +40,7 @@ rust/                     cdylib-Crate: Servo -> C-ABI
                           kopiert die fertige DLL nach lib\)
   .cargo/config.toml      Windows-Build-Einstellungen (wie Servo)
 lib/                      zentrale Ablage der servo_webview_shim.dll (gebaut,
-                          nicht committet; Debug-Variante in lib\debug\)
+                          nicht committet): lib\release\ und lib\debug\
 Directory.Build.props     kopiert lib\ in die Bin-Ordner aller DotNet-Projekte
 dotnet/ServoWebView/      WinForms-Control als eigenes Projekt (NuGet-Vorbild)
   ServoWebViewControl.cs  WebView als UserControl (in beliebigem Container)
@@ -95,7 +95,7 @@ git clone https://github.com/<dein>/servo-webview-shim.git
 # 3. Shim bauen (lädt Servos target/-Verzeichnis mit fertigen Artefakten als
 #    Cache, legt das Ergebnis zentral ins Repo)
 cd servo-webview-shim\rust
-.\build.ps1                      # -> <repo>\lib\servo_webview_shim.dll
+.\build.ps1                      # -> <repo>\lib\release\servo_webview_shim.dll
 
 # 4. Beispiel-App bauen und starten
 cd ..\example\ServoWebViewExample
@@ -103,12 +103,13 @@ dotnet build
 bin\Debug\net10.0-windows\ServoWebViewExample.exe
 ```
 
-Die DotNet-Projekte kopieren `lib\servo_webview_shim.dll` bei jedem Build in
-ihre Output-Ordner — aber nur beim Bauen: nach jedem `rust/build.ps1` also
-erneut `dotnet build` ausführen, sonst läuft die App mit der alten DLL weiter.
-Mit `dotnet build -p:ShimProfile=debug` holen sie die Debug-Variante aus
-`lib\debug\`. Die Beispiel-App findet das GStreamer-Runtime über `SERVO_ROOT`
-bzw. die Ordner-Konvention.
+Die DotNet-Projekte kopieren `lib\release\servo_webview_shim.dll` bei jedem
+Build in ihre Output-Ordner — aber nur beim Bauen: nach jedem `rust/build.ps1`
+also erneut `dotnet build` ausführen, sonst läuft die App mit der alten DLL
+weiter. Mit `dotnet build -p:ShimProfile=debug` holen sie stattdessen die
+Debug-Variante aus `lib\debug\` (C#- und Shim-Profil sind unabhängig; der
+Default bleibt release). Die Beispiel-App findet das GStreamer-Runtime über
+`SERVO_ROOT` bzw. die Ordner-Konvention.
 
 Andere Startseite: `ServoWebViewExample.exe https://example.com` oder
 `$env:SERVO_EXAMPLE_URL`. `--two` zeigt zwei unabhängige Views im selben

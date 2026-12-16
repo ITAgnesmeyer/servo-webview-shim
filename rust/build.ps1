@@ -12,9 +12,10 @@
     fertigen Abhaengigkeits-Artefakte; ein Umzug in ein Repo-eigenes
     target/-Verzeichnis wuerde den kompletten Servo-Graph neu bauen lassen).
     Das fertige cdylib wird nach dem Build zentral ins Repo kopiert:
-    <repo>\lib\servo_webview_shim.dll (Debug: <repo>\lib\debug\). Die
+    <repo>\lib\release\ bzw. <repo>\lib\debug\ (nach ShimProfile). Die
     DotNet-Projekte holen sich die DLL von dort in ihre Bin-Ordner
-    (Directory.Build.props an der Repo-Wurzel), "kopieren wenn neuer".
+    (Directory.Build.props an der Repo-Wurzel), "kopieren wenn neuer";
+    welche Variante sie nehmen, steuert dort ShimProfile (Default release).
 
     Gesucht wird der Servo-Checkout in dieser Reihenfolge:
       1. Umgebungsvariable SERVO_ROOT
@@ -100,14 +101,10 @@ try {
     & cargo @cmdArgs
     if ($LASTEXITCODE -ne 0) { throw "cargo build fehlgeschlagen ($LASTEXITCODE)" }
 
-    # Zentrale Ablage im Repo: lib\ (Release) bzw. lib\debug\ — von dort
-    # kopieren die DotNet-Projekte per Directory.Build.props in ihre Bin-Ordner.
+    # Zentrale Ablage im Repo: lib\<profil> — von dort kopieren die
+    # DotNet-Projekte per Directory.Build.props in ihre Bin-Ordner.
     $built = Join-Path $env:CARGO_TARGET_DIR "$ShimProfile\servo_webview_shim.dll"
-    if ($ShimProfile -eq 'release') {
-        $libDir = Join-Path $repoRoot 'lib'
-    } else {
-        $libDir = Join-Path $repoRoot 'lib\debug'
-    }
+    $libDir = Join-Path $repoRoot "lib\$ShimProfile"
     New-Item -ItemType Directory -Force -Path $libDir | Out-Null
     $libDll = Join-Path $libDir 'servo_webview_shim.dll'
     try {
