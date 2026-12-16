@@ -192,6 +192,18 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   Ohne die SVG-Eigenschaften erben Bedienelemente des ARD-/tagesschau-Players
   (`pointer-events: all` in `none`-Containern) das `none` und sind nicht
   trafbar (P20).
+- SVG-Icons/Buttons aus **externen Sprites** (`<use href="datei.svg#id">`):
+  Servo löst `<use>` nur auf Gleichdokument-Fragmente `#id` auf, externe Ziele
+  zeichnet es nicht — deshalb fehlten auf zdf.de und weiteren ARD-Seiten viele
+  Buttons (Suche/Menü/Play) komplett, während Edge sie zeigt. Dagegen trägt der
+  Shim einen **SVG-Sprite-Polyfill** (P23) als UserScript ein: Er holt
+  gleichursprünliche http/https-Sprites per `fetch`, kopiert das Ziel in ein
+  `<defs>` desselben SVGs und schreibt `href` auf `#id` um — genau den Pfad,
+  den Servo rendert. Prozessweit über
+  `ServoWebViewControl.SvgSpriteInliningEnabled` (im Beispiel standardmäßig
+  an, `SERVO_SVG_SPRITE=0` aus; zählt pro View-Erzeugung, bestehende Views
+  ändern sich nicht). Grenzen: Cross-Origin-Sprites, Shadow-DOM, CSP-blockierte
+  `fetch`; Befund und Belege in `docs/plans.md` (P23).
 - Content-Typen: Servo kennt als Text nur `text/plain` und `text/vtt`; was der
   Server sonst als Text liefert (`text/markdown` aus der GitHub-Doku, CSV,
   YAML, Logs …), zeigt Servo als „Unknown content type"-Fallbackseite. Der Shim

@@ -16,6 +16,8 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 | `servo_webview_set_indexeddb(enabled) -> int` | Prozessweiter IndexedDB-Schalter (Servo-Pref `dom_indexeddb_enabled`), kein Handle-Argument: `1` = an. Timing wie `set_webgpu`, aber ohne Cargo-Feature (Implementierung immer einkompiliert); siehe Abschnitt „Web-Kompatibilität“. `0` = OK. |
 | `servo_webview_set_intersection_observer(enabled) -> int` | Prozessweiter IntersectionObserver-Schalter (Servo-Pref `dom_intersection_observer_enabled`), `1` = an; betrifft die Exponierung der Schnittstelle (siehe „Web-Kompatibilität“). `0` = OK. |
 | `servo_webview_set_has_selector(enabled) -> int` | Prozessweiter `:has()`-Schalter (stylo_static_prefs `layout.css.has-selector.enabled`, von Servo nicht gebridged - der Export schreibt Stylos statische Pref direkt); wirkt ab dem nächsten Selektor-Parse. `0` = OK. |
+| `servo_webview_set_svg_properties(enabled) -> int` | Prozessweiter Schalter für Stylos SVG-Eigenschaften (stylo_static_prefs `layout.css.svg-properties.enabled`), `1` = an; nötig u. a. für `pointer-events: all` in ARD-/tagesschau-Playern (siehe Abschnitt „Web-Kompatibilität“, P20). `0` = OK. |
+| `servo_webview_set_svg_sprite(enabled) -> int` | Prozessweiter Schalter für den SVG-Sprite-Polyfill (P23), `1` = an: trägt ein UserScript ein, das externe `<use href="datei.svg#id">`-Ziele (gleichursprünglich, http/https) ins Dokument kopiert und auf `#id` umschreibt — Servos einzigen `<use>`-Pfad. Stand zur View-Erzeugung zählt; bestehende Views ändern sich nicht (siehe Abschnitt „Web-Kompatibilität“). `0` = OK. |
 | `servo_webview_set_pref(name, value) -> int` | Setzt eine Servo-Pref generisch per **Feldname** (P17, ohne Handle); der Rohtext wird nach dem Feldtyp geparst. `0` = OK, `1` = Name unbekannt, `2` = Wert passt nicht zum Feldtyp (oder Typ nicht unterstützt), `3` = interner Fehler. |
 | `servo_webview_get_pref(name, buf, buf_len) -> int` | Schreibt den aktuellen Pref-Wert NUL-terminiert als UTF-8 in `buf`. `0` = OK, `1` = Name unbekannt, `2` = Puffer zu klein, `3` = Werttyp nicht darstellbar (Array-Pref). |
 | `servo_webview_pref_exists(name) -> int` | `1`, wenn der Name ein Feld von Servos `Preferences` ist, sonst `0`; panikt niemals. |
@@ -277,6 +279,20 @@ sichtbar wird, unterscheidet sich pro API (getestet):
   Gecko und Chrome ist die Pref an; der Shim liefert sie daher standardmäßig
   an aus (Web-Kompatibilität), wirkt ab dem nächsten Stylesheet-Parse (Seiten
   neu laden).
+- `servo_webview_set_svg_sprite(1|0)`: **kein Pref** — Servo hat keinen Hebel
+  für externe `<use href="datei.svg#id">`-Ziele (`svgsvgelement.rs` akzeptiert
+  nur Gleichdokument-Fragmente `#id`, der usvg-Loader in `image_cache.rs` holt
+  nichts Externes). Der Export steuert ein UserScript, das beim Anlegen einer
+  View in deren `UserContentManager` eingetragen wird (P23): Es sucht `use`-
+  Elemente mit externer `href`, holt das Sprite per `fetch` (nur gleichur-
+  sprünglich, http/https), kopiert das referenzierte Element in ein `<defs>`
+  desselben SVGs und schreibt `href` auf `#id` um — der in HEAD-Tests belegte
+  Pfad, den Servo rendert. Ein MutationObserver erfasst dynamisch eingefügte
+  Icons (zdf.de lädt sie per JS); Ziel-IDs werden bei Kollisionen umbenannt,
+  verarbeitete Marker tragen `data-servo-shim-*`-Attribute gegen Doppel-
+  verarbeitung. Der Stand zählt pro View-Erzeugung (UCM-Snapshot), bestehende
+  Views ändern sich nicht — anders als die Pref-Schalter, die pro Dokument
+  wirken. Grenzen: Cross-Origin-Sprites, Shadow-DOM, CSP-blockierte `fetch`.
 
 Das WinForms-Control stellt die Schalter als statische Properties
 `ServoWebViewControl.IndexedDbEnabled`,
@@ -285,7 +301,10 @@ Das WinForms-Control stellt die Schalter als statische Properties
 `ServoWebViewControl.CssSvgPropertiesEnabled` bereit; das Beispiel setzt
 alle vier **per Default an** (dafür ist die Web-Kompatibilität da), abschaltbar
 über `SERVO_INDEXEDDB=0` / `SERVO_CSS_HAS=0` / `SERVO_IO=0` /
-`SERVO_CSS_SVG=0`.
+`SERVO_CSS_SVG=0`. Hinzu kommt `ServoWebViewControl.SvgSpriteInliningEnabled`
+(SVG-Sprite-Polyfill, P23 — ein polyfillartender UserScript-Einsatz, deshalb
+als solcher dokumentiert und abschaltbar); das Beispiel setzt auch ihn per
+Default an, `SERVO_SVG_SPRITE=0` aus.
 
 Es gibt weitere implementierte, aber per Pref ausgeschaltete APIs bei Servo
 (z. B. `dom_web_animations_enabled`, `dom_webgl2_enabled`,
