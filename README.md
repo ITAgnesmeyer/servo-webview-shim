@@ -224,11 +224,27 @@ Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
   View-Erzeugung, bestehende Views ändern sich nicht). Grenzen:
   Live-Playlists werden nicht nachgeladen, MSE-Player bleiben unberührt;
   Befund und Belege in `docs/plans.md` (P25-Nachlese).
+- **ZDF-Mediathek ohne MSE**: der NGPlayer der Mediathek braucht MSE (Grenze
+  oben) und legt in Servo nie ein `<video>`-Element an — die Seite selbst
+  liefert aber im serverseitig gerenderten `ld+json`-Block unter `contentUrl`
+  dasselbe Video als öffentliches, natives `master.m3u8` (MPEG-TS, ohne DRM).
+  Der Schalter `ServoWebViewControl.ZdfHlsFallbackEnabled` (Beispiel:
+  `SERVO_ZDF_HLS=1`, Standard: **aus** — seitenbezogener Polyfill) trägt dafür
+  ein UserScript für `*.zdf.de`/`*.zdfmedia.de` ein: es übernimmt ein
+  sichtbares, leeres `<video>`, sonst setzt es nach ~4 s ein eigenes
+  `<video controls>` in den größten player-artigen Kasten der Seite und spielt
+  die Playlist (bei Autoplay-Block gemuteten Zweitanlauf). Der HLS-Workaround
+  oben ist dafür nicht nötig (die ZDF-Manifests sind durchgehend absolut).
+  Grenzen: nur Sendungen mit `ld+json`-Wiedergabe-Eintrag, kein Live, keine
+  EME-verschlüsselten Filme; Befund und Belege in `docs/plans.md` (P26).
 - Video/Audio: progressive Quellen (`<video src>` mit mp4/webm über
   GStreamer, Feature `media-gstreamer`) spielen — auch in der Shim-DLL
   getestet (readyState 4, `currentTime` läuft). natives HLS spielt, wenn die
   Playlist absolute Segment-URLs enthält (oder der Workaround-Schalter oben
-  an steht). **MediaSource Extensions
+  an steht); über https brauchen die Unter-Playlists dabei ein TLS-Backend —
+  die Beispiel-App weist GStreamer es per `GIO_MODULE_DIR` auf das
+  SDK-Verzeichnis `lib\gio\modules` hin, sonst heißt es
+  „TLS/SSL support not available“. **MediaSource Extensions
   fehlen** jedoch komplett (`window.MediaSource` ist in Servo `undefined`,
   der Checkout hat keine `SourceBuffer`-Implementierung): Adaptive-Streaming-
   Player (DASH/HLS über MSE), wie ihn zdf.de in der Mediathek einsetzt,

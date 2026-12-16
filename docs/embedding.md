@@ -20,6 +20,7 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 | `servo_webview_set_svg_sprite(enabled) -> int` | Prozessweiter Schalter für den SVG-Sprite-Polyfill (P23), `1` = an: trägt ein UserScript ein, das externe `<use href="datei.svg#id">`-Ziele (gleichursprünglich, http/https) ins Dokument kopiert und auf `#id` umschreibt — Servos einzigen `<use>`-Pfad. Stand zur View-Erzeugung zählt; bestehende Views ändern sich nicht (siehe Abschnitt „Web-Kompatibilität“). `0` = OK. |
 | `servo_webview_set_aspect_ratio(enabled) -> int` | Prozessweiter Schalter für `aspect-ratio` an nicht-ersetzten Boxen (Servo-Pref `layout_css_aspect_ratio_enabled`, P24), `1` = an: sonst bleibt die Eigenschaft auf ersetzte Boxen beschränkt und `picture{aspect-ratio} > img{absolut}`-Teaser (zdf.de) kollabieren auf Höhe 0. Timing wie IntersectionObserver (siehe Abschnitt „Web-Kompatibilität“). `0` = OK. |
 | `servo_webview_set_hls_fix(enabled) -> int` | Prozessweiter Schalter für den HLS-Playlist-Workaround (P25-Nachlese), `1` = an: trägt ein UserScript ein, das `HTMLMediaElement.src` auf `.m3u8` fängt, die Playlist per `fetch` holt, alle URIs absolut macht und das Ergebnis als Blob unters Element legt — nötig, weil Servos `servosrc://`-Bridge die Basis-URI verliert und `hlsdemux` relative Playlists mit „Invalid playlist“ ablehnt. Stand zur View-Erzeugung zählt; bestehende Views ändern sich nicht (siehe Abschnitt „Web-Kompatibilität“). `0` = OK. |
+| `servo_webview_set_zdf_hls(enabled) -> int` | Prozessweiter Schalter für den ZDF-HLS-Fallback (P26), `1` = an: trägt ein UserScript ein, das auf `*.zdf.de`/`*.zdfmedia.de` das öffentliche `master.m3u8` aus dem `ld+json`-Block der Beitragsseite in ein `<video>` legt — übernommen wird ein sichtbares, leeres Seitenvideo, sonst setzt das Script nach ~4 s ein eigenes `<video controls>` in den größten player-artigen Kasten; nötig, weil der NGPlayer der Mediathek MediaSource braucht (Grenze P25) und in Servo gar kein `<video>` anlegt. Stand zur View-Erzeugung zählt; bestehende Views ändern sich nicht (siehe Abschnitt „Web-Kompatibilität“). `0` = OK. |
 | `servo_webview_set_pref(name, value) -> int` | Setzt eine Servo-Pref generisch per **Feldname** (P17, ohne Handle); der Rohtext wird nach dem Feldtyp geparst. `0` = OK, `1` = Name unbekannt, `2` = Wert passt nicht zum Feldtyp (oder Typ nicht unterstützt), `3` = interner Fehler. |
 | `servo_webview_get_pref(name, buf, buf_len) -> int` | Schreibt den aktuellen Pref-Wert NUL-terminiert als UTF-8 in `buf`. `0` = OK, `1` = Name unbekannt, `2` = Puffer zu klein, `3` = Werttyp nicht darstellbar (Array-Pref). |
 | `servo_webview_pref_exists(name) -> int` | `1`, wenn der Name ein Feld von Servos `Preferences` ist, sonst `0`; panikt niemals. |
@@ -325,6 +326,25 @@ sichtbar wird, unterscheidet sich pro API (getestet):
   `#EXT-X-ENDLIST` werden nicht nachgeladen; MediaSource/EME bleibt
   unangetastet (Grenze P25, upstream servo/servo#22416); CORS gilt wie bei
   einem Seiten-Fetch.
+- `servo_webview_set_zdf_hls(1|0)`: **kein Pref** — der NGPlayer der
+  ZDFmediathek spielt über MediaSource (Grenze P25, servo/servo#22416) und
+  legt in Servo gar kein `<video>`-Element an (P25-Sonde: `videos: 0`). Die
+  Beitragsseiten selbst bieten dieselben Videos aber nativ an: die
+  serverseitig gerenderten `ld+json`-Blöcke enthalten unter `contentUrl` ein
+  öffentliches, DRM-freies `master.m3u8` (MPEG-TS, H.264/AAC; URIs
+  durchgehend absolut, also ohne den HLS-Rewrite oben). Das UserScript läuft
+  auf `*.zdf.de`/`*.zdfmedia.de` und nimmt pro Dokument höchstens ein Video
+  ins Spiel: taucht ein sichtbares, leeres `<video>` (kein `src`/`srcObject`)
+  auf, bekommt es die Playlist unters `src`; sonst wartet es ~4 s
+  Hydration ab und setzt dann ein eigenes `<video controls>` in den
+  größten player-artigen Kasten (Element mit „player“ in Id/Klasse, sonst
+  größtes 16:9-artiges Feld oben im Dokument, sonst `main`/`article`).
+  Anlauf zuerst ohne Ton, eine Runde später gemuteter Zweitanlauf
+  (Autoplay-Block, Muster wie P25). SPA-Navigationen (`history.pushState`)
+  setzen die Übernahme zurück; ein eigenes, nicht übernommenes Video wird dann
+  entfernt. Grenzen (bewusst): nur ZDF-Hosts, kein Live, keine
+  EME-verschlüsselten Filme, auth-pflichtige Beitrags-JSONs werden nicht
+  nachgebaut — eine gesperrte Sendung scheitert wie auf der Seite am CDN.
 
 Das WinForms-Control stellt die Schalter als statische Properties
 `ServoWebViewControl.IndexedDbEnabled`,
@@ -343,7 +363,10 @@ an, `SERVO_ASPECT_RATIO=0` aus. Und `ServoWebViewControl.HlsPlaylistFixEnabled`
  (HLS-Playlist-Rewrite, P25-Nachlese — ein polyfillartender UserScript-Einsatz
  gegen eine Kern-Lücke, deshalb dokumentiert und abschaltbar): anders als die
  Kompatibilitäts-Schalter standardmäßig **aus**; `SERVO_HLS_FIX=1` schaltet
- ihn im Beispiel an.
+ ihn im Beispiel an. Ebenso `ServoWebViewControl.ZdfHlsFallbackEnabled`
+ (ZDF-HLS-Fallback, P26 — ebenfalls ein polyfillartender, zudem
+ seitenbezogener UserScript-Einsatz): standardmäßig **aus**;
+ `SERVO_ZDF_HLS=1` schaltet ihn im Beispiel an.
 
 Es gibt weitere implementierte, aber per Pref ausgeschaltete APIs bei Servo
 (z. B. `dom_web_animations_enabled`, `dom_webgl2_enabled`,
@@ -732,7 +755,9 @@ Kindfenster-Nachricht ebenfalls in seinem `WndProc` an.
 ## Aufrufreihenfolge
 
 ```
-Prozessstart: GStreamer-bin in PATH (falls Feature media-gstreamer)
+Prozessstart: GStreamer-bin in PATH (falls Feature media-gstreamer; für
+             natives HLS über https zusätzlich GST_PLUGIN_PATH und
+             GIO_MODULE_DIR, siehe Abschnitt „TLS“)
   -> servo_webview_create  (sobald das HWND des Gastfensters/Controls existiert;
      Beispiel: ServoWebViewControl.OnHandleCreated)
   -> pump in einer Schleife (Timer, vsync o. ä.)
@@ -759,11 +784,22 @@ Vor der Servo-Initialisierung installiert der Shim den rustls-Crypto-Provider
 wie in `servo/components/servo/Cargo.toml` für Embedder beschrieben. Ohne Provider
 schlagen HTTPS-Requests fehl.
 
+Nicht über diesen Stapel laufen die Unteranfragen von GStreamers HLS-/DASH-
+Demuxern (`hlsdemux` holt die Variante-/Media-Playlists selbst): die gehen über
+glibs TLS-Module. Im GStreamer-SDK des Servo-Checkouts liegt das OpenSSL-Modul
+unter `lib\gio\modules`, wird aber nicht immer automatisch gefunden — ohne es
+melden https-Playlists „TLS/SSL support not available; install
+glib-networking“. Das Beispiel zeigt deshalb per `GIO_MODULE_DIR` auf dieses
+Verzeichnis; ein Host, der natives HLS über https nutzt, sollte das ebenso
+tun. Der Hauptmedienstrom ist davon nicht betroffen (er läuft über
+Servos Netzstapel via `servosrc://`).
+
 ## Bekannte Begleitumstände (nicht-fatal)
 
 - `Missing optimized shader source` (WebRender): Shader laufen unoptimiert →
   Performance, kein Funktionsverlust.
 - `couldn't open ...localstorage.json` (beim ersten Start ist der Store noch leer).
 - GStreamer meldet `ErrorLoadingPlugins` und fällt auf eine Minimal-Init zurück, wenn
-  `GST_PLUGIN_PATH` nicht zeigt. Die Beispiel-App setzt `PATH`, `GST_PLUGIN_PATH` und
-  `GST_REGISTRY` selbst; ein Host ohne diese Variablen verliert nur Video/Audio.
+  `GST_PLUGIN_PATH` nicht zeigt. Die Beispiel-App setzt `PATH`, `GST_PLUGIN_PATH`,
+  `GST_REGISTRY` und `GIO_MODULE_DIR` selbst; ein Host ohne diese Variablen verliert
+  nur Video/Audio.

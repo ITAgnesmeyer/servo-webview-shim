@@ -1238,7 +1238,7 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   spielen auf keiner Seite, deren Player MSE braucht — dazu zählt die
   ZDF-Mediathek; progressive `<video src>` (mp4/webm) funktionieren.
   Referenz: Firefox/Chrome implementieren MSE vollständig; im Servo-Kern
-  fehlt es (bewusst nicht angefasst).
+  fehlt es (bewusst nicht angefasst). Für die ZDF-Mediathek mildert P26.
 - **Aufarbeitung (P25-Nachlese, 16.12.2026):**
   - Upstream-Lage: MSE ist in servo/servo als Issue
     [#22416](https://github.com/servo/servo/issues/22416) offen und seit
@@ -1284,7 +1284,7 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
     (hls.js/Shaka-Bauart) bleiben unberührt; ZDF-Mediathek bleibt wegen
     MSE-Gating eine Grenze.
 
-## P26 - ZDF-Mediathek: natives HLS aus dem ld+json der Seite (Dez 2026) 🟨
+## P26 - ZDF-Mediathek: natives HLS aus dem ld+json der Seite (Dez 2026) ✅
 
 - **Auslöser (Nutzerbericht):** „`SERVO_HLS_FIX` bringt nichts bei ZDF.“ —
   Richtig, denn der Fix (P25-Nachlese) fängt native `.m3u8`-`src`-Angaben;
@@ -1319,8 +1319,23 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   Anker: Aufgabe). Anlauf zuerst ohne Ton, eine Runde später gemuteter
   Zweitanlauf, falls noch `paused` (Autoplay-Block, P25-Befund).
   SPA-Navigationen (`history.pushState`) entfernen das eigene Video und
-  starten je Dokument neu. Die ZDF-Manifests nennen durchgehend absolute
-  URIs, der HLS-Fix (P25) ist also nicht nötig.
+  starten je Dokument neu. Der HLS-Fix (P25) ist nicht nötig — die
+  ZDF-Manifests sind durchgehend absolut; mit ihm wandert die URL trotzdem
+  korrekt durch den Blob-Rewrite.
+- **Nebenbefund (TLS für GStreamer-Unteranfragen):** https-HLS-Playlists
+  scheiterten zunächst komplett — `hlsdemux` holt Unter-Playlists über
+  GLib-Netzwerk statt Servos rustls-Stapel, und ohne auffindbares TLS-Modul
+  heißt es „TLS/SSL support not available; install glib-networking“. Im
+  GStreamer-SDK liegt das OpenSSL-Modul unter `lib\gio\modules`; die
+  Beispiel-App setzt nun `GIO_MODULE_DIR` darauf (wie zuvor schon `PATH`,
+  `GST_PLUGIN_PATH`, `GST_REGISTRY`). Ohne diese Variable findet ein Host
+  kein https-HLS — in `docs/embedding.md` (Abschnitt „TLS“) dokumentiert.
+- **Test (Dez 2026, Mini-Harness off-screen, echte ZDF-Seite, 22 s):** mit
+  `SERVO_ZDF_HLS=1` — mit *und* ohne `SERVO_HLS_FIX=1` — `videos:1`,
+  eigenes Element (`ours:true`), `readyState:4`, `currentTime` 14.9–16 s,
+  `duration` 1943.3 s, `paused:false`, `error:0`; Platzierung unterhalb der
+  Artikel-H1 (y≈590 px, 1004×565 in der Inhaltsspalte). Ohne Schalter
+  weiterhin `videos:0` (reine P25-Grenze).
 - **Grenzen (bewusst):** nur `*.zdf.de`/`*.zdfmedia.de`; höchstens ein Video
   pro Dokument; auth-pflichtige Beitrags-JSONs (FSK-/Geo-Sperren) werden
   nicht nachgebaut — eine gesperrte Sendung scheitert wie auf der Seite am
@@ -1401,5 +1416,12 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   `servo_webview_set_hls_fix` / `ServoWebViewControl.HlsPlaylistFixEnabled`
   (Playlist-Rewrite per UserScript, Blob statt relativer URI; Beispiel
   `SERVO_HLS_FIX=1`, Standard aus). MediaSource bleibt Grenze (upstream
-  servo/servo#22416, offen); ZDF-Mediathek daher weiter ohne Video; Grenzen
-  in `docs/plans.md`/`docs/embedding.md`).
+  servo/servo#22416, offen); für die ZDF-Mediathek mildert P26; Grenzen
+  in `docs/plans.md`/`docs/embedding.md`),
+  P26 ✅ (ZDF-HLS-Fallback: Das UserScript
+  `servo_webview_set_zdf_hls` / `ServoWebViewControl.ZdfHlsFallbackEnabled`
+  (Beispiel `SERVO_ZDF_HLS=1`, Standard aus) legt das öffentliche
+  `master.m3u8` aus dem `ld+json`-Block der Mediathekseite in ein
+  Seitenvideo oder ein eigenes `<video controls>`; GStreamer-Unteranfragen
+  über https brauchen dabei `GIO_MODULE_DIR` auf das SDK-Modulverzeichnis,
+  das Beispiel setzt es; Grenzen in `docs/plans.md`/`docs/embedding.md`).
