@@ -2557,6 +2557,20 @@ static INDEXEDDB_ENABLED: std::sync::atomic::AtomicBool =
 static IO_ENABLED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+/// Prozessweiter Schalter fuer CSS `aspect-ratio` an nicht-ersetzten Boxen
+/// (Servos Pref `layout_css_aspect_ratio_enabled`); wirkt wie der
+/// IntersectionObserver-Schalter: vor dem ersten `servo_webview_create` ueber
+/// die Builder-Preferences, danach ueber `Servo::set_preference` - bestehende
+/// Seiten brauchen ein Neuladen, weil das Layout die Pref beim Boxenbau
+/// liest. Servos Layout-Code prueft sie in `components/layout/style_ext.rs`
+/// (`pref!(layout_css_aspect_ratio_enabled)`); aus ist die Eigenschaft nur
+/// ersetzten Elementen (Bild, Video) vorbehalten, Container-Hoehen aus
+/// `height:auto` + Verhaeltnis bleiben dann bei 0 - das ZDF-artige Muster
+/// `picture{aspect-ratio} > img{position:absolute}` kollabiert ohne diesen
+/// Schalter vollstaendig (P24).
+static ASPECT_RATIO_ENABLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 /// Prozessweiter Schalter fuer den SVG-Sprite-Polyfill (P23); `true` = an.
 /// Kein Servo-Pref: der Hebel ist ein UserScript am UserContentManager, das
 /// beim Anlegen jeder View gemaess diesem Stand eingetragen wird (bestehende
@@ -2614,7 +2628,7 @@ fn pref_value_to_string(value: &PrefValue) -> Option<String> {
     }
 }
 
-/// Hält die drei P16-Schalterstatiken konsistent, wenn dieselben Präfs
+/// Hält die P16-/P24-Schalterstatiken konsistent, wenn dieselben Präfs
 /// generisch über `servo_webview_set_pref` gesetzt werden (deren
 /// Startpfad läuft über die Statiken, nicht über `PREF_OVERRIDES`).
 fn sync_flag_statics(name: &str, value: &PrefValue) {
@@ -2628,6 +2642,9 @@ fn sync_flag_statics(name: &str, value: &PrefValue) {
             }
             "dom_intersection_observer_enabled" => {
                 IO_ENABLED.store(*on, std::sync::atomic::Ordering::Relaxed);
+            }
+            "layout_css_aspect_ratio_enabled" => {
+                ASPECT_RATIO_ENABLED.store(*on, std::sync::atomic::Ordering::Relaxed);
             }
             _ => {}
         }
@@ -2656,6 +2673,8 @@ fn shared_servo() -> Servo {
                 INDEXEDDB_ENABLED.load(std::sync::atomic::Ordering::Relaxed);
             prefs.dom_intersection_observer_enabled =
                 IO_ENABLED.load(std::sync::atomic::Ordering::Relaxed);
+            prefs.layout_css_aspect_ratio_enabled =
+                ASPECT_RATIO_ENABLED.load(std::sync::atomic::Ordering::Relaxed);
             // Generische Pref-Einträge (P17) vor dem build(): nach den
             // Feldstatiken anwenden, damit auch hier der letzte Satz gewinnt.
             // Namen und Typen sind beim Setzen prüfend validiert, das
@@ -2836,6 +2855,33 @@ pub extern "C" fn servo_webview_set_intersection_observer(enabled: i32) -> i32 {
             if let Some(servo) = cell.borrow().clone() {
                 servo.set_preference(
                     "dom_intersection_observer_enabled",
+                    PrefValue::Bool(on),
+                );
+            }
+        });
+    }));
+    0
+}
+
+/// Prozessweiter Schalter fuer CSS `aspect-ratio` an nicht-ersetzten Boxen
+/// (Servos Pref `layout_css_aspect_ratio_enabled`, Feldname wie bei allen
+/// `--pref`-Angaben der servoshell-CLI); `1` = an, `0` = aus, immer
+/// Rueckgabe `0`. Vor dem ersten `servo_webview_create` gesetzt wirkt er beim
+/// Start (Builder-Preferences), danach ueber `Servo::set_preference` -
+/// bestehende Seiten brauchen ein Neuladen, weil das Layout die Pref beim
+/// Boxenbau liest. Servos Layout-Code prueft sie in
+/// `components/layout/style_ext.rs` (`pref!(layout_css_aspect_ratio_enabled)`);
+/// aus ist die Eigenschaft nur ersetzten Elementen vorbehalten, Container-
+/// hoehen aus `height:auto` + Verhaeltnis bleiben bei 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_set_aspect_ratio(enabled: i32) -> i32 {
+    let on = enabled != 0;
+    ASPECT_RATIO_ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
+    let _ = panic::catch_unwind(AssertUnwindSafe(|| {
+        SHARED_SERVO.with(|cell| {
+            if let Some(servo) = cell.borrow().clone() {
+                servo.set_preference(
+                    "layout_css_aspect_ratio_enabled",
                     PrefValue::Bool(on),
                 );
             }
