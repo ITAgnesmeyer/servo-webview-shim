@@ -176,6 +176,7 @@ namespace ServoWebView
         private static bool _svgSpriteInliningEnabled;
 
         private static bool _hlsFixEnabled;
+        private static bool _zdfHlsEnabled;
 
         /// <summary>
         /// Prozessweiter Schalter fuer den SVG-Sprite-Polyfill (P23). Servo
@@ -230,6 +231,36 @@ namespace ServoWebView
                 }
                 _hlsFixEnabled = value;
                 NativeServo.servo_webview_set_hls_fix(value ? 1 : 0);
+            }
+        }
+
+        /// <summary>
+        /// ZDF-HLS-Fallback (P26): Die ZDFmediathek startet ihren NGPlayer
+        /// nicht, weil der MediaSource (MSE) braucht (Grenze, siehe P25), und
+        /// legt dabei in Servo gar kein video-Element an — der Play-Button
+        /// bleibt wirkungslos. Dieselben Beiträge bietet die Seite aber nativ
+        /// an: im serverseitig gerenderten ld+json steht ein oeffentlich
+        /// zugaengliches master.m3u8 (MPEG-TS, H.264/AAC, ohne DRM; URIs
+        /// durchgehend absolut, der HLS-Fix ist also nicht noetig). Das
+        /// UserScript auf *.zdf.de/*.zdfmedia.de uebernimmt ein sichtbares,
+        /// leeres &lt;video&gt;, sonst setzt es nach vier Sekunden Hydration
+        /// ein eigenes video-Element mit controls in den groessten
+        /// player-artigen Kasten der Seite (play-Versuch, gemutete
+        /// Zweit-Runde bei Autoplay-Block). Grenzen: nur ZDF-Hosts,
+        /// hoechstens ein Video pro Dokument, Live und Auth-/EME-pflichtige
+        /// Inhalte bleiben zu. Default: aus.
+        /// </summary>
+        public static bool ZdfHlsFallbackEnabled
+        {
+            get => _zdfHlsEnabled;
+            set
+            {
+                if (_zdfHlsEnabled == value)
+                {
+                    return;
+                }
+                _zdfHlsEnabled = value;
+                NativeServo.servo_webview_set_zdf_hls(value ? 1 : 0);
             }
         }
 

@@ -95,6 +95,19 @@ namespace ServoWebView
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern int servo_webview_set_hls_fix(int enabled);
 
+        /// Prozessweiter Schalter fuer den ZDF-HLS-Fallback (P26):
+        /// 1 = an, 0 = aus. Die ZDFmediathek spielt MSE-basiert (NGPlayer,
+        /// P25-Grenze) und legt in Servo gar kein video-Element an;
+        /// dieselben Beiträge stehen nativ im ld+json der Seite als
+        /// oeffentliche master.m3u8 (MPEG-TS, ohne DRM, URIs absolut). Ein
+        /// UserScript uebernimmt ein sichtbares, leeres video-Element oder
+        /// setzt nach vier Sekunden ein eigenes mit controls in den
+        /// groessten player-artigen Kasten. Nur auf *.zdf.de/*.zdfmedia.de;
+        /// Stand zur View-Erzeugung zaehlt; bestehende Views aendern sich
+        /// nicht.
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_zdf_hls(int enabled);
+
         /// Generisches prozessweites Pref-Schalten (P17) nach Servo-Feldnamen
         /// (nicht der Punktstil der CLI). Der Wert wird nach dem Feldtyp
         /// geparst. Rueckgabe: 0=OK, 1=Name unbekannt, 2=Wert passt nicht zum

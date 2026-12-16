@@ -53,6 +53,16 @@ namespace ServoWebViewExample
             // Verhaltensangleichung); SERVO_HLS_FIX=1 schaltet an.
             ServoWebView.ServoWebViewControl.HlsPlaylistFixEnabled =
                 Environment.GetEnvironmentVariable("SERVO_HLS_FIX") == "1";
+            // P26: ZDF-HLS-Fallback — der NGPlayer der Mediathek braucht MSE
+            // (Grenze, P25) und legt in Servo gar kein video-Element an; das
+            // UserScript steckt das oeffentliche master.m3u8 aus dem ld+json
+            // der Seite in ein sichtbares, leeres Seitenvideo oder setzt nach
+            // vier Sekunden ein eigenes controls-Video in den groessten
+            // player-artigen Kasten. Der HLS-Fix (P25) ist dafuer nicht
+            // noetig (ZDF-Manifests sind absolut); https-HLS braucht
+            // zusaetzlich GIO_MODULE_DIR, siehe AddGStreamerToPath.
+            ServoWebView.ServoWebViewControl.ZdfHlsFallbackEnabled =
+                Environment.GetEnvironmentVariable("SERVO_ZDF_HLS") == "1";
 
             // P17: weitere Servo-Prefs generisch ueber die Umgebungsvariable
             // SERVO_PREF, komma- oder semikolongetrennte name=value-Paare
@@ -124,6 +134,16 @@ namespace ServoWebViewExample
                 Environment.SetEnvironmentVariable("GST_REGISTRY",
                     Path.Combine(Path.GetTempPath(),
                         $"servo_example_gstreamer_registry{StableHash(plugins)}.bin"));
+                // TLS-Backend fuer GStreamers eigene Unteranfragen (z. B.
+                // hlsdemux-Layer iber https): glib findet das OpenSSL-Modul
+                // im SDK sonst nicht und meldet "TLS/SSL support not
+                // available". Betrifft nur HLS-/DASH-Unteranfragen — der
+                // Hauptmedienstrom laeuft durch Servos eigenen Netzstapel.
+                string gioModules = Path.Combine(sdk, "lib", "gio", "modules");
+                if (Directory.Exists(gioModules))
+                {
+                    Environment.SetEnvironmentVariable("GIO_MODULE_DIR", gioModules);
+                }
                 return;
             }
             // Kein SDK gefunden: Servo nutzt dann seinen eingebetteten Fallback;
