@@ -1472,6 +1472,188 @@ const HLS_FIX_SCRIPT: &str = r##"
 })();
 "##;
 
+/// ZDF-HLS-Fallback (P26): Seitenspieler um den nativen HLS-Strang bringen.
+///
+/// Die ZDFmediathek spielt ueber den NGPlayer, der MediaSource (MSE) braucht
+/// — in Servo Grenze (P25, servo/servo#22416): der Seitenspieler bleibt
+/// stehen und legt in Servo nie ein `<video>` an (P25-Sonde: videos:0; auch
+/// ein Chromium-Vergleich zeigt das Video nicht im Light-DOM). Dieselben
+/// Beiträge bietet die Seite aber nativ an: die serverseitig gerenderten
+/// ld+json-Blocke enthalten unter `contentUrl` einen oeffentlich
+/// zugaenglichen `master.m3u8` (MPEG-TS, H.264/AAC, ohne DRM; Direkttest
+/// gegen `zdfvod.akamaized.net`: readyState 4, currentTime laeuft). Der
+/// Schalter traegt ein UserScript ein (AGENTS-Stufe 2, Host-Seite,
+/// polyfillartig und deshalb abschaltbar), das auf `*.zdf.de`/
+/// `*.zdfmedia.de` pro Dokument hoechstens ein Video anlegt: taucht ein
+/// sichtbares, leeres `<video>` auf (kein `src`/`srcObject`), wird es
+/// uebernommen; sonst wird nach vier Sekunden Hydration ein eigenes
+/// `<video controls>` in den groessten player-artigen Kasten der Seite
+/// eingesetzt (Klasse/Id mit "player", sonst groesstes 16:9-artiges Feld
+/// oben im Dokument, sonst `main`/`article`). Dann `play()`-Versuch, eine
+/// Runde spaeter gemuteter Zweitanlauf (Autoplay-Block). Das Script laeuft
+/// in der Hauptwelt vor den Page-Scripts; mit installiertem HLS-Fix (P25)
+/// wandert auch diese URL durch den Blob-Rewrite, ohne laeuft sie direkt
+/// (die ZDF-Manifests sind durchgehend absolut). SPA-Navigationen (Umzug
+/// per `history.pushState`) setzen die Uebernahme pro Dokument zurueck.
+///
+/// Grenzen (bewusst): nur ZDF-Hosts, hoechstens ein Video pro Dokument,
+/// Auth-pflichtige Beitrags-JSONs (FSK-/Geo-Sperren) werden nicht
+/// nachgebaut — eine gesperrte Sendung scheitert dann wie auf der Seite am
+/// CDN; Live-Inhalte und EME-verschluesselte Filme (Kinofenster) bleiben zu.
+const ZDF_HLS_SCRIPT: &str = r##"
+(function () {
+    "use strict";
+    if (window.__servoZdfHls) {
+        return;
+    }
+    window.__servoZdfHls = true;
+    if (!/(^|\.)(zdf\.de|zdfmedia\.de)$/i.test(location.hostname)) {
+        return; // nur auf ZDF-Seiten, sonst No-Op
+    }
+    var GRAZE_MS = 4000; // Zeit fuer den Seitenspieler, bevor wir selbst legen
+    var done = false;    // dieses Dokument ist behandelt
+    var lastHref = location.href;
+    var since = Date.now();
+    var injected = null; // eigenes Video (bei SPA-Navigation zurueckbauen)
+    var M3U8_RE = /https:[^"]+\.m3u8[^"]*/;
+
+    // master.m3u8 aus den ld+json-Blocken (regex statt JSON.parse: der Text
+    // liegt roh vor, ein kaputter Block stoert nicht; contentUrl-Filter:
+    // Start-/Section-Seiten haben keine VideoObject-Wiedergabe drin).
+    function findPlaylist() {
+        var nodes = document.querySelectorAll('script[type="application/ld+json"]');
+        for (var i = 0; i < nodes.length; i++) {
+            var txt = nodes[i].textContent || "";
+            if (txt.indexOf("contentUrl") === -1) {
+                continue;
+            }
+            var m = M3U8_RE.exec(txt);
+            if (m) {
+                return m[0].replace(/\\\//g, "/"); // JSON-Slash-Escapes
+            }
+        }
+        return "";
+    }
+
+    // Wie Chromium/Gecko das autoplay-blockt: erst ohne Tonversuch, dann
+    // gemutet; der Nutzer kann ueber die controls auf Ton schalten.
+    function tryPlay(el) {
+        try {
+            var p = el.play();
+            if (p && p.catch) {
+                p.catch(function () {});
+            }
+        } catch (e) { /* Element/View schon weg */ }
+    }
+
+    function adopt(el, url) {
+        done = true;
+        el.__servoZdfHls = true;
+        try {
+            el.src = url; // laeuft, falls installiert, durch den HLS-Fix-Hook
+        } catch (e) {
+            return;
+        }
+        tryPlay(el);
+        setTimeout(function () {
+            try {
+                if (el.paused) {
+                    el.muted = true;
+                    tryPlay(el); // P25-Befund: play() direkt nach src-Wechsel
+                }                          // verpufft manchmal -> Zweitanlauf
+            } catch (e) { /* Element/View schon weg */ }
+        }, 600);
+    }
+
+    // Groester player-artiger Kasten: "player" in Id/Klasse, sonst groesstes
+    // 16:9-artige Feld oben im Dokument, sonst main/article (null = Aufgabe).
+    function findHost() {
+        var nodes = document.querySelectorAll("div,section,article");
+        var named = null, namedArea = 0, geo = null, geoArea = 0;
+        for (var i = 0; i < nodes.length; i++) {
+            var e = nodes[i];
+            var r = e.getBoundingClientRect();
+            if (r.width < 320 || r.height < 120) {
+                continue;
+            }
+            var cls = (e.id || "") + " " + (typeof e.className === "string" ? e.className : "");
+            var area = r.width * r.height;
+            if (/player/i.test(cls)) {
+                if (area > namedArea) {
+                    named = e;
+                    namedArea = area;
+                }
+            } else if (r.height / r.width > 0.35 && r.height / r.width < 0.9 && r.top < 2000) {
+                if (area > geoArea) {
+                    geo = e;
+                    geoArea = area;
+                }
+            }
+        }
+        return named || geo || document.querySelector("main,article") || null;
+    }
+
+    function tick() {
+        if (location.href !== lastHref) {
+            lastHref = location.href;
+            since = Date.now();
+            done = false;
+            if (injected && injected.parentNode) {
+                injected.parentNode.removeChild(injected); // eigenes Video raus
+            }
+            injected = null;
+        }
+        if (done) {
+            return;
+        }
+        var url = "";
+        var vids = document.getElementsByTagName("video");
+        for (var i = 0; i < vids.length; i++) {
+            var v = vids[i];
+            if (v.__servoZdfHls || v.src || v.getAttribute("src") || v.srcObject) {
+                continue; // Seite setzt selbst etwas -> nicht anfassen
+            }
+            var r = v.getBoundingClientRect();
+            if (r.width < 200 || r.height < 80) {
+                continue; // Teaser-/Platzhalter-Elemente nicht uebernehmen
+            }
+            url = findPlaylist();
+            if (!url) {
+                return; // ld+json noch nicht da -> naechste Runde
+            }
+            adopt(v, url);
+            return;
+        }
+        if (Date.now() - since < GRAZE_MS) {
+            return; // erst mal den Seitenspieler gewaehren
+        }
+        url = findPlaylist();
+        if (!url) {
+            done = true; // Beitragsseite ohne HLS-Angebot: nichts zu holen
+            return;
+        }
+        var host = findHost();
+        if (!host) {
+            done = true; // kein Anker-Element zu finden -> Aufgabe
+            return;
+        }
+        var el = document.createElement("video");
+        el.setAttribute("controls", "");
+        el.setAttribute("playsinline", "");
+        el.style.cssText = "display:block;width:100%;height:auto;aspect-ratio:16/9;background:#000;position:relative;z-index:1;";
+        injected = el;
+        try {
+            host.insertBefore(el, host.firstChild || null);
+        } catch (e) {
+            document.body.insertBefore(el, document.body.firstChild || null);
+        }
+        adopt(el, url);
+    }
+    setInterval(tick, 800);
+    tick();
+})();
+"##;
+
 /// MIME-Typ-Eingriff (P21): "Unknown content type" in Rohtext wandeln.
 ///
 /// Servos Kern kennt als Text nur `text/plain` und `text/vtt`
@@ -2518,6 +2700,13 @@ impl Assembly {
                 None,
             )));
         }
+        // P26: ZDF-HLS-Fallback (abschaltbar; gleiches Schalter-Muster).
+        if ZDF_HLS_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
+            ucm.add_script(Rc::new(UserScript::new(
+                ZDF_HLS_SCRIPT.to_string(),
+                None,
+            )));
+        }
 
         Some(Self {
             host,
@@ -2726,6 +2915,13 @@ static SVG_SPRITE_ENABLED: std::sync::atomic::AtomicBool =
 /// ein UserScript am UserContentManager, das beim Anlegen jeder View gemaess
 /// diesem Stand eingetragen wird (bestehende Views behalten ihren Stand).
 static HLS_FIX_ENABLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Prozessweiter Schalter fuer den ZDF-HLS-Fallback (P26); `true` = an.
+/// Muster wie bei P23/P25: kein Servo-Pref, der Hebel ist ein UserScript am
+/// UserContentManager, das beim Anlegen jeder View gemaess diesem Stand
+/// eingetragen wird (bestehende Views behalten ihren Stand).
+static ZDF_HLS_ENABLED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 /// Vor dem ersten `servo_webview_create` per `servo_webview_set_pref`
@@ -3099,6 +3295,24 @@ pub extern "C" fn servo_webview_set_svg_sprite(enabled: i32) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn servo_webview_set_hls_fix(enabled: i32) -> i32 {
     HLS_FIX_ENABLED.store(enabled != 0, std::sync::atomic::Ordering::Relaxed);
+    0
+}
+
+/// Prozessweiter Schalter fuer den ZDF-HLS-Fallback (P26); `1` = an,
+/// `0` = aus (Default: aus), Rueckgabe `0`. Die ZDFmediathek spielt
+/// MSE-basiert (NGPlayer) und bleibt damit an der P25-Grenze haengen; die
+/// Seite bietet denselben Beitrag aber nativ: im ld+json steht oeffentlich
+/// ein `master.m3u8` (MPEG-TS, ohne DRM). Der Schalter traegt beim naechsten
+/// Anlegen einer View ein UserScript ein (`ZDF_HLS_SCRIPT`), das auf
+/// `*.zdf.de`/`*.zdfmedia.de` ein sichtbares, leeres `<video>` sucht und ihm
+/// diese Playlist unters `src` legt. Mit installiertem HLS-Fix (P25,
+/// empfohlen) laeuft auch sie ueber den Blob-Rewrite. Grenzen: nur ZDF-Hosts,
+/// hoechstens ein Video pro Dokument, Auth-/EME-pflichtige Inhalte bleiben
+/// zu. Der Stand gilt pro View ab ihrer Erzeugung; bestehende Views aendern
+/// sich nicht.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_set_zdf_hls(enabled: i32) -> i32 {
+    ZDF_HLS_ENABLED.store(enabled != 0, std::sync::atomic::Ordering::Relaxed);
     0
 }
 
