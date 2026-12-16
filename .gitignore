@@ -1,6 +1,7 @@
 # Build-Artefakte
 target/
 rust/target/
+lib/
 bin/
 obj/
 *.pdb

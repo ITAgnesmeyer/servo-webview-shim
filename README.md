@@ -36,8 +36,12 @@ Browser-Shell (Tabs, History-Buttons) und nur die in
 
 ```
 rust/                     cdylib-Crate: Servo -> C-ABI
-  build.ps1               Build-Skript (leitet Servo-/GStreamer-Pfade ab)
+  build.ps1               Build-Skript (leitet Servo-/GStreamer-Pfade ab,
+                          kopiert die fertige DLL nach lib\)
   .cargo/config.toml      Windows-Build-Einstellungen (wie Servo)
+lib/                      zentrale Ablage der servo_webview_shim.dll (gebaut,
+                          nicht committet; Debug-Variante in lib\debug\)
+Directory.Build.props     kopiert lib\ in die Bin-Ordner aller DotNet-Projekte
 dotnet/ServoWebView/      WinForms-Control als eigenes Projekt (NuGet-Vorbild)
   ServoWebViewControl.cs  WebView als UserControl (in beliebigem Container)
   NativeServo.cs          P/Invoke-Bindungen an servo_webview_shim.dll
@@ -88,9 +92,10 @@ git clone https://github.com/<dein>/servo-webview-shim.git
 #    (statt eigener Checkout in Schritt 1: clone --recurse-submodules,
 #     dann Servo im Submodule einmal mit x.py build --release bauen)
 
-# 3. Shim bauen (nutzt Servos target/-Verzeichnis mit fertigen Artefakten)
+# 3. Shim bauen (lädt Servos target/-Verzeichnis mit fertigen Artefakten als
+#    Cache, legt das Ergebnis zentral ins Repo)
 cd servo-webview-shim\rust
-.\build.ps1                      # -> <servo>\target\release\servo_webview_shim.dll
+.\build.ps1                      # -> <repo>\lib\servo_webview_shim.dll
 
 # 4. Beispiel-App bauen und starten
 cd ..\example\ServoWebViewExample
@@ -98,10 +103,12 @@ dotnet build
 bin\Debug\net10.0-windows\ServoWebViewExample.exe
 ```
 
-Die Beispiel-App übernimmt die Shim-DLL automatisch in ihren Output-Ordner —
-aber nur beim Bauen: nach jedem `rust/build.ps1` also erneut `dotnet build`
-ausführen, sonst läuft sie mit der alten DLL weiter. Sie findet das
-GStreamer-Runtime über `SERVO_ROOT` bzw. die Ordner-Konvention.
+Die DotNet-Projekte kopieren `lib\servo_webview_shim.dll` bei jedem Build in
+ihre Output-Ordner — aber nur beim Bauen: nach jedem `rust/build.ps1` also
+erneut `dotnet build` ausführen, sonst läuft die App mit der alten DLL weiter.
+Mit `dotnet build -p:ShimProfile=debug` holen sie die Debug-Variante aus
+`lib\debug\`. Die Beispiel-App findet das GStreamer-Runtime über `SERVO_ROOT`
+bzw. die Ordner-Konvention.
 
 Andere Startseite: `ServoWebViewExample.exe https://example.com` oder
 `$env:SERVO_EXAMPLE_URL`. `--two` zeigt zwei unabhängige Views im selben
@@ -112,7 +119,7 @@ Prozess (geteilte Servo-Instanz).
 | Variable | Wirkung |
 |---|---|
 | `SERVO_ROOT` | Pfad zum Servo-Checkout (Build **und** Beispiel-App). Ohne sie gilt: `servo` eine Ebene über diesem Repo, dann Submodule `external/servo`. |
-| `SERVO_SHIM_DLL` | Direkter Pfad zur fertigen DLL (überschreibt `SERVO_ROOT` im `.csproj`). |
+| `SERVO_SHIM_DLL` | Direkter Pfad zur fertigen DLL (überschreibt `lib\` und `SERVO_ROOT` im Build). |
 | `SERVO_EXAMPLE_URL` | Startseite der Beispiel-App. |
 | `RUST_LOG` | Logstufe von Servo/Shim (`error`, `warn`, `info`); Ausgabe auf `stderr`. |
 | Feature `media-gstreamer` | an (Default): Video/Audio über GStreamer, benötigt das SDK aus dem Servo-Checkout. `.\build.ps1 -NoGStreamer` baut ohne. |
@@ -137,7 +144,7 @@ New-Item -ItemType Junction -Path D:\dev\servo -Target D:\anderswo\servo
 
 ## Selbst in eine App einbetten
 
-1. `rust/build.ps1` ausführen.
+1. `rust/build.ps1` ausführen (legt die DLL nach `lib\`).
 2. `servo_webview_shim.dll` (plus GStreamer-`bin` im `PATH`) zur App kopieren.
 3. [`dotnet/ServoWebView/NativeServo.cs`](dotnet/ServoWebView/NativeServo.cs)
    als P/Invoke-Vorlage nehmen und [`docs/embedding.md`](docs/embedding.md) beachten —

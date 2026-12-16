@@ -1,0 +1,35 @@
+<Project>
+
+  <!-- Zentrale native Shim-DLL fuer alle DotNet-Projekte dieses Repos.
+       rust/build.ps1 legt servo_webview_shim.dll nach <repo>\lib (Release)
+       bzw. <repo>\lib\debug; von dort kopiert jeder DotNet-Build sie in
+       seinen Output-Ordner, wenn sie neuer ist (Copy/@SkipUnchangedFiles).
+       Reihenfolge der Herkunft: SERVO_SHIM_DLL (Direktangabe) > lib\ >
+       Servos target/-Verzeichnis (Rueckfall fuer DLLs vom zentralen
+       Ablageort vor Umstellung). ShimProfile = release|debug. -->
+  <PropertyGroup>
+    <ShimProfile Condition="'$(ShimProfile)' == ''">release</ShimProfile>
+    <_ShimLibDir Condition="'$(ShimProfile)' == 'release'">$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', 'lib'))</_ShimLibDir>
+    <_ShimLibDir Condition="'$(_ShimLibDir)' == ''">$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', 'lib', 'debug'))</_ShimLibDir>
+    <ServoShimDll Condition="'$(ServoShimDll)' == '' and '$(SERVO_SHIM_DLL)' != ''">$(SERVO_SHIM_DLL)</ServoShimDll>
+    <ServoShimDll Condition="'$(ServoShimDll)' == ''">$([MSBuild]::NormalizePath('$(_ShimLibDir)', 'servo_webview_shim.dll'))</ServoShimDll>
+  </PropertyGroup>
+
+  <!-- Rueckfall: altes Build-Ziel im geteilten target/-Verzeichnis des
+       Servo-Checkouts (Konvention "..\servo", dann Submodule external/servo). -->
+  <PropertyGroup Condition="!Exists('$(ServoShimDll)') and '$(SERVO_SHIM_DLL)' == ''">
+    <ServoRoot Condition="'$(ServoRoot)' == '' and '$(SERVO_ROOT)' != ''">$(SERVO_ROOT)</ServoRoot>
+    <ServoRoot Condition="'$(ServoRoot)' == ''">$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', 'servo'))</ServoRoot>
+    <ServoRoot Condition="!Exists('$(ServoRoot)\components\servo\Cargo.toml') and Exists('$(MSBuildThisFileDirectory)external\servo\components\servo\Cargo.toml')">$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', 'external', 'servo'))</ServoRoot>
+    <ServoShimDll Condition="Exists('$(ServoRoot)\target\$(ShimProfile)\servo_webview_shim.dll')">$(ServoRoot)\target\$(ShimProfile)\servo_webview_shim.dll</ServoShimDll>
+  </PropertyGroup>
+
+  <Target Name="CopyServoShimDll" AfterTargets="Build" Condition="Exists('$(ServoShimDll)')">
+    <Copy SourceFiles="$(ServoShimDll)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="WarnMissingServoShimDll" AfterTargets="Build" Condition="!Exists('$(ServoShimDll)')">
+    <Warning Text="servo_webview_shim.dll nicht gefunden: $(ServoShimDll). Zuerst rust/build.ps1 ausfuehren (kopiert nach lib\), sonst SERVO_ROOT / SERVO_SHIM_DLL / ShimProfile setzen." />
+  </Target>
+
+</Project>

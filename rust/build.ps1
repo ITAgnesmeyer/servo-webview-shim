@@ -8,6 +8,14 @@
     ueber diesem Repo). build.ps1 nutzt SERVO_ROOT zusaetzlich fuer das geteilte
     target/-Verzeichnis und fuer das GStreamer-SDK (pkg-config).
 
+    Cargo baut weiterhin GEGEN Servos target/-Verzeichnis (dort liegen die
+    fertigen Abhaengigkeits-Artefakte; ein Umzug in ein Repo-eigenes
+    target/-Verzeichnis wuerde den kompletten Servo-Graph neu bauen lassen).
+    Das fertige cdylib wird nach dem Build zentral ins Repo kopiert:
+    <repo>\lib\servo_webview_shim.dll (Debug: <repo>\lib\debug\). Die
+    DotNet-Projekte holen sich die DLL von dort in ihre Bin-Ordner
+    (Directory.Build.props an der Repo-Wurzel), "kopieren wenn neuer".
+
     Gesucht wird der Servo-Checkout in dieser Reihenfolge:
       1. Umgebungsvariable SERVO_ROOT
       2. Convention: Ordner "servo" eine Ebene ueber diesem Repository
@@ -92,7 +100,22 @@ try {
     & cargo @cmdArgs
     if ($LASTEXITCODE -ne 0) { throw "cargo build fehlgeschlagen ($LASTEXITCODE)" }
 
-    Write-Host "Fertig: $(Join-Path $env:CARGO_TARGET_DIR "$ShimProfile\servo_webview_shim.dll")"
+    # Zentrale Ablage im Repo: lib\ (Release) bzw. lib\debug\ — von dort
+    # kopieren die DotNet-Projekte per Directory.Build.props in ihre Bin-Ordner.
+    $built = Join-Path $env:CARGO_TARGET_DIR "$ShimProfile\servo_webview_shim.dll"
+    if ($ShimProfile -eq 'release') {
+        $libDir = Join-Path $repoRoot 'lib'
+    } else {
+        $libDir = Join-Path $repoRoot 'lib\debug'
+    }
+    New-Item -ItemType Directory -Force -Path $libDir | Out-Null
+    $libDll = Join-Path $libDir 'servo_webview_shim.dll'
+    try {
+        Copy-Item -LiteralPath $built -Destination $libDll -Force
+    } catch {
+        throw "Kopieren nach '$libDll' fehlgeschlagen (laeuft noch eine App mit der DLL?): $($_.Exception.Message)"
+    }
+    Write-Host "Fertig: $libDll  (Cargo-Ausgabe: $built)"
 }
 finally {
     Pop-Location

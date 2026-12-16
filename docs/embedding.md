@@ -1,6 +1,9 @@
 # Einbetten des Shims (C-ABI)
 
 `servo_webview_shim.dll` ist ein `cdylib` mit C-Funktionen (`cdecl`, `utf-8`-Strings).
+`rust/build.ps1` legt es nach dem Build zentral in `lib\` (Debug: `lib\debug\`) ab;
+die DotNet-Projekte dieses Repos kopieren es von dort per `Directory.Build.props`
+in ihre Bin-Ordner.
 Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand ist
 `Rc`-basiert und nicht `Send`. Koordinaten und Größen sind **physische Pixel**
 (Gerätekoordinaten), der HiDPI-Faktor wird separat über `scale` mitgeteilt.
