@@ -3,7 +3,7 @@
   <!-- WinForms-WebView-Steuerung auf Basis von servo_webview_shim.dll.
        Spaeter als NuGet-Paket geplant; die native DLL wird dafuer als
        Runtime-Asset (runtimes/win-x64/native) mitgegeben — offene Schritte:
-       docs/plans.md, P10. Innerhalb dieses Repos nutzt die Beispiel-App
+       docs/plans/p10-steuerung-nuget.md. Innerhalb dieses Repos nutzt die Beispiel-App
        dieses Projekt per ProjectReference. -->
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>

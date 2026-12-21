@@ -308,7 +308,7 @@ sichtbar wird, unterscheidet sich pro API (getestet):
   aus `height:auto` + Verhältnis bleiben bei 0. Moderne Teaser-Baukästen
   (`picture{aspect-ratio} > img{position:absolute;inset:0}`, so baut zdf.de
   jede Karte) kollabieren damit komplett — der Nutzerbericht „Logo sichtbar,
-  90 % der Seite fehlen" war genau dieses Muster (Belege in `docs/plans.md`).
+  90 % der Seite fehlen" war genau dieses Muster (Belege in `docs/plans/p24-aspect-ratio.md`).
   Die Pref markiert bei Servo Unfertiges; Feinheiten wie die min/max-
   Interaktion in Flex-Containern bleiben experimentell, deshalb abschaltbar.
 - `servo_webview_set_hls_fix(1|0)`: **kein Pref** — Servos nativer HLS-Pfad
@@ -317,7 +317,7 @@ sichtbar wird, unterscheidet sich pro API (getestet):
   (`components/media/backends/gstreamer/source.rs`, `player.rs`) die
   Basis-URI der Playlist nicht durchreicht; `hlsdemux` meldet dann
   „Invalid playlist“ (absolute Playlists und progressive Dateien spielen;
-  Belege und A/B-Test in `docs/plans.md`, P25-Nachlese). Der Export steuert
+  Belege und A/B-Test in `docs/plans/p25-videos-zdf-mse.md`, P25-Nachlese). Der Export steuert
   ein UserScript, das beim Anlegen einer View in deren `UserContentManager`
   eingetragen wird (Muster wie P23): Es fängt das Setzen von
   `HTMLMediaElement.src` auf eine `.m3u8`-URL (http/https, einmalig pro
