@@ -321,11 +321,11 @@ Hintergrund der P16-Anmerkung zu IndexedDB.
   wie bei den Builder-Preferences in P15–P17); danach meldet der Export
   `3` (zu spät) — das angeforderte Verzeichnis wird dabei allerdings
   trotzdem schon angelegt, nur ohne jede Wirkung.
-- Das WinForms-Control stellt dazu die statische Property
+- Das WinForms-Control stellt dazu die statischen Properties
   `ServoWebViewControl.StorageDirectory` (get: gesetzter Pfad oder `null` =
   temporär) und `bool TrySetStorageDirectory(path)` (Rückgabe: wurde die
   Setzung wirksam?) bereit.
-- Das Beispiel nutzt per Default `%LOCALAPPDATA%\ServoWebViewExample\profile`;
+- Die Beispiel-App nutzt per Default `%LOCALAPPDATA%\ServoWebViewExample\profile`;
   `SERVO_DATA_DIR` übersteuert den Pfad, mit `SERVO_DATA_DIR=""` bleibt es
   beim temporären Verzeichnis.
 
@@ -335,6 +335,37 @@ zwei Prozesse parallel auf demselben Profilord sind ungetestet
 löscht niemand von selbst — Aufräumen ist Aufgabe des Hosts. Getestet:
 IndexedDB-Schreiben, **Prozessneustart**, Wert wieder gelesen; Cookies und
 HSTS Liste liegen danach ebenfalls im Profilord.
+
+## Cache-Ziel, Root-Zertifikate, hosts-Datei (`Opts`-Nachbarn)
+
+P36 hat die drei übrigen Dateipfad-Felder von Servos `Opts`
+(`components/config/opts.rs:71-78`) nach demselben Muster exponiert wie
+P18 das Speicherziel — alle **vor dem ersten `create`**, prozessweit, Codes
+wie `set_storage_dir`:
+
+- `servo_webview_set_cache_dir(path)` → `Opts.cache_directory`: der
+  HTTP-Disk-Cache (`cache.sqlite3` samt `-shm`/`-wal`, `net/disk_cache.rs:85`)
+  landet dort statt in einem beim Beenden gelöschten Temp. **Achtung:**
+  geschrieben wird nur, wenn die Pref `network_http_disk_cache_enabled` an
+  ist (P17-Hebel, Default **aus**, `config/prefs.rs:635`) — der kleine
+  Memory-Cache (`network_http_cache_size`, Default 5000) verdichtet bei
+  Verdrängung aufs Disk-Cache-Backend. Servoshell ruft ergänzend beim
+  Herunterfahren `store_http_cache_to_disk` auf (`ports/servoshell/desktop/
+  app.rs:266`); der Shim nicht — bei Kill bleiben die letzten Einträge im
+  Memory-Anteil. Getestet: Pref an + `SERVO_CACHE_DIR` → Dateien im Zielord.
+- `servo_webview_set_certificate_path(path)` → `Opts.certificate_path`
+  (PEM-Datei, übersteuert die Plattform-Roots) und
+  `servo_webview_set_host_file(path)` → `Opts.host_file` (eigene
+  Namensauflösung; Details und Grenzen im [TLS-Kapitel](02-umgebung-und-fehlerbilder.md#tls)).
+  Beide prüfen auf Dateivorhandensein (`2`), weil der Kern eine fehlende
+  Datei stillschweigend ignorieren würde; funktional ausgetestet sind sie
+  wie in P19 vereinbart nicht. `ignore_certificate_errors` ist bewusst
+  nicht exponiert (Sicherheit).
+- .NET: `CacheDirectory`/`CertificatePath`/`HostFile` (statische Properties)
+  und `TrySetCacheDirectory`/`TrySetCertificatePath`/`TrySetHostFile` wie
+  bei `StorageDirectory`. Beispiel: die Umgebungsvariablen
+  `SERVO_CACHE_DIR`, `SERVO_CERT_FILE`, `SERVO_HOST_FILE` (_unset_ =
+  Servo-Default).
 
 ---
 

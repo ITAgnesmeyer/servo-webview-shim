@@ -140,6 +140,28 @@ namespace ServoWebView
         public static extern int servo_webview_set_storage_dir(
             [MarshalAs(UnmanagedType.LPUTF8Str)] string path);
 
+        /// Cache-Ziel vor dem ersten Control setzen (Servos
+        /// Opts.cache_directory, P36): der HTTP-Disk-Cache landet dort statt
+        /// in einem temporären Verzeichnis, das beim Beenden geloescht wird.
+        /// Rueckgabe wie bei servo_webview_set_storage_dir.
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_cache_dir(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string path);
+
+        /// Eigene Root-Zertifikate (PEM-Datei) vor dem ersten Control setzen
+        /// (Servos Opts.certificate_path, P36); ungueltige Dateien ignoriert
+        /// der Kern stillschweigend, der Export prueft auf Existenz.
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_certificate_path(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string path);
+
+        /// Eigene hosts-Datei vor dem ersten Control setzen (Servos
+        /// Opts.host_file, P36); ignoriert, wenn die Umgebungsvariable
+        /// HOST_FILE steht.
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_host_file(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string path);
+
         // --- Eventloop / Geometrie ---
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern void servo_webview_pump(IntPtr handle);

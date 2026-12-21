@@ -6,6 +6,17 @@ der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
 
 ## 21.12.2026
 
+- **P36 — Profil-/TLS-Ergänzungen (✅):** drei `Opts`-Nachbarn von P18
+  exponiert: `servo_webview_set_cache_dir` (HTTP-Disk-Cache nach
+  `cache.sqlite3`, braucht die Pref `network_http_disk_cache_enabled`),
+  `servo_webview_set_certificate_path` (PEM-Roots, ergänzt P19) und
+  `servo_webview_set_host_file` (eigene Namensauflösung) — alle
+  prozess-einmal mit P18-Codes, bei Dateifeldern wird auf Existenz geprüft,
+  weil der Kern fehlende Dateien stillschweigend ignoriert;
+  `ignore_certificate_errors` bewusst nicht exponiert. .NET:
+  `CacheDirectory`/`CertificatePath`/`HostFile` + `TrySet…`; Beispiel:
+  `SERVO_CACHE_DIR`/`SERVO_CERT_FILE`/`SERVO_HOST_FILE`. Test: Cache-Dateien
+  im Zielord (Pref an), alle Returncodes quer, https-Regression frei.
 - **P35 — Async Clipboard: Präferenz-Hebel statt Brücke (✅):** kein neuer
   Code — die API hängt im Kern allein an `dom_async_clipboard_enabled`
   (Default aus, Spec-Permission-Check ist kernseitig TODO); Delegate und

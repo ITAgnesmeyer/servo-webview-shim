@@ -239,7 +239,12 @@ Die gröbsten Restgrenzen auf einen Blick:
   [P33](docs/plans/p33-brueckenskripte-folgen-js-schalter.md)).
 - **Persistente Profile** nur vor der ersten Control-Erzeugung setzbar
   (`StorageDirectory`, `SERVO_DATA_DIR`;
-  [P18](docs/plans/p18-storage-directory.md)); generische Prefs wirken nach
+  [P18](docs/plans/p18-storage-directory.md)); ebenso die `Opts`-Nachbarn
+  Cache-Ziel/Root-Zertifikate/hosts-Datei (`SERVO_CACHE_DIR`,
+  `SERVO_CERT_FILE`, `SERVO_HOST_FILE`; Disk-Cache braucht die Pref
+  `network_http_disk_cache_enabled`; `ignore_certificate_errors` bewusst
+  nicht exponiert;
+  [P36](docs/plans/p36-profil-und-tls-ergaenzungen.md)); generische Prefs wirken nach
   dem Start nur für neue Dokumente (Neuladen;
   [P17](docs/plans/p17-generischer-pref-schalter.md)).
 - **CI** ([P9](docs/plans/p9-ci.md)) und **NuGet-Paket**

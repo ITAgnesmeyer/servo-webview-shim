@@ -98,6 +98,26 @@ namespace ServoWebViewExample
                 ServoWebView.ServoWebViewControl.StorageDirectory = profileDir;
             }
 
+            // P36: die Opts-Nachbarn — per Default ungesetzt (Servos eigene
+            // temporäre Verzeichnisse bzw. Plattform-Roots), uebersteuerbar:
+            // SERVO_CACHE_DIR (HTTP-Disk-Cache), SERVO_CERT_FILE (PEM mit
+            // eigenen Root-Zertifikaten), SERVO_HOST_FILE (eigene
+            // Namensaufloesung wie eine hosts-Datei).
+            var p36Switches = new (string EnvName, Action<string> Apply)[]
+            {
+                ("SERVO_CACHE_DIR", p => ServoWebView.ServoWebViewControl.CacheDirectory = p),
+                ("SERVO_CERT_FILE", p => ServoWebView.ServoWebViewControl.CertificatePath = p),
+                ("SERVO_HOST_FILE", p => ServoWebView.ServoWebViewControl.HostFile = p),
+            };
+            foreach (var s in p36Switches)
+            {
+                string? optPath = Environment.GetEnvironmentVariable(s.EnvName);
+                if (!string.IsNullOrEmpty(optPath))
+                {
+                    s.Apply(optPath);
+                }
+            }
+
             string url = args.FirstOrDefault(a => a != TwoSwitch)
                 ?? Environment.GetEnvironmentVariable("SERVO_EXAMPLE_URL")
                 ?? "https://servo.org/";

@@ -20,6 +20,20 @@ Verzeichnis; ein Host, der natives HLS über https nutzt, sollte das ebenso
 tun. Der Hauptmedienstrom ist davon nicht betroffen (er läuft über
 Servos Netzstapel via `servosrc://`).
 
+**Eigene Root-Zertifikate (P36).** `servo_webview_set_certificate_path` setzt
+Servos `Opts.certificate_path` auf eine PEM-Datei; der Kern übersteuert damit
+die Plattform-Roots für alle Fahrten des öffentlichen Resource-Threads
+(`net/resource_thread.rs:103` — eine unlesbare Datei würde er
+stillschweigend ignorieren, darum prüft der Export auf Existenz). Ergänzend
+zu den Umgebungshebeln oben. Servos Feld `ignore_certificate_errors`
+(Zertifikatsprüfung komplett abschalten) wird **bewusst nicht exponiert** —
+ein Embedder, der das will, baut es nicht ein.
+
+**Eigene Namensauflösung (P36).** `servo_webview_set_host_file` setzt
+`Opts.host_file` (hosts-Datei, `IP Name` pro Zeile, `net/hosts.rs:21`);
+nützlich für Werbeblock/Offline-Tests. Die Umgebungsvariable `HOST_FILE`
+hat kernseitig Vorrang und wird vom Export nicht geprüft.
+
 ## Bekannte Begleitumstände (nicht-fatal)
 
 - `Missing optimized shader source` (WebRender): Shader laufen unoptimiert →

@@ -33,7 +33,7 @@ Toolbar-Buttons o. ä.) sowie `GoBack`/`GoForward`/`Reload` (P30),
 `EvaluateJavaScriptAsync` (Task-Ergebnis als
 `ServoJsResult`), `PostWebMessage`/`PostWebMessageAsJson` + Event
 `WebMessageReceived` und `AddUserScript`/`RemoveUserScript` (P11/P12).
-Dazu die Bibliotheksklasse `ServoDevTools` (`Open`/`Toggle`/`Close`, P13). Und `ServoWebViewControl.WebGpuEnabled` (statische Property) schaltet WebGPU prozess-weit ein oder aus (P15, siehe ["WebGPU"](06-featureschalter-und-web-kompatibilitaet.md#webgpu)); `IndexedDbEnabled`, `CssHasSelectorEnabled` und `IntersectionObserverEnabled` (ebenfalls statische Properties) die Web-Kompatibilitäts-Schalter (P16, siehe ["Web-Kompatibilität"](06-featureschalter-und-web-kompatibilitaet.md#web-kompatibilität-indexeddb-has-intersectionobserver)).
+Dazu die Bibliotheksklasse `ServoDevTools` (`Open`/`Toggle`/`Close`, P13). Und `ServoWebViewControl.WebGpuEnabled` (statische Property) schaltet WebGPU prozess-weit ein oder aus (P15, siehe ["WebGPU"](06-featureschalter-und-web-kompatibilitaet.md#webgpu)); `IndexedDbEnabled`, `CssHasSelectorEnabled` und `IntersectionObserverEnabled` (ebenfalls statische Properties) die Web-Kompatibilitäts-Schalter (P16, siehe ["Web-Kompatibilität"](06-featureschalter-und-web-kompatibilitaet.md#web-kompatibilität-indexeddb-has-intersectionobserver)). Die Prozess-einmal-Ziele `StorageDirectory` (P18) und `CacheDirectory`/`CertificatePath`/`HostFile` (P36) haben je eine statische Property plus `TrySet…`-Rückkanal (siehe [Persistente Profile](06-featureschalter-und-web-kompatibilitaet.md#persistente-profile-storage_directory)).
 
 Lifecycle-Hinweis: WinForms kann das Handle eines Controls neu erzeugen
 (Sichtbarkeitswechsel, Parent-Wechsel, manche Style-Änderungen). Eine WebView

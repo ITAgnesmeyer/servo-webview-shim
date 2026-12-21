@@ -336,6 +336,10 @@ namespace ServoWebView
         }
 
         private static string? _storageDirectory;
+        // P36: die drei Opts-Nachbarn, dasselbe Prozess-einmal-Muster.
+        private static string? _cacheDirectory;
+        private static string? _certificatePath;
+        private static string? _hostFile;
 
         /// <summary>
         /// Das persistente Speicherziel (Profil) des Prozesses — Servos
@@ -375,6 +379,111 @@ namespace ServoWebView
                 return false;
             }
             _storageDirectory = path;
+            return true;
+        }
+
+        /// <summary>
+        /// Das Cache-Ziel des Prozesses — Servos `Opts.cache_directory` (P36):
+        /// der HTTP-Disk-Cache landet hier statt in einem beim Beenden
+        /// geloeschten temporaeren Verzeichnis (Cookies/IndexedDB bleiben
+        /// bei <see cref="StorageDirectory"/>). Nur vor der ersten
+        /// Control-Erzeugung wirksam; das Verzeichnis wird beim Setzen
+        /// angelegt.
+        /// </summary>
+        public static string? CacheDirectory
+        {
+            get => _cacheDirectory;
+            set
+            {
+                ArgumentNullException.ThrowIfNull(value);
+                if (_cacheDirectory == value)
+                {
+                    return;
+                }
+                TrySetCacheDirectory(value);
+            }
+        }
+
+        /// <summary>Wie <see cref="CacheDirectory"/>, meldet aber zurueck,
+        /// ob die Setzung wirksam wurde.</summary>
+        public static bool TrySetCacheDirectory(string path)
+        {
+            ArgumentNullException.ThrowIfNull(path);
+            if (NativeServo.servo_webview_set_cache_dir(path) != 0)
+            {
+                return false;
+            }
+            _cacheDirectory = path;
+            return true;
+        }
+
+        /// <summary>
+        /// Eigener Root-Zertifikatsspeicher (PEM-Datei) — Servos
+        /// `Opts.certificate_path` (P36), Erganzung zu den
+        /// P19-Umgebungshebeln. Eine ungueltige Datei wuerde Servo
+        /// stillschweigend ignorieren — beim Setzen prueft die Native-Seite
+        /// immerhin auf Existenz. Nur vor der ersten Control-Erzeugung
+        /// wirksam. `ignore_certificate_errors` ist bewusst nicht exponiert.
+        /// </summary>
+        public static string? CertificatePath
+        {
+            get => _certificatePath;
+            set
+            {
+                ArgumentNullException.ThrowIfNull(value);
+                if (_certificatePath == value)
+                {
+                    return;
+                }
+                TrySetCertificatePath(value);
+            }
+        }
+
+        /// <summary>Wie <see cref="CertificatePath"/>, meldet aber zurueck,
+        /// ob die Setzung wirksam wurde.</summary>
+        public static bool TrySetCertificatePath(string path)
+        {
+            ArgumentNullException.ThrowIfNull(path);
+            if (NativeServo.servo_webview_set_certificate_path(path) != 0)
+            {
+                return false;
+            }
+            _certificatePath = path;
+            return true;
+        }
+
+        /// <summary>
+        /// Eigene Namensauflösung (hosts-Datei) — Servos `Opts.host_file`
+        /// (P36); wirkt wie eine hosts-Datei (`IP Name` pro Zeile) fuer neue
+        /// Fahrten, z. B. fuer Werbeblock/Offline-Tests. Ignoriert wird das
+        /// Feld, wenn die Umgebungsvariable `HOST_FILE` gesetzt ist (das
+        /// prueft Servo, nicht der Shim). Nur vor der ersten
+        /// Control-Erzeugung wirksam.
+        /// </summary>
+        public static string? HostFile
+        {
+            get => _hostFile;
+            set
+            {
+                ArgumentNullException.ThrowIfNull(value);
+                if (_hostFile == value)
+                {
+                    return;
+                }
+                TrySetHostFile(value);
+            }
+        }
+
+        /// <summary>Wie <see cref="HostFile"/>, meldet aber zurueck, ob die
+        /// Setzung wirksam wurde.</summary>
+        public static bool TrySetHostFile(string path)
+        {
+            ArgumentNullException.ThrowIfNull(path);
+            if (NativeServo.servo_webview_set_host_file(path) != 0)
+            {
+                return false;
+            }
+            _hostFile = path;
             return true;
         }
 

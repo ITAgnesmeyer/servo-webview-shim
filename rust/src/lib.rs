@@ -3315,6 +3315,19 @@ static PREF_OVERRIDES: std::sync::Mutex<Vec<(String, PrefValue)>> =
 static STORAGE_DIR: std::sync::Mutex<Option<std::path::PathBuf>> =
     std::sync::Mutex::new(None);
 
+/// P36: die drei Nachbarn von `STORAGE_DIR` in Servos `Opts`
+/// (`components/config/opts.rs:71-78`) — desselbe Prozess-einmal-Muster.
+/// `cache_directory` (HTTP-Disk-Cache), `certificate_path` (PEM-Datei mit
+/// eigenen Root-Zertifikaten) und `host_file` (eigene Namensauflösung;
+/// Servo ignoriert das Feld, wenn die Umgebungsvariable `HOST_FILE` steht).
+/// `ignore_certificate_errors` wird bewusst NICHT exponiert (Sicherheit).
+static CACHE_DIR: std::sync::Mutex<Option<std::path::PathBuf>> =
+    std::sync::Mutex::new(None);
+static CERT_PATH: std::sync::Mutex<Option<std::path::PathBuf>> =
+    std::sync::Mutex::new(None);
+static HOST_FILE: std::sync::Mutex<Option<std::path::PathBuf>> =
+    std::sync::Mutex::new(None);
+
 /// Passt einen Rohtext zum Feldtyp (wie von `Preferences::type_of`
 /// geliefert) und baut die passende PrefValue-Variante: bool akzeptiert
 /// `true|false|1|0`, i64 und u64 Ganzzahlen, f64 Zahlen allgemein
@@ -3412,18 +3425,47 @@ fn shared_servo() -> Servo {
                 // P29: Servo ruft wake(), wann immer im Eventloop Arbeit
                 // anfaellt — der Host muss ihre Ankunft nicht mehr raten.
                 .event_loop_waker(Box::new(HostWaker));
-            // P18: persistentes Speicherziel (Profil) — nur dieses Opts-Feld
-            // wird gefüllt; ohne Aufruf gilt exakt das Opts-Default, das
-            // Servo::new auch ohne Builder-Opts verwenden wuerde.
-            let storage_dir = STORAGE_DIR
+            // P18/P36: persistente Opts-Ziele — nur die gesetzten Felder
+            // werden gefüllt; ohne jeden Aufruf gilt exakt das Opts-Default,
+            // das Servo::new auch ohne Builder-Opts verwenden wuerde.
+            let mut opts = Opts::default();
+            let mut opts_set = false;
+            if let Some(dir) = STORAGE_DIR
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .clone();
-            if let Some(storage_dir) = storage_dir {
-                builder = builder.opts(Opts {
-                    storage_directory: Some(storage_dir),
-                    ..Default::default()
-                });
+                .clone()
+            {
+                opts.storage_directory = Some(dir);
+                opts_set = true;
+            }
+            if let Some(dir) = CACHE_DIR
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone()
+            {
+                opts.cache_directory = Some(dir);
+                opts_set = true;
+            }
+            if let Some(path) = CERT_PATH
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone()
+            {
+                // Opts-Feld ist ein String-Pfad (Upstream liest ihn direkt);
+                // die UTF-8-Gueltigkeit stellte der Export beim Setzen sicher.
+                opts.certificate_path = Some(path.display().to_string());
+                opts_set = true;
+            }
+            if let Some(file) = HOST_FILE
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone()
+            {
+                opts.host_file = Some(file);
+                opts_set = true;
+            }
+            if opts_set {
+                builder = builder.opts(opts);
             }
             let built = builder.build();
             SERVO_BUILT.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -3967,6 +4009,92 @@ pub unsafe extern "C" fn servo_webview_set_storage_dir(path: *const c_char) -> i
         return 3;
     }
     0
+}
+
+/// Hilfsmuster (P36): Pfad-Argument pruefen, Option-Eintrag schreiben,
+/// "Servo schon gebaut" als spaetest(en) Fehlercode melden. `want_dir`
+/// legt ein Verzeichnis wie bei P18 sofort an; sonst wird eine vorhandene
+/// Datei verlangt (stillschweigendes Ignorieren im Kern vorwegnehmen).
+///
+/// # Safety
+/// `path` muss ein gueltiger Zeiger auf NUL-terminiertes UTF-8 oder NULL
+/// sein.
+unsafe fn set_opt_path(
+    slot: &std::sync::Mutex<Option<std::path::PathBuf>>,
+    path: *const c_char,
+    want_dir: bool,
+) -> i32 {
+    if path.is_null() {
+        return 1;
+    }
+    let Ok(path_str) = unsafe { CStr::from_ptr(path) }.to_str() else {
+        return 1;
+    };
+    if path_str.is_empty() {
+        return 1;
+    }
+    let p = std::path::PathBuf::from(path_str);
+    if want_dir {
+        if std::fs::create_dir_all(&p).is_err() {
+            return 2;
+        }
+    } else if !p.is_file() {
+        return 2;
+    }
+    slot.lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .replace(p);
+    if SHARED_SERVO.with(|cell| cell.borrow().is_some()) {
+        return 3;
+    }
+    0
+}
+
+/// Setzt das Cache-Ziel Servos — `Opts.cache_directory` (P36): der HTTP-
+/// Disk-Cache landet dort statt in einem temporaeren Verzeichnis, das beim
+/// Beenden geloescht wird (der Profil-Verwandte von P18; Cookies/IndexedDB
+/// bleiben beim `storage_dir`). Das Verzeichnis wird beim Aufruf sofort
+/// angelegt. Wie bei P18 wirksam nur vor dem ersten `servo_webview_create`.
+/// Rueckgabe: `0` OK, `1` ungeltiges Argument, `2` Verzeichnis nicht
+/// anlegbar, `3` Servo bereits gebaut (zu spaet, Eintrag wirkungslos).
+///
+/// # Safety
+/// `path` muss ein gueltiger Zeiger auf NUL-terminiertes UTF-8 oder NULL
+/// sein.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_set_cache_dir(path: *const c_char) -> i32 {
+    unsafe { set_opt_path(&CACHE_DIR, path, true) }
+}
+
+/// Eigener Root-Zertifikatsspeicher (PEM-Datei) — `Opts.certificate_path`
+/// (P36), Erganzung zu den P19-Umgebungshebeln: Servo uebersteuert damit
+/// die Plattform-Roots fuer samtliche Fahrten des Prozesses
+/// (`resource_thread.rs:103`). Eine unlesbare oder ungueltige Datei
+/// ignoriert der Kern stillschweigend — der Export prueft deshalb auf
+/// Existenz (`2`), die PEM-Struktur selbst nicht. Rueckgabe wie bei
+/// `servo_webview_set_cache_dir`. `ignore_certificate_errors` wird
+/// bewusst nicht exponiert (Sicherheit).
+///
+/// # Safety
+/// `path` muss ein gueltiger Zeiger auf NUL-terminiertes UTF-8 oder NULL
+/// sein.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_set_certificate_path(path: *const c_char) -> i32 {
+    unsafe { set_opt_path(&CERT_PATH, path, false) }
+}
+
+/// Eigene Namensauflösung — `Opts.host_file` (P36), wirkt wie eine
+/// hosts-Datei (`IP Name` pro Zeile; ignoriert, wenn die
+/// Umgebungsvariable `HOST_FILE` steht — die prueft der Export nicht).
+/// Fuer Werbeblock/Offline-Tests; wirkt auf neue Fahrten. Rueckgabe wie
+/// bei `servo_webview_set_cache_dir`.
+///
+/// # Safety
+/// `path` muss ein gueltiger Zeiger auf NUL-terminiertes UTF-8 oder NULL
+/// sein.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_set_host_file(path: *const c_char) -> i32 {
+    unsafe { set_opt_path(&HOST_FILE, path, false) }
 }
 
 // ---------------------------------------------------------------------------
