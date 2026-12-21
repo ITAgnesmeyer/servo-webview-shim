@@ -41,8 +41,9 @@ Reihenfolge der Optionen, immer ohne Servo-Änderung:
   nur die Status-Tabelle aller Pläne; `CHANGELOG.md` die Wechselhistorie
   (je Plan ein Punkt, beim Abschluss schreiben). Commits im Stil
   `PXX: Plan …` → `PXX Schritt 1: …` → `Schritt 2` → `Schritt 3: Test + Doku`.
-- Bei neuen Schaltern: README-Schalterliste, `docs/embedding.md`
-  (Export-Abschnitt) und das Plan-Dokument in `docs/plans/` mitpflegen;
+- Bei neuen Schaltern: README-Schalterliste, die Export-Tabelle in
+  `docs/embedding/01-grundlagen-und-lebenszyklus.md` und das Plan-Dokument
+  in `docs/plans/` mitpflegen;
   README „Bekannte Grenzen“ bleibt die Kurzliste mit Links auf die
   Plan-Dokumente (Details dort, nicht im README).
 - TEMP-Harnesses (`<repo>\.tmp-*`) sind Arbeitsmittel: nach Abschluss löschen,

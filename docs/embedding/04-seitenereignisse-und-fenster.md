@@ -1,0 +1,106 @@
+# 4 · Seitenereignisse und Fenster
+
+[◀ 3 Darstellung, Eingabe und Host-Controls](03-darstellung-eingabe-und-host-controls.md) · [Inhaltsverzeichnis](../embedding.md) · [5 JavaScript und Inspektion ▶](05-javascript-und-inspektion.md)
+
+
+## Link-Hover (Status-Text)
+
+Bewegt sich die Maus über einen Link, meldet Servo das Ziel als **Status-Text**
+(`EmbedderMsg::Status`, `WebViewDelegate::notify_status_text_changed`) — wie bei
+klassischen Browsern in der Statusleiste; verlässt der Zeiger den Link, kommt
+`None`. Der Shim reicht das 1:1 an den registrierten
+`ServoStatusCallback(user_data, status)` weiter, **synchron während `pump`**
+(UI-Thread); `status` ist null-terminiertes UTF-8 und nur während des Callbacks
+gültig (kopieren), `NULL` = „kein Link mehr überfahren“. Ohne registrierten
+Callback fällt der Hinweis unter den Tisch.
+
+Das Beispiel zeigt zwei Verwendungen: den Callback als .NET-Event
+`ServoWebViewControl.LinkHovered` (`Action<string?>`, null beim Verlassen) und,
+als Beispiel-Abnehmer im dünnen Host-Formular, den Fenstertitel, der beim Hover
+die Link-URL anhängt
+(`_baseTitle` + `" - " + url`). Eine Statusleiste (`StatusStrip`) wäre die
+alternativ übliche Stelle. Der Callback wird vor `servo_webview_destroy` mit
+`NULL` abgemeldet; der Host-Handler ruft aus dem Callback-Stack heraus nur
+asynchron (`BeginInvoke`) zurück in die Fensterverwaltung.
+
+Hinweis: Auch `window.status` (JS) läuft über denselben Kanal; Seiten, die
+davon Gebrauch machen, erscheinen im Event ebenfalls.
+
+## Seiten-Metadaten (URL/Titel/Ladestatus) + close/crash
+
+Zwei weitere Delegate-Brücken, Muster wie beim Status-Text: Der Shim puffert den
+letzten Stand und ruft den registrierten Callback **synchron während `pump`**
+(UI-Thread); Strings sind null-terminiertes UTF-8 und nur während des Callbacks
+gültig (kopieren).
+
+- `ServoPageInfoCallback(user_data, url, title, load_status)` feuert bei jeder
+  Änderung von `notify_url_changed`, `notify_page_title_changed` oder
+  `notify_load_status_changed` mit dem **Gesamtstand** (`title` = `NULL` bei
+  „kein Titel“; `load_status`: 0 Started, 1 HeadParsed, 2 Complete, 3 Stopped).
+  Die URL kann der Host also als Adressleisten-Wert nachziehen, ohne selbst zu
+  navigieren.
+- `ServoCloseCallback(user_data, reason)` bündelt `notify_closed`
+  (`window.close()`, `reason = NULL`) und `notify_crashed` (Inhalts-Prozess
+  tot, `reason` = Meldung). Der Host soll daraufhin `servo_webview_destroy`
+  aufrufen — von selbst baut der Shim nichts ab.
+
+Das Beispiel spiegelt beides in `ServoWebViewControl`: Events `PageInfoChanged`
+(Args mit `Url`/`Title`/`LoadStatus`; die `Url`-Property wird daraus nur
+nachgezogen, der Setter navigiert wie gehabt), `PageClosed(reason)` sowie die
+Property `IsLoading`; `MainForm` zeigt den Seitentitel im Fenstertitel (Hover-
+URL hat Vorrang) und schließt bei `PageClosed` das Fenster. Beide Callbacks
+werden vor `servo_webview_destroy` mit `NULL` abgemeldet.
+
+## Vollbild
+
+Ruft eine Seite `requestFullscreen()` auf (oder verlässt das Vollbild per
+`document.exitFullscreen()`), meldet Servo das über
+`WebViewDelegate::notify_fullscreen_state_changed`; der Shim hält den Zustand
+als Flag (`servo_webview_fullscreen`) und feuert den mit
+`servo_webview_set_fullscreen_callback` registrierten Callback auf dem
+Host-Thread. Das Beispiel-Control blendet daraufhin sein Gastfenster randlos
+auf den Bildschirm und merkt den vorigen Zustand (Rahmen, Position,
+Windowzustand) zum Zurücksetzen; über das Event `FullScreenToggled` kann der
+Host zusätzlich selbst reagieren (z. B. Menüleiste ausblenden).
+
+Die Esc-Taste ist Sache des Hosts: Servo belegt sie im Vollbild nicht selbst,
+das Beispiel ruft bei Esc im Vollbild `servo_webview_exit_fullscreen()` auf —
+das löst auf der Seite das normale `fullscreenchange`-Event und dem Host-
+Callback `false` aus. Das Control stellt beim Verlassen (auch beim Abbau im
+Vollbild) exakt den vorigen Fensterzustand wieder her.
+
+## Neues Fenster (`window.open`, `target=_blank`)
+
+Will die Seite ein neues Fenster öffnen (JS `window.open` oder ein
+`target=_blank`-Link), ruft Servo `WebViewDelegate::request_create_new` mit
+einem Eröffnungs-Request. Der Shim hält die Anfrage bereit und ruft den mit
+`servo_webview_set_new_window_callback` registrierten Callback auf —
+**synchron mitten im `pump`-Aufruf**, denn Servos Constellation blockiert bis
+zur Antwort und lässt sich nicht nachträglich entscheiden. Holt der Host die
+Anfrage im Callback nicht mit `servo_webview_accept_new_window` ab (oder antwortet
+gar nicht erst), verfällt sie beim Verlassen des Callbacks: der Responder
+liefert „kein neues WebView“, `window.open()` ergibt `null`.
+
+`servo_webview_accept_new_window(parent, child_hwnd, width, height, scale)`
+baut aus der Anfrage ein echtes Hilfs-WebView — dieselbe Montage wie bei
+`servo_webview_create`, nur dass der Builder die Anfrage trägt und Servo das
+Kind selbst zur Ziel-URL navigiert (Opener-Beziehung, `window.close()` und
+spätere Navigationen verhalten sich wie im Browser). Das zurückgegebene
+Handle ist danach ein gewöhnlicher Handle: eigene Callbacks registrieren,
+periodisch `pump`en, am Ende `destroy`en.
+
+**Grenzen:** Servos Nachricht trägt keine Ziel-URL und keinen Fenster-Typ
+(„Dialog“/„Popup“ aus `window.open`-Features); die URL erscheint erst später
+über den URL-Callback des Kind-Handles, und Größenangaben aus
+`window.open(url, name, features)` sind nicht durchgereicht. Ein „im selben
+Fenster öffnen“ ist mangels URL bei der Anfrage nicht machbar. Ohne
+Entscheidung des Hosts entsteht pro Anfrage ein Fenster — einen Popup-Blocker
+gibt es nicht. `AcceptNewWindow`-Handle und New-Window-Event des WinForms-
+Controls kapseln genau diesen Vertrag: Das Event läuft synchron, `Cancel`
+unterdrückt das Fenster, und ohne Abonnenten öffnet das Control selbst ein
+Standard-Popup (eigenes `Form` mit eigenem `ServoWebViewControl`, Größe ~80 %
+des Elternformulars, Titel folgt dem Kind, `window.close` schließt es).
+
+---
+
+[◀ 3 Darstellung, Eingabe und Host-Controls](03-darstellung-eingabe-und-host-controls.md) · [Inhaltsverzeichnis](../embedding.md) · [5 JavaScript und Inspektion ▶](05-javascript-und-inspektion.md)
