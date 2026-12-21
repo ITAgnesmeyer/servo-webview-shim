@@ -4,6 +4,21 @@ Die Wechselhistorie des Shims, je Plan gruppiert (Einzelheiten, Befunde und
 Nachsteuerungen in den Plan-Dokumenten unter [`docs/plans/`](docs/plans/));
 der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
 
+## 21.12.2026
+
+- **P34 — Favicon: natives Ereignis und Pixel-Callback (✅):**
+  `servo_webview_set_favicon_callback` reicht dekoderte RGBA8-Icons aus
+  `notify_favicon_changed` durch; .NET-seitig Event `FaviconChanged` +
+  Property `Favicon`, Beispiel-Fenster übernimmt sie als Fenster-Icon
+  (Titel-Marke `I:<n>`). UI-Test: mozilla.org → `I:2`, Fensterbild wechselt.
+  Grenze: nur-SVG-Icons (z. B. servo.org) liefert der Upstream-Decoder nicht.
+- **Build:** Shim baut gegen frischen Upstream in `..\servo` (main);
+  `rust/Cargo.lock` nachgezogen. Der SpiderMonkey-Vorbau braucht Python ≥ 3.11
+  im PATH (sonst bricht `mozjs_sys` mit „entity not found“ + Source-Bau ab);
+  `Cursor` ist upstream jetzt `Named(NamedCursor)`/`Image` — der Shim bildet
+  die NamedCursor-Diskriminanten auf die bewährten Codewerte 0–34 ab,
+  eigene Bild-Zeiger zählen als Standard.
+
 ## 16.12.2026
 
 - **P23 — Externe SVG-Sprites (✅):** UserScript-Polyfill für

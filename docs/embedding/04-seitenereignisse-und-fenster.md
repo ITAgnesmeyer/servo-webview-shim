@@ -51,6 +51,20 @@ Property `IsLoading`; `MainForm` zeigt den Seitentitel im Fenstertitel (Hover-
 URL hat Vorrang) und schließt bei `PageClosed` das Fenster. Beide Callbacks
 werden vor `servo_webview_destroy` mit `NULL` abgemeldet.
 
+## Seiten-Icon (Favicon)
+
+Servo dekodiert das Seiten-Icon selbst (`notify_favicon_changed`,
+`WebView::favicon()`) — der Shim reicht die fertigen RGBA8-Pixel über
+`ServoFaviconCallback(user_data, rgba, width, height)` weiter, **synchron
+während `pump`** (UI-Thread). Der Puffer (`width * height * 4` Bytes, dicht
+gepackt) ist nur während des Callbacks gültig; der Host muss kopieren. Andere
+Farbmodelle als RGBA8 (selten) werden nicht durchgereicht.
+
+In .NET baut das Control daraus ein `Bitmap` (Property `Favicon`, Besitz beim
+Control; bei neuer Ladung auf null gesetzt) und feuert das Event
+`FaviconChanged`; das Beispiel-Formular macht mit `GetHicon`/`DestroyIcon` ein
+Fenster-`Icon` daraus. Abmeldung wie gehabt mit `NULL` vor `destroy`.
+
 ## Vollbild
 
 Ruft eine Seite `requestFullscreen()` auf (oder verlässt das Vollbild per

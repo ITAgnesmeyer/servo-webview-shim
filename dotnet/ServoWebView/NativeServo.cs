@@ -289,6 +289,20 @@ namespace ServoWebView
         public static extern int servo_webview_set_status_callback(
             IntPtr handle, StatusCallback? callback, IntPtr userData);
 
+        // --- Favicon (P34) ---
+        /// <summary>
+        /// Wird aus dem Pump-Aufruf (UI-Thread) heraus aufgerufen. rgba zeigt auf
+        /// ein dicht gepacktes RGBA8-Bild (width*height*4 Bytes), gueltig NUR
+        /// innerhalb des Callbacks — der Handler muss die Pixel kopieren.
+        /// </summary>
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void FaviconCallback(
+            IntPtr userData, IntPtr rgba, uint width, uint height);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_favicon_callback(
+            IntPtr handle, FaviconCallback? callback, IntPtr userData);
+
         // --- Seiten-Info (URL/Titel/Ladestatus) und close/crash ---
         /// <summary>
         /// Wird aus dem Pump-Aufruf (UI-Thread) heraus aufgerufen. url/title sind

@@ -26,11 +26,12 @@ use raw_window_handle::{
 };
 use servo::{
     Code, ContextMenu, ContextMenuAction, ContextMenuItem, CreateNewWebViewRequest, Cursor,
-    DevicePoint, EmbedderControl, EmbedderControlId, ImeEvent, InputEvent, JSValue,
+    DevicePoint, EmbedderControl, EmbedderControlId, ImeEvent, Image, InputEvent, JSValue,
     JavaScriptErrorInfo, JavaScriptEvaluationError, Key, KeyState,
     KeyboardEvent, LoadStatus, Location, MouseButton as ServoMouseButton, MouseButtonAction,
-    MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, Modifiers, NamedKey, Opts,
-    PrefValue, Preferences, RenderingContext,
+    MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, Modifiers, NamedCursor, NamedKey,
+    Opts,
+    PixelFormat, PrefValue, Preferences, RenderingContext,
     SelectElementOptionOrOptgroup, Servo, ServoBuilder, SimpleDialog, UserContentManager, UserScript,
     WebView, WebViewBuilder,
     WebViewDelegate, WheelDelta, WheelEvent, WheelMode, WebViewPoint, WindowRenderingContext,
@@ -75,7 +76,8 @@ impl HasWindowHandle for HostWindow {
 /// Cursor-Wunsch der Seite nach, meldet Status-Text-Aenderungen (Link-Hover)
 /// an `HostStatus`, Vollbild-Wechsel an `HostFullscreen` und informiert
 /// `HostNewWindow` bei `window.open`-Anfragen; ueber `load_web_resource`
-/// laeuft ausserdem die MIME-Eingriff-Maschine (P21, `MimePool`).
+/// laeuft ausserdem die MIME-Eingriff-Maschine (P21, `MimePool`), und
+/// `notify_favicon_changed` reicht dekodierte Icons an `HostFavicon` (P34) weiter.
 struct FrameDelegate {
     frame_ready: Rc<Cell<bool>>,
     menu: Rc<HostMenu>,
@@ -87,6 +89,7 @@ struct FrameDelegate {
     fullscreen: Rc<HostFullscreen>,
     new_window: Rc<HostNewWindow>,
     mime: Rc<mime_retype::MimePool>,
+    favicon: Rc<HostFavicon>,
 }
 
 impl WebViewDelegate for FrameDelegate {
@@ -96,7 +99,7 @@ impl WebViewDelegate for FrameDelegate {
 
     fn notify_cursor_changed(&self, _webview: WebView, cursor: Cursor) {
         // Laeuft auf dem Host-Thread (waehrend `pump`); billige Zellen-Aktualisierung.
-        self.cursor.set(cursor as u32);
+        self.cursor.set(cursor_code(&cursor));
     }
 
     fn notify_animating_changed(&self, _webview: WebView, animating: bool) {
@@ -173,6 +176,14 @@ impl WebViewDelegate for FrameDelegate {
         // Laeuft auf dem Host-Thread mitten im pump; der Hook darf nicht
         // blockieren, `intercept_request` haelt sonst den Network-Fetch an.
         self.mime.consider(load);
+    }
+
+    fn notify_favicon_changed(&self, webview: WebView) {
+        // P34: Servo hat das Icon der Seite dekodiert; Pixel sofort mitnehmen
+        // und dem Host zeigen (Ref gilt nur hier).
+        if let Some(image) = webview.favicon() {
+            self.favicon.changed(&image);
+        }
     }
 }
 
@@ -634,6 +645,39 @@ impl HostStatus {
     }
 }
 
+/// Bruecke fuer Favicon-Aenderungen (P34): gibt die von Servo bereits
+/// dekodierten RGBA-Pixel ans Host-Callback weiter; gueltig nur dort.
+/// Laeuft auf dem Host-Thread (waehrend `pump`).
+struct HostFavicon {
+    callback: Cell<Option<ServoFaviconCallback>>,
+    user_data: Cell<*mut c_void>,
+}
+
+impl HostFavicon {
+    fn new() -> Self {
+        Self {
+            callback: Cell::new(None),
+            user_data: Cell::new(std::ptr::null_mut()),
+        }
+    }
+
+    fn changed(&self, image: &Image) {
+        let Some(callback) = self.callback.get() else {
+            return;
+        };
+        // Nur RGBA8 durchreichen; die Sonderformen (K8/KA8/RGB8) still-
+        // schweigend ueberspringen — Servos Icon-Decoder liefern RGBA.
+        if image.format != PixelFormat::RGBA8 {
+            return;
+        }
+        let data = image.data();
+        if data.len() < (image.width as usize) * (image.height as usize) * 4 {
+            return;
+        }
+        callback(self.user_data.get(), data.as_ptr(), image.width, image.height);
+    }
+}
+
 /// Bruecke fuer Vollbild-Aenderungen (`requestFullscreen`, Esc): haelt
 /// Host-Callback und aktuellen Zustand; Aenderungen laufen auf dem
 /// Host-Thread (im `pump`).
@@ -951,6 +995,12 @@ pub type ServoContextMenuCallback = extern "C" fn(
 /// `status` ist UTF-8, **nur waehrend des Callbacks gueltig**; null bedeutet
 /// "Status zurueckgesetzt" (die Maus liegt nicht mehr auf einem Link).
 pub type ServoStatusCallback = extern "C" fn(user_data: *mut c_void, status: *const c_char);
+
+/// Host-Callback fuer Favicon-Aenderungen (P34). `rgba` zeigt auf ein
+/// dicht gepacktes RGBA8-Bild (`width * height * 4` Bytes) und ist **nur
+/// waehrend des Callbacks** gueltig.
+pub type ServoFaviconCallback =
+    extern "C" fn(user_data: *mut c_void, rgba: *const u8, width: u32, height: u32);
 
 /// Host-Callback fuer Seiten-Info-Aenderungen. `url`/`title` sind UTF-8 und
 /// **nur waehrend des Callbacks gueltig** (null = noch nicht bekannt bzw. kein
@@ -2624,6 +2674,8 @@ pub struct ServoWebView {
     next_script_id: Cell<u32>,
     /// MIME-Eingriff-Maschine (P21); Delegate, Exporte und `pump` teilen sie.
     mime: Rc<mime_retype::MimePool>,
+    /// Favicon-Bridge (P34), Delegate und Export teilen die Instanz.
+    favicon: Rc<HostFavicon>,
 }
 
 /// Gemeinsame Montage fuer Top-Level- und Kind-Views (P14): Fenster-Huelle,
@@ -2648,6 +2700,7 @@ struct Assembly {
     new_window: Rc<HostNewWindow>,
     eval: Rc<HostEval>,
     mime: Rc<mime_retype::MimePool>,
+    favicon: Rc<HostFavicon>,
     ucm: Rc<UserContentManager>,
 }
 
@@ -2706,7 +2759,7 @@ impl Assembly {
 
         let frame_ready = Rc::new(Cell::new(false));
         let menu = Rc::new(HostMenu::new());
-        let cursor = Rc::new(Cell::new(Cursor::Default as u32));
+        let cursor = Rc::new(Cell::new(NamedCursor::Default as u32));
         let status = Rc::new(HostStatus::new());
         let meta = Rc::new(HostMeta::new());
         let controls = Rc::new(HostControls::new());
@@ -2714,6 +2767,7 @@ impl Assembly {
         let fullscreen = Rc::new(HostFullscreen::new());
         let new_window = Rc::new(HostNewWindow::new());
         let eval = Rc::new(HostEval::new());
+        let favicon = Rc::new(HostFavicon::new());
         let mime = mime_retype::MimePool::new();
         let delegate = Rc::new(FrameDelegate {
             frame_ready: frame_ready.clone(),
@@ -2726,6 +2780,7 @@ impl Assembly {
             fullscreen: fullscreen.clone(),
             new_window: new_window.clone(),
             mime: mime.clone(),
+            favicon: favicon.clone(),
         });
 
         // Inhalts-Manager mit der Bruecke fuer den Message-Kanal (P12): vor
@@ -2779,6 +2834,7 @@ impl Assembly {
             eval,
             ucm,
             mime,
+            favicon,
         })
     }
 
@@ -2809,6 +2865,7 @@ impl Assembly {
             user_scripts: RefCell::new(HashMap::new()),
             next_script_id: Cell::new(0),
             mime: self.mime,
+            favicon: self.favicon,
         }
     }
 }
@@ -3720,7 +3777,7 @@ pub extern "C" fn servo_webview_load_url(
         obj.webview.load(parsed);
         // Neue Seite: alte Scroll-Ausdehnung ist ungültig, bis sie neu abgefragt ist.
         obj.scroll_metrics.borrow_mut().valid = 0;
-        obj.cursor.set(Cursor::Default as u32);
+        obj.cursor.set(NamedCursor::Default as u32);
         Some(())
     }));
     match result {
@@ -3900,6 +3957,19 @@ pub extern "C" fn servo_webview_remove_user_script(handle: *mut ServoWebView, sc
 // Mauszeiger (Cursor)
 // ---------------------------------------------------------------------------
 
+/// Zeiger-Codewert für den Host: `Cursor` ist inzwischen `Named(NamedCursor)`
+/// oder `Image(CursorId)`; die NamedCursor-Diskriminanten (repr u8) entsprechen
+/// exakt der alten flachen Reihenfolge (0=None, 1=Default, 2=Pointer, ...),
+/// die das .NET-Steuerpult kennt. Eigene Bild-Zeiger können hier nicht als
+/// Pixel durchgereicht werden und zählen als Standard-Zeiger.
+#[inline]
+fn cursor_code(cursor: &Cursor) -> u32 {
+    match cursor {
+        Cursor::Named(named) => *named as u32,
+        Cursor::Image(_) => NamedCursor::Default as u32,
+    }
+}
+
 /// Laedt den von der Seite gewuenschten Mauszeiger (Diskriminante des
 /// `Cursor`-Enum aus embedder_traits: 1 = Default, 2 = Pointer/Link,
 /// 9 = Text/I-Beam, ...). Der Wert aendert sich, wenn der Zeiger ueber
@@ -4025,6 +4095,38 @@ pub unsafe extern "C" fn servo_webview_set_status_callback(
         let obj = &*handle;
         obj.status.callback.set(callback);
         obj.status.user_data.set(if callback.is_some() {
+            user_data
+        } else {
+            std::ptr::null_mut()
+        });
+    }));
+    if result.is_err() {
+        return -3;
+    }
+    0
+}
+
+/// Registriert den Callback fuer Favicon-Aenderungen (P34; `NULL` =
+/// abmelden). Feuern synchron im `pump`, wenn Servo ein Icon dekodiert
+/// hat. Rueckgabe: 0 = ok.
+///
+/// # Safety
+/// `callback` muss ein gueltiger Funktionszeiger (oder null) sein; `user_data`
+/// wird unveraendert an den Callback weitergegeben und muss dort gueltig sein,
+/// solange es registriert ist.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_set_favicon_callback(
+    handle: *mut ServoWebView,
+    callback: Option<ServoFaviconCallback>,
+    user_data: *mut c_void,
+) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.favicon.callback.set(callback);
+        obj.favicon.user_data.set(if callback.is_some() {
             user_data
         } else {
             std::ptr::null_mut()

@@ -81,6 +81,9 @@ namespace ServoWebViewExample
             // DevTools-Anfrage (P13): F12 oder Strg+Umschalt+I oeffnet/schliesst
             // das Mini-DevTools-Panel; ohne Abonnent ginge die Taste an die Seite.
             w.DevToolsRequested += () => ServoDevTools.Toggle(w);
+            // Favicon (P34): das Fenster-Icon folgt dem Seiten-Icon; I:<n> im
+            // Titel zählt die Meldungen (Test-Marke).
+            w.FaviconChanged += () => { _faviconCount++; ApplyFavicon(w); RefreshTitle(); };
             // Message-Kanal-Demo (P11/P12): nach dem ersten Complete eine
             // Echo-Anhörerin in der Seite installieren und eine Nachricht
             // hinschicken; die Antwort erscheint als M:... im Titel.
@@ -118,12 +121,41 @@ namespace ServoWebViewExample
         private string? _hoverUrl;
         private int _newWindowCount;
         private string? _lastMessage;
+        private int _faviconCount; // Anzahl Favicon-Meldungen (P34, Titel-Marke)
+        private Icon? _pageIcon; // aus dem Favicon gebaut (P34), Besitz beim Fenster
 
-        /// <summary>Titel-Show: Hover-URL vor Seitentitel vor Basis-Titel; N:&lt;n&gt; = verworfene Fenster-Anfragen, M:... = letzte Message-Kanal-Antwort.</summary>
+        /// <summary>Fenster-Icon aus dem Seiten-Icon bauen (P34); null = Hausicon.</summary>
+        private void ApplyFavicon(ServoWebViewControl w)
+        {
+            _pageIcon?.Dispose();
+            _pageIcon = null;
+            if (w.Favicon is { } bmp)
+            {
+                // GetHicon liefert einen nicht verwalteten Handle — nach dem
+                // Clone(= Kopie in verwalteten Bitmap-Daten) sofort freigeben.
+                IntPtr hicon = bmp.GetHicon();
+                try
+                {
+                    using var tmp = Icon.FromHandle(hicon);
+                    _pageIcon = (Icon)tmp.Clone();
+                }
+                finally
+                {
+                    DestroyIcon(hicon);
+                }
+            }
+            Icon = _pageIcon;
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool DestroyIcon(IntPtr handle);
+
+        /// <summary>Titel-Show: Hover-URL vor Seitentitel vor Basis-Titel; N:&lt;n&gt; = verworfene Fenster-Anfragen, M:... = letzte Message-Kanal-Antwort, I:&lt;n&gt; = Favicon-Meldungen (P34).</summary>
         private void RefreshTitle()
         {
             string marker = (_newWindowCount > 0 ? $"N:{_newWindowCount} " : "")
-                + (_lastMessage is not null ? $"M:{_lastMessage} " : "");
+                + (_lastMessage is not null ? $"M:{_lastMessage} " : "")
+                + (_faviconCount > 0 ? $"I:{_faviconCount} " : "");
             Text = _hoverUrl is not null ? $"{_baseTitle} - {marker}{_hoverUrl}"
                 : _pageTitle is not null ? $"{_baseTitle} - {marker}{_pageTitle}"
                 : $"{_baseTitle}{(marker.Length > 0 ? " - " + marker.TrimEnd() : "")}";

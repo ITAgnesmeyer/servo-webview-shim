@@ -394,6 +394,7 @@ namespace ServoWebView
         private ContextMenuStrip? _contextMenu;
         private bool _contextMenuAnswered;
         private NativeServo.StatusCallback? _statusCallback;
+        private NativeServo.FaviconCallback? _faviconCallback;
         private NativeServo.PageInfoCallback? _pageInfoCallback;
         private NativeServo.CloseCallback? _closeCallback;
         private NativeServo.FullscreenCallback? _fullscreenCallback;
@@ -439,6 +440,8 @@ namespace ServoWebView
         private Rectangle _savedBounds = Rectangle.Empty;
         private string? _url;
         private string? _pageTitle;
+        // Seiten-Icon (P34): zuletzt gemeldetes RGBA-Bild; Besitz beim Control.
+        private Bitmap? _favicon;
         // Zoom-Stufenleiter (Firefox-artig): Faktor = 1.2^_zoomStep; dient als
         // Rundungsanker, der Sollwert wird immer direkt aus der Stufe berechnet.
         private int _zoomStep;
@@ -508,6 +511,17 @@ namespace ServoWebView
         /// der Host, z. B. mit <see cref="ServoDevTools.Toggle"/>.
         /// </summary>
         public event Action? DevToolsRequested;
+
+        /// <summary>
+        /// Das Seiten-Icon (Favicon) hat sich geändert (P34). Laeuft auf dem
+        /// UI-Thread; <see cref="Favicon"/> enthaelt dann das neue Bild (RGBA32,
+        /// kann null sein, wenn die Seite kein Icon liefert). Der Host kann
+        /// daraus z. B. das Fenster-Icon bauen.
+        /// </summary>
+        public event Action? FaviconChanged;
+
+        /// <summary>Seiten-Icon der aktuell geladenen Seite (null = keins; P34).</summary>
+        public Bitmap? Favicon => _favicon;
 
         /// <summary>Seitentitel der aktuell geladenen Seite (null = noch keiner).</summary>
         public string? PageTitle => _pageTitle;
@@ -708,6 +722,10 @@ namespace ServoWebView
             _statusCallback = OnStatusText;
             NativeServo.servo_webview_set_status_callback(_webView, _statusCallback, IntPtr.Zero);
 
+            // Seiten-Icon (P34): dekodiertes RGBA-Bild, wenn Servo eines fand.
+            _faviconCallback = OnFaviconChanged;
+            NativeServo.servo_webview_set_favicon_callback(_webView, _faviconCallback, IntPtr.Zero);
+
             // Seiten-Metadaten (URL/Titel/Ladestatus) + close/crash als Events.
             _pageInfoCallback = OnPageInfo;
             NativeServo.servo_webview_set_page_info_callback(_webView, _pageInfoCallback, IntPtr.Zero);
@@ -748,6 +766,7 @@ namespace ServoWebView
             _pageToolTip.Hide(this);
             DisposeScrollbars();
             NativeServo.servo_webview_set_status_callback(_webView, null, IntPtr.Zero);
+            NativeServo.servo_webview_set_favicon_callback(_webView, null, IntPtr.Zero);
             NativeServo.servo_webview_set_page_info_callback(_webView, null, IntPtr.Zero);
             NativeServo.servo_webview_set_close_callback(_webView, null, IntPtr.Zero);
             NativeServo.servo_webview_set_fullscreen_callback(_webView, null, IntPtr.Zero);
@@ -785,6 +804,8 @@ namespace ServoWebView
             _zoomStep = 0;
             _pageTitle = null;
             _loadingState = 0;
+            _favicon?.Dispose();
+            _favicon = null;
         }
 
         private void PumpTick(object? sender, EventArgs e)
@@ -1524,6 +1545,55 @@ namespace ServoWebView
             }
         }
 
+        /// <summary>Ruft der Shim aus dem Pump-Aufruf (UI-Thread) auf (P34).</summary>
+        private void OnFaviconChanged(IntPtr userData, IntPtr rgba, uint width, uint height)
+        {
+            // Pixel sind NUR waehrend des Callbacks gueltig -> sofort kopieren.
+            if (IsDisposed || width == 0 || height == 0 || width > 512 || height > 512)
+            {
+                return;
+            }
+            Bitmap? bmp = null;
+            try
+            {
+                bmp = new Bitmap((int)width, (int)height,
+                    System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                var rect = new Rectangle(0, 0, (int)width, (int)height);
+                var data = bmp.LockBits(rect,
+                    System.Drawing.Imaging.ImageLockMode.WriteOnly,
+                    System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                try
+                {
+                    int rowBytes = (int)width * 4;
+                    byte[] buf = new byte[rowBytes];
+                    for (int y = 0; y < (int)height; y++)
+                    {
+                        Marshal.Copy(rgba + y * rowBytes, buf, 0, rowBytes);
+                        Marshal.Copy(buf, 0, data.Scan0 + y * data.Stride, rowBytes);
+                    }
+                }
+                finally
+                {
+                    bmp.UnlockBits(data);
+                }
+            }
+            catch (Exception)
+            {
+                bmp?.Dispose();
+                return;
+            }
+            var old = _favicon;
+            _favicon = bmp;
+            old?.Dispose();
+            try
+            {
+                BeginInvoke(() => FaviconChanged?.Invoke());
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+
         // -------------------------------------------------------------------
         // Seiten-Metadaten (URL/Titel/Ladestatus) + close/crash
         // -------------------------------------------------------------------
@@ -1548,6 +1618,17 @@ namespace ServoWebView
                     }
                     _pageTitle = title;
                     _loadingState = (byte)(loadStatus <= 3 ? loadStatus : 0);
+                    if (loadStatus == 0)
+                    {
+                        // Neue Ladung (P34): altes Seiten-Icon ablegen; ein neues
+                        // meldet der Shim, sobald Servo eines dekodiert hat.
+                        if (_favicon is not null)
+                        {
+                            _favicon.Dispose();
+                            _favicon = null;
+                            FaviconChanged?.Invoke();
+                        }
+                    }
                     PageInfoChanged?.Invoke(this, new PageInfoChangedEventArgs
                     {
                         Url = _url,

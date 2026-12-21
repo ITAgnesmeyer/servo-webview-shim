@@ -42,6 +42,7 @@
 | `servo_webview_zoom(handle) -> float` | Aktueller Seitenzoom (`1.0` = 100 %). `<0` = Fehler. |
 | `servo_webview_set_zoom(handle, scale) -> float` | Seitenzoom absolut setzen; Servo klemmt auf `0.1..10.0` und layoutet neu. Rückgabe = tatsächlich gesetzter Faktor, `<0` = Fehler. |
 | `servo_webview_set_status_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für Status-Text-Änderungen, z. B. Link-Ziel bei Hover (`NULL` = abmelden). `0` = OK. |
+| `servo_webview_set_favicon_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für Seiten-Icon-Änderungen (P34): `cb(user_data, rgba, width, height)` mit dicht gepacktem RGBA8-Puffer, **nur während des Callbacks gültig** (`NULL` = abmelden). `0` = OK. |
 | `servo_webview_set_page_info_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für URL-/Titel-/Ladestatus-Änderungen (`NULL` = abmelden). `0` = OK. |
 | `servo_webview_set_close_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für `window.close()`/Crash des Inhalts-Prozesses (`NULL` = abmelden). `0` = OK. |
 | `servo_webview_set_fullscreen_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für Vollbild-Wechsel der Seite: `cb(user_data, fullscreen)`, `1` = verlangt (`requestFullscreen`), `0` = verlassen (`NULL` = abmelden). `0` = OK. |
