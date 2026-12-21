@@ -50,7 +50,7 @@ example/ServoWebViewExample/   Beispiel-Host (net10.0-windows, ProjectReference)
   MainForm.cs             dünnes Beispiel-Formular (Control + Dock=Fill)
 servo-webview-shim.slnx   .NET-Solution (Control + Beispiel)
 CHANGELOG.md              Wechselhistorie (je Plan gruppiert)
-docs/embedding.md         ABI, Thread-/Pixel-Konvention, Aufrufreihenfolge
+docs/embedding.md         ABI-Referenz in 7 Kapiteln (Sprungliste dort)
 docs/plans.md             Arbeitsplan: Status-Tabelle aller Pläne (P1…)
 docs/plans/               je Plan ein Dokument (p1-….md … p28-….md)
 ```

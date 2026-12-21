@@ -9,7 +9,19 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
 `Rc`-basiert und nicht `Send`. Koordinaten und Größen sind **physische Pixel**
 (Gerätekoordinaten), der HiDPI-Faktor wird separat über `scale` mitgeteilt.
 
-## Funktionen
+Die Referenz ist nach Aufgaben gegliedert; Sprungliste:
+
+- **Grundlagen und Lebenszyklus**: [Funktionen](#funktionen), [Aufrufreihenfolge](#aufrufreihenfolge), [Warum die Start-URL über `create` läuft](#warum-die-start-url-über-create-läuft), [Mehrere WebViews pro Prozess](#mehrere-webviews-pro-prozess)
+- **Umgebung und Fehlerbilder**: [TLS](#tls), [Bekannte Begleitumstände (nicht-fatal)](#bekannte-begleitumstände-nicht-fatal)
+- **Darstellung, Eingabe und Host-Controls**: [Pump-Takt (adaptiv)](#pump-takt-adaptiv), [Scrollbars](#scrollbars), [Mauszeiger (Hover-Cursor)](#mauszeiger-hover-cursor), [Zoom (Seitenzoom)](#zoom-seitenzoom), [Tastatur: Wiederholung und IME](#tastatur-wiederholung-und-ime), [Kontextmenü (Rechtsklick)](#kontextmenü-rechtsklick), [Embedder-Controls: Dropdown, Tooltip, Dialog](#embedder-controls-dropdown-tooltip-dialog)
+- **Seitenereignisse und Fenster**: [Link-Hover (Status-Text)](#link-hover-status-text), [Seiten-Metadaten (URL/Titel/Ladestatus) + close/crash](#seiten-metadaten-urltitelladestatus--closecrash), [Vollbild](#vollbild), [Neues Fenster (`window.open`, `target=_blank`)](#neues-fenster-windowopen-target_blank)
+- **JavaScript und Inspektion**: [JS-Auswertung und Message-Kanal](#js-auswertung-und-message-kanal), [Mini-DevTools (P13)](#mini-devtools-p13)
+- **Featureschalter und Web-Kompatibilität**: [WebGPU](#webgpu), [Web-Kompatibilität (IndexedDB, `:has()`, IntersectionObserver)](#web-kompatibilität-indexeddb-has-intersectionobserver), [MIME-Typ-Eingriff (Rohtext statt „Unknown content type")](#mime-typ-eingriff-rohtext-statt-unknown-content-type), [Persistente Profile (`storage_directory`)](#persistente-profile-storage_directory)
+- **Die .NET-Hostbibliothek**: [Beispiel-Host: `ServoWebViewControl` (UserControl)](#beispiel-host-servowebviewcontrol-usercontrol)
+
+## 1 · Grundlagen und Lebenszyklus
+
+### Funktionen
 
 | Funktion | Bedeutung |
 |---|---|
@@ -72,32 +84,96 @@ Alle Aufrufe müssen **vom UI-Thread des Host-Fensters** kommen: Servos Zustand 
  | `servo_webview_remove_mime_rule(handle, id) -> int` | Regel per Id entfernen. `0` = entfernt, `1` = unbekannt, `-3` = Handle null. |
  | `servo_webview_clear_mime_rules(handle) -> int` | Alle Host-Regeln löschen (die Defaults bleiben, sofern nicht per `set_mime_defaults` aus). `0` = OK. |
 
-## Kontextmenü (Rechtsklick)
+### Aufrufreihenfolge
 
-Servo entscheidet pro Treffer-Test, ob die Seite das `contextmenu`-Event selbst
-behandelt; sonst erzeugt sie einen `EmbedderControlRequest::ContextMenu` mit
-fertiger Eintragsliste (Cut/Copy/Paste/Select All, Zurück/Vor/Neu laden,
-Link-/Bild-Spezialfälle). Der Shim reicht sie im `pump`-Aufruf (UI-Thread!) als
-Array von `ServoContextMenuItem { action_id, is_separator, is_enabled, title }`
-an den registrierten Callback weiter; `title` ist **nur während des Callbacks**
-gültig (kopieren!). `x`/`y` = Ankerpunkt in physischen Pixels, WebView-relativ.
-`count == 0` signalisiert „Servo hat das Menü selbst beendet“ (z. B. Navigation)
-— der Host schließt dann nur sein Popup. Auswahl beantwortet der Host mit
-`context_menu_select(index)`, Abbruch mit `-1`; die Aktion führt Servo
-selbst aus (Clipboard über `DefaultClipboardDelegate`/arboard). „In neuem
-WebView öffnen“-Einträge lösen bei Auswahl Servos Fenster-Anfrage aus (siehe
-„Neues Fenster“).
-Ohne registrierten Callback antwortet der Shim automatisch mit dismiss.
+```
+Prozessstart: GStreamer-bin in PATH (falls Feature media-gstreamer; für
+             natives HLS über https zusätzlich GST_PLUGIN_PATH und
+             GIO_MODULE_DIR, siehe Abschnitt „TLS“)
+  -> servo_webview_create  (sobald das HWND des Gastfensters/Controls existiert;
+     Beispiel: ServoWebViewControl.OnHandleCreated)
+  -> pump in einer Schleife (Timer, vsync o. ä.)
+  -> Eingabe-/Geometrie-Events bei Bedarf
+  -> servo_webview_destroy (vor dem Schliessen des Fensters)
+   -> servo_webview_shutdown (nach dem letzten destroy, damit Servos Threads
+      vor ExitProcess enden)
+```
 
-Das Beispiel (`ServoWebViewControl.cs`) zeigt die Umsetzung als moduslose
-`ContextMenuStrip`; sie wird per `BeginInvoke` **hinter** den laufenden
-Maus-Event geschoben, damit das Rechtsklick-Mouse-Up nicht ins offene Menü
-fällt, und nach dem `Show` an die Innenseite des Gastfensters geklemmt (Servos
-Anker kann sonst über Scrollbar/Controlrand hinausragen). Die Overlay-Scrollbars
-des Controls bleiben dabei einfach sichtbare Kindfenster: Das Popup ist ein eigenes
-Top-Level-Fenster und überdeckt sie nur, wo es sie überdeckt.
+### Warum die Start-URL über `create` läuft
 
-## Scrollbars
+`WebViewBuilder::build()` schickt `NewWebView` asynchron an die Constellation.
+Ein unmittelbar danach followinges `load_url()` kann dort landen, **bevor** der
+Browsing-Context registriert ist, und wird verworfen
+(`WARN LoadUrl for unknown browsing context`) — die Seite bleibt weiß.
+Die URL im Builder wird dagegen als Teil derselben `NewWebView`-Nachricht
+übergeben und ist damit race-frei. `load_url()` für spätere Navigationen ist
+davon nicht betroffen.
+
+### Mehrere WebViews pro Prozess
+
+`servo_webview_create` ist mehrmals aufrufbar: Die Servo-Instanz selbst (Kern
+mit Constellation/Script-Thread) wird pro Prozess **genau einmal** gebaut und
+von allen Handles als `Rc`-Klon geteilt — ein zweites `ServoBuilder::build()`
+panics in Servos globalem `Opts`-OnceLock. Jedes Handle bringt seinen eigenen
+`WindowRenderingContext` (eigene GL-Contexte pro `HWND`) und seinen eigenen
+Delegate/Callbacks mit; Input, Rendering und Events laufen daher pro View
+unabhängig. `servo_webview_destroy` fährt nur das WebView herunter; der Kern
+hängt zusätzlich an einer Anker-Referenz im Shim-Slot, die erst
+`servo_webview_shutdown` freigibt (einmal nach dem letzten `destroy`
+aufrufen). Dann erst läuft Servos Exit-Handshake (`Drop` des geteilten `Rc`
+mit Spin auf dem UI-Thread) und alle Threads enden **vor** `ExitProcess`;
+ohne den Aufruf blieben sie beim Beenden alive und blockierten die
+DLL-Abmeldung (Hängsleiche im Taskmanager). Das Beispiel zeigt das
+mit `ServoWebViewExample.exe --two` (zwei Views im `SplitContainer`); das
+`ServoWebViewControl` zählt die Handles und ruft den Shutdown selbst.
+
+## 2 · Umgebung und Fehlerbilder
+
+### TLS
+
+Vor der Servo-Initialisierung installiert der Shim den rustls-Crypto-Provider
+`aws_lc_rs` (`rustls::crypto::aws_lc_rs::default_provider().install_default()`),
+wie in `servo/components/servo/Cargo.toml` für Embedder beschrieben. Ohne Provider
+schlagen HTTPS-Requests fehl.
+
+Nicht über diesen Stapel laufen die Unteranfragen von GStreamers HLS-/DASH-
+Demuxern (`hlsdemux` holt die Variante-/Media-Playlists selbst): die gehen über
+glibs TLS-Module. Im GStreamer-SDK des Servo-Checkouts liegt das OpenSSL-Modul
+unter `lib\gio\modules`, wird aber nicht immer automatisch gefunden — ohne es
+melden https-Playlists „TLS/SSL support not available; install
+glib-networking“. Das Beispiel zeigt deshalb per `GIO_MODULE_DIR` auf dieses
+Verzeichnis; ein Host, der natives HLS über https nutzt, sollte das ebenso
+tun. Der Hauptmedienstrom ist davon nicht betroffen (er läuft über
+Servos Netzstapel via `servosrc://`).
+
+### Bekannte Begleitumstände (nicht-fatal)
+
+- `Missing optimized shader source` (WebRender): Shader laufen unoptimiert →
+  Performance, kein Funktionsverlust.
+- `couldn't open ...localstorage.json` (beim ersten Start ist der Store noch leer).
+- GStreamer meldet `ErrorLoadingPlugins` und fällt auf eine Minimal-Init zurück, wenn
+  `GST_PLUGIN_PATH` nicht zeigt. Die Beispiel-App setzt `PATH`, `GST_PLUGIN_PATH`,
+  `GST_REGISTRY` und `GIO_MODULE_DIR` selbst; ein Host ohne diese Variablen verliert
+  nur Video/Audio.
+
+## 3 · Darstellung, Eingabe und Host-Controls
+
+### Pump-Takt (adaptiv)
+
+Der Shim hat keinen vsync — `spin_event_loop` braucht Aufrufe von außen, aber
+gemalt wird ohnehin nur bei neuem Frame (`notify_new_frame_ready`). Starr 60 Hz
+zu pumpen ist daher verschenkte CPU. Servo meldet über
+`WebViewDelegate::notify_animating_changed`, ob die Seite gerade animiert
+(CSS-Animationen, `requestAnimationFrame`, Videos); der Shim puffert das Flag
+und gibt es mit `servo_webview_animating` billig lesbar zurück.
+
+Das Beispiel fährt den Timer dadurch adaptiv: **16 ms** solange die Seite
+animiert oder kürzlich Eingabe kam (Nachlauf 1 s, damit Navigation und
+Eingaben reaktionsschnell bleiben), sonst **60 ms**. Im Idle mißt der Rauchtest
+~1 % Kerndruck statt ~8 % (CSS-Animation an/aus); die Animation selbst bleibt
+mit 16 ms flüssig.
+
+### Scrollbars
 
 Servo malt selbst **keine** Scrollbars (Upstream: „Servo does not yet support
 scrollbars“) und liefert den Scroll-Zustand nicht über die API. Der Shim fragt
@@ -110,7 +186,7 @@ Diagnostik gibt der Shim auf `stderr` aus (Panic-Hook, Fehlermeldungen); Servos 
 Logs aktiviert der erste `create`-Aufruf via `setup_logging()`. Logstufe über
 `RUST_LOG` (z. B. `warn`).
 
-## Mauszeiger (Hover-Cursor)
+### Mauszeiger (Hover-Cursor)
 
 Welcher Mauszeiger über dem Inhalt passt, ermittelt Servo selbst (Treffer-Test
 in `set_cursor` der Seite) und meldet Änderungen über
@@ -135,22 +211,28 @@ Updates prüfen!): `0` None, `1` Default, `2` Pointer/Hand, `3` ContextMenu,
 `27` NsResize, `28` NeswResize, `29` NwseResize, `30` ColResize, `31` RowResize,
 `32` AllScroll, `33` ZoomIn, `34` ZoomOut.
 
-## Pump-Takt (adaptiv)
+### Zoom (Seitenzoom)
 
-Der Shim hat keinen vsync — `spin_event_loop` braucht Aufrufe von außen, aber
-gemalt wird ohnehin nur bei neuem Frame (`notify_new_frame_ready`). Starr 60 Hz
-zu pumpen ist daher verschenkte CPU. Servo meldet über
-`WebViewDelegate::notify_animating_changed`, ob die Seite gerade animiert
-(CSS-Animationen, `requestAnimationFrame`, Videos); der Shim puffert das Flag
-und gibt es mit `servo_webview_animating` billig lesbar zurück.
+`WebView::set_page_zoom` ist die API der Wahl für Tastatur-Zoom (Layout ändert
+sich, `devicePixelRatio` folgt; Pinch-Zoom wäre die rein visuelle Variante).
+Servo klemmt intern auf 0.1..10.0; der Shim gibt den geltenden Wert zurück
+(`servo_webview_zoom`/`servo_webview_set_zoom`). Der neue Frame erscheint mit
+dem nächsten `pump`.
 
-Das Beispiel fährt den Timer dadurch adaptiv: **16 ms** solange die Seite
-animiert oder kürzlich Eingabe kam (Nachlauf 1 s, damit Navigation und
-Eingaben reaktionsschnell bleiben), sonst **60 ms**. Im Idle mißt der Rauchtest
-~1 % Kerndruck statt ~8 % (CSS-Animation an/aus); die Animation selbst bleibt
-mit 16 ms flüssig.
+Das Beispiel belegt `Strg`+`+`/`-`/`0` (beide Varianten: `Oemplus`/`OemMinus`
+und Ziffernblock `Add`/`Subtract`) sowie **Strg+Mausrad** (eine Stufe pro
+Raste, das Rad erreicht die Seite dann nicht — sonst gäbe es Zoom *und*
+Scrollen): das Control führt eine Stufenleiter
+`1.2^n` (Firefox-Schritt), setzt den Sollwert absolut — so addiert sich kein
+Rundungsfehler aus `×1.2`/`÷1.2` — und synchronisiert `n` aus dem von Servo
+gemeldeten Wert. Die Tasten werden **verbraucht** (kein `notify_key` an die
+Seite, wie im Browser). Menü-Einträge kann der Host über die öffentlichen
+`ZoomIn/Out/Reset`-Methoden selbst bauen; Pinch (`InputEvent::Gesture`) ist
+nicht gebridgt; der Zoom gilt pro WebView und überlebt
+Navigationen — wer „pro Seite 100 %“ will, setzt in seiner
+`load_url`-Stelle `set_zoom(1.0)`.
 
-## Tastatur: Wiederholung und IME
+### Tastatur: Wiederholung und IME
 
 Reine Zeichen kommen als `ImeEvent::Commit` (über `notify_text_input`),
 Sondertasten als `KeyboardEvent` aus der VK-Tabelle (`notify_key`). Das
@@ -169,7 +251,118 @@ Komposition läuft, lässt der Host `OnKeyPress` für Servo ruhen.
 Grenze: Ohne installierte fernöstliche IME ist der Pfad nur statisch geprüft;
 normales Tippen inkl. Umlaute und der Repeat-Pfad sind im Rauchtest abgedeckt.
 
-## Vollbild
+### Kontextmenü (Rechtsklick)
+
+Servo entscheidet pro Treffer-Test, ob die Seite das `contextmenu`-Event selbst
+behandelt; sonst erzeugt sie einen `EmbedderControlRequest::ContextMenu` mit
+fertiger Eintragsliste (Cut/Copy/Paste/Select All, Zurück/Vor/Neu laden,
+Link-/Bild-Spezialfälle). Der Shim reicht sie im `pump`-Aufruf (UI-Thread!) als
+Array von `ServoContextMenuItem { action_id, is_separator, is_enabled, title }`
+an den registrierten Callback weiter; `title` ist **nur während des Callbacks**
+gültig (kopieren!). `x`/`y` = Ankerpunkt in physischen Pixels, WebView-relativ.
+`count == 0` signalisiert „Servo hat das Menü selbst beendet“ (z. B. Navigation)
+— der Host schließt dann nur sein Popup. Auswahl beantwortet der Host mit
+`context_menu_select(index)`, Abbruch mit `-1`; die Aktion führt Servo
+selbst aus (Clipboard über `DefaultClipboardDelegate`/arboard). „In neuem
+WebView öffnen“-Einträge lösen bei Auswahl Servos Fenster-Anfrage aus (siehe
+„Neues Fenster“).
+Ohne registrierten Callback antwortet der Shim automatisch mit dismiss.
+
+Das Beispiel (`ServoWebViewControl.cs`) zeigt die Umsetzung als moduslose
+`ContextMenuStrip`; sie wird per `BeginInvoke` **hinter** den laufenden
+Maus-Event geschoben, damit das Rechtsklick-Mouse-Up nicht ins offene Menü
+fällt, und nach dem `Show` an die Innenseite des Gastfensters geklemmt (Servos
+Anker kann sonst über Scrollbar/Controlrand hinausragen). Die Overlay-Scrollbars
+des Controls bleiben dabei einfach sichtbare Kindfenster: Das Popup ist ein eigenes
+Top-Level-Fenster und überdeckt sie nur, wo es sie überdeckt.
+
+### Embedder-Controls: Dropdown, Tooltip, Dialog
+
+Servo meldet „Host-Controls" (`EmbedderControl`) über das Delegate; der Shim
+übersetzt sie in drei Callbacks, die **synchron aus dem `pump`-Aufruf** (UI-Thread)
+feuern, und puffert jedes offene Control in einer Registry, bis der Host
+antwortet. Ein Control, das der Host nicht beantwortet, wird beim Verwerfen
+(Server-Shutdown, Navigation) automatisch mit „Abbruch/unverändert" beantwortet.
+
+- **Dropdown (`<select>`)** — `SelectCallback(userData, control_id, options,
+  count, allow_multiple, x, y, w, h)`: `options` zeigt auf ein Array
+  `ServoSelectOption { option_id, label (UTF-8), selected, enabled, group }`,
+  gültig nur während des Callbacks. Optgroup-Köpfe kommen als nicht-wählbare
+  Einträge (`option_id = u32::MAX`) in flacher Reihenfolge. Das Rechteck ist das
+  Element in Geräte-Pixeln relativ zum WebView-Client. Antwort:
+  `servo_webview_select_response` — das `commit`-Flag trennt „Abbruch"
+  (`commit = 0`, Auswahl unverändert) von „leere Auswahl bestätigen".
+- **Tooltip** — `TooltipCallback(userData, control_id, text)`: `text` = UTF-8
+  oder `NULL` = Tooltip schließen. Servo liefert **kein Ankerrechteck**, der
+  Host positioniert am Cursor. Grenze: Servo bridgt aktuell nur Alt-Texte von
+  `<img>`-Elementen — das `title`-Attribut löst keinen Callback aus (upstream).
+- **Dialoge (`alert`/`confirm`/`prompt`)** — `DialogCallback(userData,
+  control_id, kind, message, default)`, `kind`: 0/1/2; Strings nur während des
+  Callbacks gültig. Antwort über `servo_webview_dialog_response` — dieser
+  Kanal läuft **nicht** über den `pump`, weil der Host den Dialog modal zeigt
+  und der Pump währenddessen pausiert (im Beispiel via `_modalDepth`).
+- **ColorPicker, FilePicker, IME** werden bewusst nicht durchgereicht: Die
+  Registry beantwortet sie beim Drop mit Abbruch. Vollbild und neue Fenster
+  haben eigene Abschnitte („Vollbild", „Neues Fenster").
+
+Zwei WinForms-Besonderheiten trägt das Beispiel in sich: Der Pump pausiert
+während `ShowDialog` (sonst ruft ein Callback in den geschlossenen Dialog
+zurück), und `WM_SETFOCUS`/`WM_KILLFOCUS` melden Fokuswechsel nur bei echten
+Übergängen an Servo — sonst schließt ein Fokus-Step das eben geöffnete
+Dropdown (Workaround für servo/servo#50239, das sich dort über einen
+Zweit-Klick öffnet).
+
+## 4 · Seitenereignisse und Fenster
+
+### Link-Hover (Status-Text)
+
+Bewegt sich die Maus über einen Link, meldet Servo das Ziel als **Status-Text**
+(`EmbedderMsg::Status`, `WebViewDelegate::notify_status_text_changed`) — wie bei
+klassischen Browsern in der Statusleiste; verlässt der Zeiger den Link, kommt
+`None`. Der Shim reicht das 1:1 an den registrierten
+`ServoStatusCallback(user_data, status)` weiter, **synchron während `pump`**
+(UI-Thread); `status` ist null-terminiertes UTF-8 und nur während des Callbacks
+gültig (kopieren), `NULL` = „kein Link mehr überfahren“. Ohne registrierten
+Callback fällt der Hinweis unter den Tisch.
+
+Das Beispiel zeigt zwei Verwendungen: den Callback als .NET-Event
+`ServoWebViewControl.LinkHovered` (`Action<string?>`, null beim Verlassen) und,
+als Beispiel-Abnehmer im dünnen Host-Formular, den Fenstertitel, der beim Hover
+die Link-URL anhängt
+(`_baseTitle` + `" - " + url`). Eine Statusleiste (`StatusStrip`) wäre die
+alternativ übliche Stelle. Der Callback wird vor `servo_webview_destroy` mit
+`NULL` abgemeldet; der Host-Handler ruft aus dem Callback-Stack heraus nur
+asynchron (`BeginInvoke`) zurück in die Fensterverwaltung.
+
+Hinweis: Auch `window.status` (JS) läuft über denselben Kanal; Seiten, die
+davon Gebrauch machen, erscheinen im Event ebenfalls.
+
+### Seiten-Metadaten (URL/Titel/Ladestatus) + close/crash
+
+Zwei weitere Delegate-Brücken, Muster wie beim Status-Text: Der Shim puffert den
+letzten Stand und ruft den registrierten Callback **synchron während `pump`**
+(UI-Thread); Strings sind null-terminiertes UTF-8 und nur während des Callbacks
+gültig (kopieren).
+
+- `ServoPageInfoCallback(user_data, url, title, load_status)` feuert bei jeder
+  Änderung von `notify_url_changed`, `notify_page_title_changed` oder
+  `notify_load_status_changed` mit dem **Gesamtstand** (`title` = `NULL` bei
+  „kein Titel“; `load_status`: 0 Started, 1 HeadParsed, 2 Complete, 3 Stopped).
+  Die URL kann der Host also als Adressleisten-Wert nachziehen, ohne selbst zu
+  navigieren.
+- `ServoCloseCallback(user_data, reason)` bündelt `notify_closed`
+  (`window.close()`, `reason = NULL`) und `notify_crashed` (Inhalts-Prozess
+  tot, `reason` = Meldung). Der Host soll daraufhin `servo_webview_destroy`
+  aufrufen — von selbst baut der Shim nichts ab.
+
+Das Beispiel spiegelt beides in `ServoWebViewControl`: Events `PageInfoChanged`
+(Args mit `Url`/`Title`/`LoadStatus`; die `Url`-Property wird daraus nur
+nachgezogen, der Setter navigiert wie gehabt), `PageClosed(reason)` sowie die
+Property `IsLoading`; `MainForm` zeigt den Seitentitel im Fenstertitel (Hover-
+URL hat Vorrang) und schließt bei `PageClosed` das Fenster. Beide Callbacks
+werden vor `servo_webview_destroy` mit `NULL` abgemeldet.
+
+### Vollbild
 
 Ruft eine Seite `requestFullscreen()` auf (oder verlässt das Vollbild per
 `document.exitFullscreen()`), meldet Servo das über
@@ -187,7 +380,7 @@ das löst auf der Seite das normale `fullscreenchange`-Event und dem Host-
 Callback `false` aus. Das Control stellt beim Verlassen (auch beim Abbau im
 Vollbild) exakt den vorigen Fensterzustand wieder her.
 
-## Neues Fenster (`window.open`, `target=_blank`)
+### Neues Fenster (`window.open`, `target=_blank`)
 
 Will die Seite ein neues Fenster öffnen (JS `window.open` oder ein
 `target=_blank`-Link), ruft Servo `WebViewDelegate::request_create_new` mit
@@ -219,7 +412,89 @@ unterdrückt das Fenster, und ohne Abonnenten öffnet das Control selbst ein
 Standard-Popup (eigenes `Form` mit eigenem `ServoWebViewControl`, Größe ~80 %
 des Elternformulars, Titel folgt dem Kind, `window.close` schließt es).
 
-## WebGPU
+## 5 · JavaScript und Inspektion
+
+### JS-Auswertung und Message-Kanal
+
+**JS-Auswertung (P11).** `servo_webview_evaluate_js` lässt einen Script-Text
+im Realm des aktiven Dokuments auswerten (Servo:
+`WebView::evaluate_javascript`); das Ergebnis erreicht den Host
+**genau einmal** in einem späteren `pump` über den mit
+`servo_webview_set_eval_callback` registrierten Callback. Der JSON-Payload
+(UTF-8, nur während des Callbacks gültig) hat zwei Formen:
+
+```
+Erfolg:  {"ok":true,"undefined":bool,"value":…}
+Fehler:  {"ok":false,"kind":"document-not-found|compilation|evaluation|
+          internal|webview-not-ready|serialization","message":…
+          [,"filename":…,"line":…,"column":…,"stack":…]}
+```
+
+`value` serialisiert Servos `JSValue` WebDriver-artig: Primitive/Arrays/
+Objekte als JSON, DOM-Knoten und Funktionen nur als Platzhalter
+(`{"node":"…","reference":"…"}`), nicht-endlliche Zahlen als `null`.
+Läuft während der Auswertung eine Navigation los, meldet der Callback
+`webview-not-ready` (Konvention wie Servo selbst).
+
+**Message-Kanal (P12).** Servo hat keinen Host↔Seite-Kanal; der Shim baut
+ihn auf die Auswertung obendrauf. Bei `create` hängt der Shim ein
+festes Brückenskript an den `UserContentManager` **vor** `build()` —
+der Constellation-Snapshot der Skriptliste entsteht bei der Pipeline-Anlage,
+nur so trifft die Brücke auch die Start-URL. Es definiert (idempotent) die
+WebView2-Fassade `window.chrome.webview`: `postMessage(obj)` und
+`postMessageAsJson(text)` legen `{"v":nachricht}` in eine Queue, `__drain()`
+liefert sie als JSON-Text eines Arrays; `addEventListener("message", fn)`
+nimmt Host-Nachrichten entgegen, `__hostMessage(json)` stellt den Umschlag
+als Event zu.
+
+- Host→Seite: der Host ruft `__hostMessage` über `evaluate_js` auf.
+- Seite→Host: der Host pollt `__drain()` im Pump-Takt (Latenz = ein Tick;
+  Stau nur, solange der Pump steht, z. B. in modalen Dialogen).
+- Transport ist **JSON**, kein strukturiertes Klonen: Funktionen/undefined
+  fallen weg, Datum wird String; iframes bekommen die Fassade ebenfalls,
+  ohne Frame-Kennung in den Messages.
+- `servo_webview_add_user_script`/`remove_user_script` tragen eigene
+  Skripte nach; sie wirken (wie bei WebView2) erst ab der nächsten
+  Navigation.
+
+### Mini-DevTools (P13)
+
+Servo hat keine DevTools-Oberfläche und kein CDP; die Bibliothek liefert
+deshalb `ServoDevTools` — ein Mini-DevTools-Fenster **ohne neuen Shim-ABI**,
+komplett auf Evaluation (P11) und Message-Kanal (P12) aufgebaut.
+
+```csharp
+// Beispiel: Taste ans Panel binden (im Control selbst steckt nur das Event)
+webView.DevToolsRequested += () => ServoDevTools.Toggle(webView);
+```
+
+- **Anzeige:** ein eigenes `Form` mit einem zweiten `ServoWebViewControl`,
+  das eine eingebettete Inspect-Seite (`data:text/html;base64,…`, als
+  `EmbeddedResource` in der DLL) lädt. Pro Ziel-Control existiert höchstens
+  ein Panel; `Open`/`Toggle`/`Close` sind statisch bzw. am Panel.
+- **Konsole:** beim Anhängen registriert das Panel ein UserScript-Hook
+  (`AddUserScript`) und injiziert denselben Hook sofort per Evaluation ins
+  offene Dokument (Idempotenz-Flag). Der Hook fängt `console.log/info/warn/
+  error/debug`, `window.onerror` und `unhandledrejection` und schickt
+  `{devtools:"log",level,args,url}` über `chrome.webview.postMessage`; das
+  Panel leitet jeden Umschlag mit `devtools`-Eigenschaft als `{ev:…}` an
+  seine Seite weiter. Einträge aus iframes werden nach `window.top`
+  weitergereicht, soweit prozessintern erreichbar.
+- **Protokoll Seite↔Host:** Seite→Host `{cmd:"ready"|"eval"|"reload"}`,
+  Host→Seite `{ev:"hello",url,title}`, `{ev:"eval",id,result}` (P11-Payload
+  unverändert) und die Log-Umschläge; Reload ist eine Evaluation von
+  `location.reload()`. Vor der `ready`-Meldung puffert das Panel bis zu 200
+  Einträge. Schließt das Ziel (close/crash), zeigt das Panel einen Hinweis.
+- **Grenzen:** Konsole beginnt erst mit dem Anhängen (keine Historie davor),
+  kein Netzwerk-/CSS-Panel, DOM nur als String-Snapshot (kein
+  Knotenbaum-Inspect — DOM-Knoten/Funktionen bleiben P11-Platzhalter),
+  Einträge aus prozessfremden Frames können verloren gehen, und die Latenz
+  beträgt ~ zwei Pump-Ticks. Das Panel teilt sich die Servo-Instanz mit dem
+  Ziel (P8); ein hängendes Panel blockiert nicht das Ziel.
+
+## 6 · Featureschalter und Web-Kompatibilität
+
+### WebGPU
 
 Servo bringt WebGPU (`navigator.gpu`, Rechen- und Rendering-Aufrufe direkt auf
 die GPU) als `components/webgpu` auf wgpu-Basis mit, aber zweifach
@@ -241,7 +516,7 @@ Das WinForms-Control stellt den Schalter als statische Property
 `ServoWebViewControl.WebGpuEnabled` bereit (statisch, weil Servos Pref
 prozess-global ist); das Beispiel setzt sie über `SERVO_WEBGPU=1`.
 
-## Web-Kompatibilität (IndexedDB, `:has()`, IntersectionObserver)
+### Web-Kompatibilität (IndexedDB, `:has()`, IntersectionObserver)
 
 Wenn moderne Seiten bei Servo scheitern, liegt das meist nicht an fehlendem
 Code, sondern an Servos Freigabe-Schaltern: Die API ist implementiert, aber
@@ -417,7 +692,7 @@ bool/i64/u64/f64/String werden unterstützt — die eine Array-Pref
 funktioniert, bleibt Servos „experimentell“-Urteil: das ist ein Hebel zum
 Experimentieren, keine Kompatibilitätszusage.
 
-## MIME-Typ-Eingriff (Rohtext statt „Unknown content type")
+### MIME-Typ-Eingriff (Rohtext statt „Unknown content type")
 
 Servo klassifiziert gelieferte Content-Typen gegen eine feste Liste und kennt
 als **Text** nur `text/plain` und `text/vtt` (`components/shared/net/
@@ -492,7 +767,7 @@ die Cookie-Zeile der Originalanfrage mit, tauscht aber keinen Vorrat mit Servo
 als falsch umbenannt (Login-geschützte Rohtexte erscheinen also weiterhin als
 Servo-Fallbackseite, aber nicht kaputter).
 
-## Persistente Profile (`storage_directory`)
+### Persistente Profile (`storage_directory`)
 
 Servo sammelt **alles Persistent eines Laufs in einem Zielverzeichnis** —
 dem Profil: IndexedDB (unter `client-storage-v1\` als SQLite-Dateien pro
@@ -525,208 +800,9 @@ löscht niemand von selbst — Aufräumen ist Aufgabe des Hosts. Getestet:
 IndexedDB-Schreiben, **Prozessneustart**, Wert wieder gelesen; Cookies und
 HSTS Liste liegen danach ebenfalls im Profilord.
 
-## Mehrere WebViews pro Prozess
+## 7 · Die .NET-Hostbibliothek
 
-`servo_webview_create` ist mehrmals aufrufbar: Die Servo-Instanz selbst (Kern
-mit Constellation/Script-Thread) wird pro Prozess **genau einmal** gebaut und
-von allen Handles als `Rc`-Klon geteilt — ein zweites `ServoBuilder::build()`
-panics in Servos globalem `Opts`-OnceLock. Jedes Handle bringt seinen eigenen
-`WindowRenderingContext` (eigene GL-Contexte pro `HWND`) und seinen eigenen
-Delegate/Callbacks mit; Input, Rendering und Events laufen daher pro View
-unabhängig. `servo_webview_destroy` fährt nur das WebView herunter; der Kern
-hängt zusätzlich an einer Anker-Referenz im Shim-Slot, die erst
-`servo_webview_shutdown` freigibt (einmal nach dem letzten `destroy`
-aufrufen). Dann erst läuft Servos Exit-Handshake (`Drop` des geteilten `Rc`
-mit Spin auf dem UI-Thread) und alle Threads enden **vor** `ExitProcess`;
-ohne den Aufruf blieben sie beim Beenden alive und blockierten die
-DLL-Abmeldung (Hängsleiche im Taskmanager). Das Beispiel zeigt das
-mit `ServoWebViewExample.exe --two` (zwei Views im `SplitContainer`); das
-`ServoWebViewControl` zählt die Handles und ruft den Shutdown selbst.
-
-## Link-Hover (Status-Text)
-
-Bewegt sich die Maus über einen Link, meldet Servo das Ziel als **Status-Text**
-(`EmbedderMsg::Status`, `WebViewDelegate::notify_status_text_changed`) — wie bei
-klassischen Browsern in der Statusleiste; verlässt der Zeiger den Link, kommt
-`None`. Der Shim reicht das 1:1 an den registrierten
-`ServoStatusCallback(user_data, status)` weiter, **synchron während `pump`**
-(UI-Thread); `status` ist null-terminiertes UTF-8 und nur während des Callbacks
-gültig (kopieren), `NULL` = „kein Link mehr überfahren“. Ohne registrierten
-Callback fällt der Hinweis unter den Tisch.
-
-Das Beispiel zeigt zwei Verwendungen: den Callback als .NET-Event
-`ServoWebViewControl.LinkHovered` (`Action<string?>`, null beim Verlassen) und,
-als Beispiel-Abnehmer im dünnen Host-Formular, den Fenstertitel, der beim Hover
-die Link-URL anhängt
-(`_baseTitle` + `" - " + url`). Eine Statusleiste (`StatusStrip`) wäre die
-alternativ übliche Stelle. Der Callback wird vor `servo_webview_destroy` mit
-`NULL` abgemeldet; der Host-Handler ruft aus dem Callback-Stack heraus nur
-asynchron (`BeginInvoke`) zurück in die Fensterverwaltung.
-
-Hinweis: Auch `window.status` (JS) läuft über denselben Kanal; Seiten, die
-davon Gebrauch machen, erscheinen im Event ebenfalls.
-
-## Seiten-Metadaten (URL/Titel/Ladestatus) + close/crash
-
-Zwei weitere Delegate-Brücken, Muster wie beim Status-Text: Der Shim puffert den
-letzten Stand und ruft den registrierten Callback **synchron während `pump`**
-(UI-Thread); Strings sind null-terminiertes UTF-8 und nur während des Callbacks
-gültig (kopieren).
-
-- `ServoPageInfoCallback(user_data, url, title, load_status)` feuert bei jeder
-  Änderung von `notify_url_changed`, `notify_page_title_changed` oder
-  `notify_load_status_changed` mit dem **Gesamtstand** (`title` = `NULL` bei
-  „kein Titel“; `load_status`: 0 Started, 1 HeadParsed, 2 Complete, 3 Stopped).
-  Die URL kann der Host also als Adressleisten-Wert nachziehen, ohne selbst zu
-  navigieren.
-- `ServoCloseCallback(user_data, reason)` bündelt `notify_closed`
-  (`window.close()`, `reason = NULL`) und `notify_crashed` (Inhalts-Prozess
-  tot, `reason` = Meldung). Der Host soll daraufhin `servo_webview_destroy`
-  aufrufen — von selbst baut der Shim nichts ab.
-
-Das Beispiel spiegelt beides in `ServoWebViewControl`: Events `PageInfoChanged`
-(Args mit `Url`/`Title`/`LoadStatus`; die `Url`-Property wird daraus nur
-nachgezogen, der Setter navigiert wie gehabt), `PageClosed(reason)` sowie die
-Property `IsLoading`; `MainForm` zeigt den Seitentitel im Fenstertitel (Hover-
-URL hat Vorrang) und schließt bei `PageClosed` das Fenster. Beide Callbacks
-werden vor `servo_webview_destroy` mit `NULL` abgemeldet.
-
-## Zoom (Seitenzoom)
-
-`WebView::set_page_zoom` ist die API der Wahl für Tastatur-Zoom (Layout ändert
-sich, `devicePixelRatio` folgt; Pinch-Zoom wäre die rein visuelle Variante).
-Servo klemmt intern auf 0.1..10.0; der Shim gibt den geltenden Wert zurück
-(`servo_webview_zoom`/`servo_webview_set_zoom`). Der neue Frame erscheint mit
-dem nächsten `pump`.
-
-Das Beispiel belegt `Strg`+`+`/`-`/`0` (beide Varianten: `Oemplus`/`OemMinus`
-und Ziffernblock `Add`/`Subtract`) sowie **Strg+Mausrad** (eine Stufe pro
-Raste, das Rad erreicht die Seite dann nicht — sonst gäbe es Zoom *und*
-Scrollen): das Control führt eine Stufenleiter
-`1.2^n` (Firefox-Schritt), setzt den Sollwert absolut — so addiert sich kein
-Rundungsfehler aus `×1.2`/`÷1.2` — und synchronisiert `n` aus dem von Servo
-gemeldeten Wert. Die Tasten werden **verbraucht** (kein `notify_key` an die
-Seite, wie im Browser). Menü-Einträge kann der Host über die öffentlichen
-`ZoomIn/Out/Reset`-Methoden selbst bauen; Pinch (`InputEvent::Gesture`) ist
-nicht gebridgt; der Zoom gilt pro WebView und überlebt
-Navigationen — wer „pro Seite 100 %“ will, setzt in seiner
-`load_url`-Stelle `set_zoom(1.0)`.
-
-## Embedder-Controls: Dropdown, Tooltip, Dialog
-
-Servo meldet „Host-Controls" (`EmbedderControl`) über das Delegate; der Shim
-übersetzt sie in drei Callbacks, die **synchron aus dem `pump`-Aufruf** (UI-Thread)
-feuern, und puffert jedes offene Control in einer Registry, bis der Host
-antwortet. Ein Control, das der Host nicht beantwortet, wird beim Verwerfen
-(Server-Shutdown, Navigation) automatisch mit „Abbruch/unverändert" beantwortet.
-
-- **Dropdown (`<select>`)** — `SelectCallback(userData, control_id, options,
-  count, allow_multiple, x, y, w, h)`: `options` zeigt auf ein Array
-  `ServoSelectOption { option_id, label (UTF-8), selected, enabled, group }`,
-  gültig nur während des Callbacks. Optgroup-Köpfe kommen als nicht-wählbare
-  Einträge (`option_id = u32::MAX`) in flacher Reihenfolge. Das Rechteck ist das
-  Element in Geräte-Pixeln relativ zum WebView-Client. Antwort:
-  `servo_webview_select_response` — das `commit`-Flag trennt „Abbruch"
-  (`commit = 0`, Auswahl unverändert) von „leere Auswahl bestätigen".
-- **Tooltip** — `TooltipCallback(userData, control_id, text)`: `text` = UTF-8
-  oder `NULL` = Tooltip schließen. Servo liefert **kein Ankerrechteck**, der
-  Host positioniert am Cursor. Grenze: Servo bridgt aktuell nur Alt-Texte von
-  `<img>`-Elementen — das `title`-Attribut löst keinen Callback aus (upstream).
-- **Dialoge (`alert`/`confirm`/`prompt`)** — `DialogCallback(userData,
-  control_id, kind, message, default)`, `kind`: 0/1/2; Strings nur während des
-  Callbacks gültig. Antwort über `servo_webview_dialog_response` — dieser
-  Kanal läuft **nicht** über den `pump`, weil der Host den Dialog modal zeigt
-  und der Pump währenddessen pausiert (im Beispiel via `_modalDepth`).
-- **ColorPicker, FilePicker, IME** werden bewusst nicht durchgereicht: Die
-  Registry beantwortet sie beim Drop mit Abbruch. Vollbild und neue Fenster
-  haben eigene Abschnitte („Vollbild", „Neues Fenster").
-
-Zwei WinForms-Besonderheiten trägt das Beispiel in sich: Der Pump pausiert
-während `ShowDialog` (sonst ruft ein Callback in den geschlossenen Dialog
-zurück), und `WM_SETFOCUS`/`WM_KILLFOCUS` melden Fokuswechsel nur bei echten
-Übergängen an Servo — sonst schließt ein Fokus-Step das eben geöffnete
-Dropdown (Workaround für servo/servo#50239, das sich dort über einen
-Zweit-Klick öffnet).
-
-## JS-Auswertung und Message-Kanal
-
-**JS-Auswertung (P11).** `servo_webview_evaluate_js` lässt einen Script-Text
-im Realm des aktiven Dokuments auswerten (Servo:
-`WebView::evaluate_javascript`); das Ergebnis erreicht den Host
-**genau einmal** in einem späteren `pump` über den mit
-`servo_webview_set_eval_callback` registrierten Callback. Der JSON-Payload
-(UTF-8, nur während des Callbacks gültig) hat zwei Formen:
-
-```
-Erfolg:  {"ok":true,"undefined":bool,"value":…}
-Fehler:  {"ok":false,"kind":"document-not-found|compilation|evaluation|
-          internal|webview-not-ready|serialization","message":…
-          [,"filename":…,"line":…,"column":…,"stack":…]}
-```
-
-`value` serialisiert Servos `JSValue` WebDriver-artig: Primitive/Arrays/
-Objekte als JSON, DOM-Knoten und Funktionen nur als Platzhalter
-(`{"node":"…","reference":"…"}`), nicht-endlliche Zahlen als `null`.
-Läuft während der Auswertung eine Navigation los, meldet der Callback
-`webview-not-ready` (Konvention wie Servo selbst).
-
-**Message-Kanal (P12).** Servo hat keinen Host↔Seite-Kanal; der Shim baut
-ihn auf die Auswertung obendrauf. Bei `create` hängt der Shim ein
-festes Brückenskript an den `UserContentManager` **vor** `build()` —
-der Constellation-Snapshot der Skriptliste entsteht bei der Pipeline-Anlage,
-nur so trifft die Brücke auch die Start-URL. Es definiert (idempotent) die
-WebView2-Fassade `window.chrome.webview`: `postMessage(obj)` und
-`postMessageAsJson(text)` legen `{"v":nachricht}` in eine Queue, `__drain()`
-liefert sie als JSON-Text eines Arrays; `addEventListener("message", fn)`
-nimmt Host-Nachrichten entgegen, `__hostMessage(json)` stellt den Umschlag
-als Event zu.
-
-- Host→Seite: der Host ruft `__hostMessage` über `evaluate_js` auf.
-- Seite→Host: der Host pollt `__drain()` im Pump-Takt (Latenz = ein Tick;
-  Stau nur, solange der Pump steht, z. B. in modalen Dialogen).
-- Transport ist **JSON**, kein strukturiertes Klonen: Funktionen/undefined
-  fallen weg, Datum wird String; iframes bekommen die Fassade ebenfalls,
-  ohne Frame-Kennung in den Messages.
-- `servo_webview_add_user_script`/`remove_user_script` tragen eigene
-  Skripte nach; sie wirken (wie bei WebView2) erst ab der nächsten
-  Navigation.
-
-## Mini-DevTools (P13)
-
-Servo hat keine DevTools-Oberfläche und kein CDP; die Bibliothek liefert
-deshalb `ServoDevTools` — ein Mini-DevTools-Fenster **ohne neuen Shim-ABI**,
-komplett auf Evaluation (P11) und Message-Kanal (P12) aufgebaut.
-
-```csharp
-// Beispiel: Taste ans Panel binden (im Control selbst steckt nur das Event)
-webView.DevToolsRequested += () => ServoDevTools.Toggle(webView);
-```
-
-- **Anzeige:** ein eigenes `Form` mit einem zweiten `ServoWebViewControl`,
-  das eine eingebettete Inspect-Seite (`data:text/html;base64,…`, als
-  `EmbeddedResource` in der DLL) lädt. Pro Ziel-Control existiert höchstens
-  ein Panel; `Open`/`Toggle`/`Close` sind statisch bzw. am Panel.
-- **Konsole:** beim Anhängen registriert das Panel ein UserScript-Hook
-  (`AddUserScript`) und injiziert denselben Hook sofort per Evaluation ins
-  offene Dokument (Idempotenz-Flag). Der Hook fängt `console.log/info/warn/
-  error/debug`, `window.onerror` und `unhandledrejection` und schickt
-  `{devtools:"log",level,args,url}` über `chrome.webview.postMessage`; das
-  Panel leitet jeden Umschlag mit `devtools`-Eigenschaft als `{ev:…}` an
-  seine Seite weiter. Einträge aus iframes werden nach `window.top`
-  weitergereicht, soweit prozessintern erreichbar.
-- **Protokoll Seite↔Host:** Seite→Host `{cmd:"ready"|"eval"|"reload"}`,
-  Host→Seite `{ev:"hello",url,title}`, `{ev:"eval",id,result}` (P11-Payload
-  unverändert) und die Log-Umschläge; Reload ist eine Evaluation von
-  `location.reload()`. Vor der `ready`-Meldung puffert das Panel bis zu 200
-  Einträge. Schließt das Ziel (close/crash), zeigt das Panel einen Hinweis.
-- **Grenzen:** Konsole beginnt erst mit dem Anhängen (keine Historie davor),
-  kein Netzwerk-/CSS-Panel, DOM nur als String-Snapshot (kein
-  Knotenbaum-Inspect — DOM-Knoten/Funktionen bleiben P11-Platzhalter),
-  Einträge aus prozessfremden Frames können verloren gehen, und die Latenz
-  beträgt ~ zwei Pump-Ticks. Das Panel teilt sich die Servo-Instanz mit dem
-  Ziel (P8); ein hängendes Panel blockiert nicht das Ziel.
-
-## Beispiel-Host: `ServoWebViewControl` (UserControl)
+### Beispiel-Host: `ServoWebViewControl` (UserControl)
 
 
 Die ganze Host-Logik (Erzeugung, Pump, Resize/DPI, Eingabe, Scrollbars,
@@ -760,55 +836,3 @@ hängt aber an genau einem HWND, deshalb baut das Control sie in
 Handle-Untergang aufrufen. Tastatur und Zeiger erreichen das Control direkt
 (Fokus via `TabStop`/`Focus()`), `WM_VSCROLL` der Overlay-Scrollbars kommt als
 Kindfenster-Nachricht ebenfalls in seinem `WndProc` an.
-
-## Aufrufreihenfolge
-
-```
-Prozessstart: GStreamer-bin in PATH (falls Feature media-gstreamer; für
-             natives HLS über https zusätzlich GST_PLUGIN_PATH und
-             GIO_MODULE_DIR, siehe Abschnitt „TLS“)
-  -> servo_webview_create  (sobald das HWND des Gastfensters/Controls existiert;
-     Beispiel: ServoWebViewControl.OnHandleCreated)
-  -> pump in einer Schleife (Timer, vsync o. ä.)
-  -> Eingabe-/Geometrie-Events bei Bedarf
-  -> servo_webview_destroy (vor dem Schliessen des Fensters)
-   -> servo_webview_shutdown (nach dem letzten destroy, damit Servos Threads
-      vor ExitProcess enden)
-```
-
-## Warum die Start-URL über `create` läuft
-
-`WebViewBuilder::build()` schickt `NewWebView` asynchron an die Constellation.
-Ein unmittelbar danach followinges `load_url()` kann dort landen, **bevor** der
-Browsing-Context registriert ist, und wird verworfen
-(`WARN LoadUrl for unknown browsing context`) — die Seite bleibt weiß.
-Die URL im Builder wird dagegen als Teil derselben `NewWebView`-Nachricht
-übergeben und ist damit race-frei. `load_url()` für spätere Navigationen ist
-davon nicht betroffen.
-
-## TLS
-
-Vor der Servo-Initialisierung installiert der Shim den rustls-Crypto-Provider
-`aws_lc_rs` (`rustls::crypto::aws_lc_rs::default_provider().install_default()`),
-wie in `servo/components/servo/Cargo.toml` für Embedder beschrieben. Ohne Provider
-schlagen HTTPS-Requests fehl.
-
-Nicht über diesen Stapel laufen die Unteranfragen von GStreamers HLS-/DASH-
-Demuxern (`hlsdemux` holt die Variante-/Media-Playlists selbst): die gehen über
-glibs TLS-Module. Im GStreamer-SDK des Servo-Checkouts liegt das OpenSSL-Modul
-unter `lib\gio\modules`, wird aber nicht immer automatisch gefunden — ohne es
-melden https-Playlists „TLS/SSL support not available; install
-glib-networking“. Das Beispiel zeigt deshalb per `GIO_MODULE_DIR` auf dieses
-Verzeichnis; ein Host, der natives HLS über https nutzt, sollte das ebenso
-tun. Der Hauptmedienstrom ist davon nicht betroffen (er läuft über
-Servos Netzstapel via `servosrc://`).
-
-## Bekannte Begleitumstände (nicht-fatal)
-
-- `Missing optimized shader source` (WebRender): Shader laufen unoptimiert →
-  Performance, kein Funktionsverlust.
-- `couldn't open ...localstorage.json` (beim ersten Start ist der Store noch leer).
-- GStreamer meldet `ErrorLoadingPlugins` und fällt auf eine Minimal-Init zurück, wenn
-  `GST_PLUGIN_PATH` nicht zeigt. Die Beispiel-App setzt `PATH`, `GST_PLUGIN_PATH`,
-  `GST_REGISTRY` und `GIO_MODULE_DIR` selbst; ein Host ohne diese Variablen verliert
-  nur Video/Audio.
