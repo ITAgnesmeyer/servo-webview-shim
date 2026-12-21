@@ -1,6 +1,11 @@
-# P9 — CI 🟨 (Repo-Seite vorbereitet; `ci.yml` bewusst noch nicht)
+# P9 — CI ⏸ (langfristig zurückgestellt; Repo-Seite vorbereitet)
 
 > Übersicht und Legende: [plans.md](../plans.md)
+
+> **Zurückstellung (21.12.2026):** Auf Wunsch langfristig ⏸ — Erstellung von
+> `ci.yml` und Anbindung erst nach **manueller Freigabe**, wenn die
+> grundlegenden Punkte (offene Pläne P27/P28/P31, Checkout-Stand) abgearbeitet
+> sind. Der vorbereitete Stand bleibt unverändert gültig.
 
 - war „ready, untested" mit `.github/workflows/ci.yml` (Windows-Job:
   Servo-Checkout auf Pin via Junction, `target/`-Cache, `build.ps1`,

@@ -129,7 +129,8 @@ Prozess (geteilte Servo-Instanz).
 
 **Versionierung:** `rust/rust-toolchain.toml` muss zur Toolchain des Servo-Checkouts
 passen, sonst können dessen Artefakte nicht wiederverwendet werden und der Build
-braucht sehr lange (bzw. schlägt fehl). Getestet mit Servo `main@5ea3cfe82a7`
+braucht sehr lange (bzw. schlägt fehl). Getestet mit Servo `main@1884f3b2cd8`
+(482d1b148b1 + 84 Commits, Stand 21.12.2026; s. P27/P37)
 und Rust `1.99.1`; `rust/Cargo.lock` ist auf die in Servo verwendete
 Abhängigkeitsauflösung gehalten.
 
@@ -174,7 +175,10 @@ dokumentierte Restgrenze; der Status (✅/🟨/⬜) steht in der Tabelle von
 Die gröbsten Restgrenzen auf einen Blick:
 
 - **MediaSource (DASH/HLS-Player) fehlt im Servo-Kern** (upstream
-  servo/servo#22416, offen) – MSE-Player starten gar nicht; milde Auswege:
+  servo/servo#22416, offen — seit 11/2026 wieder aktiv: zugewiesen mit
+  Milestone, Prototyp-PRs geschlossen, nichts gemergt; Details in
+  [P25-Nachlese](docs/plans/p25-videos-zdf-mse.md)) – MSE-Player starten
+  gar nicht; milde Auswege:
   HLS-Workaround `HlsPlaylistFixEnabled` (`SERVO_HLS_FIX=1`, aus) und
   ZDF-Fallback `ZdfHlsFallbackEnabled` (`SERVO_ZDF_HLS=1`, aus)
   ([P25](docs/plans/p25-videos-zdf-mse.md), [P26](docs/plans/p26-zdf-hls-fallback.md)).
@@ -207,9 +211,12 @@ Die gröbsten Restgrenzen auf einen Blick:
   FilePicker und IME-Panel werden bewusst abgebrochen
   ([P3](docs/plans/p3-bridge-embedder-controls.md)).
 - **`window.open`-Anfragen** kommen URL- und typlos an (beides folgt später
-  über die Kind-Events), Größenangaben sind nicht durchgereicht
-  ([P14](docs/plans/p14-neues-fenster.md)); Pinch-Gesten sind nicht gebridgt,
-  Tastatur-/Rad-Zoom schon ([P2](docs/plans/p2-zoom-per-strg-wheel.md)).
+  über die Kind-Events); Popup-Größen meldet der Kern inzwischen in
+  `CreateNewWebViewRequest`, der Shim bridgt sie nicht
+  ([P14](docs/plans/p14-neues-fenster.md)); eine Pinch-Brücke fehlt (die
+  Ereignis-Variante entfernte der Kern in `91d61433b`, API
+  `WebView::adjust_pinch_zoom` wäre ein Hebel, s. P37), Tastatur-/Rad-Zoom
+  schon ([P2](docs/plans/p2-zoom-per-strg-wheel.md)).
 - **Eine laufende Fahrt abbrechen** kann der Host nicht (kernseitig gibt es
   kein `stop_load`) — absagen lässt sich nur *vor* der Fahrt über das
   abbrechbare `NavigationStarting`-Event; seitean existiert `window.stop()`
@@ -248,8 +255,10 @@ Die gröbsten Restgrenzen auf einen Blick:
   dem Start nur für neue Dokumente (Neuladen;
   [P17](docs/plans/p17-generischer-pref-schalter.md)).
 - **CI** ([P9](docs/plans/p9-ci.md)) und **NuGet-Paket**
-  ([P10](docs/plans/p10-steuerung-nuget.md)) sind als 🟨 dokumentiert: Repo ist
-  submodule-seitig selbstgenügsam, die Workflow-Datei fehlt bewusst noch.
+  ([P10](docs/plans/p10-steuerung-nuget.md)) sind als ⏸ zurückgestellt: Repo ist
+  submodule-seitig selbstgenügsam; beide werden langfristig nicht bearbeitet
+  und nur nach **manueller Freigabe** reaktiviert, wenn die grundlegenden
+  Punkte (P27/P28/P31) abgearbeitet sind.
 
 ## Lizenz
 

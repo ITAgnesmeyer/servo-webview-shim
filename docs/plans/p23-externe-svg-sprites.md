@@ -120,6 +120,12 @@
   Erzeugung (UCM-Snapshot). usvg-Fallback `ImageLoadersFailed` zählt zu den
   Grenzen — eine eigene Raster-Routine ist bewusst nicht gebaut (Wartungs-
   last). Chromium löst externe `<use>` nativ auf, Gecko ebenso.
+- **Nachzug 21.12.2026 (P37, Kern `1884f3b2cd8`):** SVG-Pfade (`components/svg`,
+  `script/dom/svg`) sind seit `482d1b148b1` **unverändert**; `svguseelement.rs`
+  enthält nach wie vor keine `href`-Auflösung (Referenzen löst allein
+  `process_use_elements` im `<svg>`-Element, gleichdokument-intern). Die Grenze
+  hält — an der Strategie (Polyfill an, Restfälle dokumentiert) ändert sich
+  nichts.
 - **Doku:** README (Schalter + Grenze auf „umgesetzt“), `docs/embedding.md`
   (Export-Tabelle + Abschnitt „Web-Kompatibilität“; dabei fehlende Zeile zu
   `set_svg_properties` aus P20 nachgetragen).

@@ -6,6 +6,18 @@ der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
 
 ## 21.12.2026
 
+- **P37 — Grenzen nachziehen (✅, rein dokumentarisch):** Alle „Bekannten
+  Grenzen“ gegen Kern `1884f3b2cd8`, rustdoc (`doc.servo.org`, Crate 0.9.0)
+  und die Issues #22416/#50239 geprüft (alles lesend, keine Upstream-Kontakte):
+  **13 von 15 Kern-Grenzen halten**, `window.open` ist teilweise überholt
+  (Popup-Größe meldet der Kern jetzt in `CreateNewWebViewRequest`), Pinch hat
+  einen neuen Kern-Hebel (`WebView::adjust_pinch_zoom`, Shim-Lücke).
+  Nebenbefunde: Crate-Fassung 0.9.0, Servo-wgpu-Fork (mit cswgpu), ein neuer
+  Schalter `layout.css.math-properties.enabled`
+  (zu P28s Aufzählung), Delta-Check ohne Media-/SVG-/Clipboard-Änderungen.
+  README/P14/P23/P25/P27/P28/P35/`embedding03` nachgezogen; P27 mit
+  dokumentarischem ✅ abgeschlossen.
+
 - **P36 — Profil-/TLS-Ergänzungen (✅):** drei `Opts`-Nachbarn von P18
   exponiert: `servo_webview_set_cache_dir` (HTTP-Disk-Cache nach
   `cache.sqlite3`, braucht die Pref `network_http_disk_cache_enabled`),

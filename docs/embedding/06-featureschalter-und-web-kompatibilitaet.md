@@ -298,7 +298,7 @@ Windows-Zwischenablage (`R:P35`).
 
 Grenzen: Die Spec-Berechtigungsprüfung (Schritte „check clipboard read/write
 permission“) ist im Kern als TODO angelegt (`components/script/dom/clipboard/
-clipboard.rs:110/138`) — die API hängt aktuell **allein an der Pref**. Sollte
+clipboard.rs:110/137`) — die API hängt aktuell **allein an der Pref**. Sollte
 der Kern sie nachrüsten, läuft sie über `request_permission`
 (`webview_delegate.rs:1049`), das der Shim nicht beantwortet (Default: Deny);
 nachrüstbar auf der Delegate-Basis von P30 ([P35](../plans/p35-async-clipboard-pref.md)).

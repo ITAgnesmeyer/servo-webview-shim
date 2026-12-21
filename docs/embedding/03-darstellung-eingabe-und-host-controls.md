@@ -93,8 +93,11 @@ Scrollen): das Control führt eine Stufenleiter
 Rundungsfehler aus `×1.2`/`÷1.2` — und synchronisiert `n` aus dem von Servo
 gemeldeten Wert. Die Tasten werden **verbraucht** (kein `notify_key` an die
 Seite, wie im Browser). Menü-Einträge kann der Host über die öffentlichen
-`ZoomIn/Out/Reset`-Methoden selbst bauen; Pinch (`InputEvent::Gesture`) ist
-nicht gebridgt; der Zoom gilt pro WebView und überlebt
+`ZoomIn/Out/Reset`-Methoden selbst bauen; für Pinch gab es früher die
+Ereignis-Variante `InputEvent::Gesture` (in `91d61433b` entfernt, nie
+gebridgt) — rein visuelles Kneif-Zoomen bietet der Kern seit dem aktuellen
+Checkout als API `WebView::adjust_pinch_zoom(delta, zentrum)` an (eine
+Shim-Brücke wäre möglich, ist offen); der Zoom gilt pro WebView und überlebt
 Navigationen — wer „pro Seite 100 %“ will, setzt in seiner
 `load_url`-Stelle `set_zoom(1.0)`.
 

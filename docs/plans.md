@@ -5,7 +5,8 @@ ein Dokument `pXX-…md`); diese Datei führt nur noch den Status. Stand:
 jeweils aktuell gehalten; ✅-Einträge nennen den umsetzenden Commit im
 Dokument.
 
-Legende: ⬜ geplant · 🟨 in Arbeit · ✅ fertig · ⛔ nicht umsetzbar (Begründung im Dokument)
+Legende: ⬜ geplant · 🟨 in Arbeit · ✅ fertig · ⛔ nicht umsetzbar (Begründung im Dokument) ·
+⏸ zurückgestellt (langfristig; Reaktivierung nur nach manueller Freigabe)
 
 | Plan | Thema | Status | Dokument |
 |------|-------|--------|----------|
@@ -17,8 +18,8 @@ Legende: ⬜ geplant · 🟨 in Arbeit · ✅ fertig · ⛔ nicht umsetzbar (Beg
 | P6 | Vollbild (`notify_fullscreen_state_changed`) | ✅ | [p6-vollbild.md](plans/p6-vollbild.md) |
 | P7 | `window.open` / `request_create_new` | ✅ | [p7-window-open.md](plans/p7-window-open.md) |
 | P8 | Multi-WebView pro Prozess (getestet statt „ungetestet“) | ✅ | [p8-multi-webview-prozess.md](plans/p8-multi-webview-prozess.md) |
-| P9 | CI | 🟨 (Repo-Seite vorbereitet; `ci.yml` bewusst noch nicht) | [p9-ci.md](plans/p9-ci.md) |
-| P10 | ServoWebViewControl als eigenes Projekt → NuGet-Paket | 🟨 (Aufteilung erfolgt, NuGet-Schritte offen) | [p10-steuerung-nuget.md](plans/p10-steuerung-nuget.md) |
+| P9 | CI | ⏸ zurückgestellt (Repo-Seite vorbereitet; Reaktivierung nur nach manueller Freigabe, wenn die grundlegenden Punkte abgearbeitet sind) | [p9-ci.md](plans/p9-ci.md) |
+| P10 | ServoWebViewControl als eigenes Projekt → NuGet-Paket | ⏸ zurückgestellt (Aufteilung erfolgt; Reaktivierung nur nach manueller Freigabe, wenn die grundlegenden Punkte abgearbeitet sind) | [p10-steuerung-nuget.md](plans/p10-steuerung-nuget.md) |
 | P11 | JavaScript aus dem Control auswerten | ✅ | [p11-javascript-auswerten.md](plans/p11-javascript-auswerten.md) |
 | P12 | Message-Kanal à la WebView2 (`chrome.webview`) | ✅ | [p12-message-kanal.md](plans/p12-message-kanal.md) |
 | P13 | Mini-DevTools im Control (eigene Inspect-Seite) | ✅ | [p13-mini-devtools.md](plans/p13-mini-devtools.md) |
@@ -35,7 +36,7 @@ Legende: ⬜ geplant · 🟨 in Arbeit · ✅ fertig · ⛔ nicht umsetzbar (Beg
 | P24 | `aspect-ratio` an nicht-ersetzten Boxen: ZDF-Rumpf kollabiert (Nutzerbericht Dez 2026) | ✅ | [p24-aspect-ratio.md](plans/p24-aspect-ratio.md) |
 | P25 | Videos auf zdf.de laufen gar nicht (Nutzerbericht Dez 2026) | ✅ | [p25-videos-zdf-mse.md](plans/p25-videos-zdf-mse.md) |
 | P26 | ZDF-Mediathek: natives HLS aus dem ld+json der Seite (Dez 2026) | ✅ | [p26-zdf-hls-fallback.md](plans/p26-zdf-hls-fallback.md) |
-| P27 | Checkout-Update: Servo main 5ea3cfe82a7 → 482d1b148b1 | ⬜ | [p27-checkout-update.md](plans/p27-checkout-update.md) |
+| P27 | Checkout-Update: Servo main 5ea3cfe82a7 → 482d1b148b1 → 1884f3b2cd8 | ✅ (dokumentarisch 21.12., s. P37) | [p27-checkout-update.md](plans/p27-checkout-update.md) |
 | P28 | Pref-Aufzählung: alle Schalter der servoshell-Config auslesbar und setzbar | ⬜ | [p28-pref-aufzaehlung.md](plans/p28-pref-aufzaehlung.md) |
 | P29 | Wake-up-Signal für den Eventloop (EventLoopWaker statt reinem Takt) | ✅ | [p29-wakeup-signal-fuer-den-eventloop.md](plans/p29-wakeup-signal-fuer-den-eventloop.md) |
 | P30 | Navigation: Verlaufs-Exporte, Verlaufs-/Navigationsereignisse, Veto | ✅ | [p30-navigation-und-verlauf.md](plans/p30-navigation-und-verlauf.md) |
@@ -45,5 +46,6 @@ Legende: ⬜ geplant · 🟨 in Arbeit · ✅ fertig · ⛔ nicht umsetzbar (Beg
 | P34 | Favicon: natives Ereignis und Pixel-Callback | ✅ | [p34-favicon-ereignis-und-export.md](plans/p34-favicon-ereignis-und-export.md) |
 | P35 | Async Clipboard: Präferenz-Hebel statt Brücke | ✅ | [p35-async-clipboard-pref.md](plans/p35-async-clipboard-pref.md) |
 | P36 | Profil-/TLS-Ergänzungen: cache_directory, certificate_path, host_file | ✅ | [p36-profil-und-tls-ergaenzungen.md](plans/p36-profil-und-tls-ergaenzungen.md) |
+| P37 | Grenzen nachziehen: „Bekannte Grenzen“ gegen Kern, rustdoc und Upstream-Issues | ✅ | [p37-grenzen-nachziehen.md](plans/p37-grenzen-nachziehen.md) |
 
 Historische Gesamt-Doku aller Abschnitte: [00-gesamt-doku.md](plans/00-gesamt-doku.md)

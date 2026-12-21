@@ -21,6 +21,13 @@
   mit Default — ohne Sicherheitsabwägung, ohne Pflege eines
   Property-Katalogs (die Liste synchronisiert sich automatisch mit dem
   Checkout, passt also zu P27).
+  - **Nachtrag 21.12.2026 (P37-Delta-Check `482d1b148b1..HEAD`):** Genau **ein**
+    neuer Feldschalter ist im Fenster dazugekommen:
+    `layout.css.math-properties.enabled` (in `components/config/prefs.rs` per
+    `stylo_static_prefs::set_pref!` an Stylo weitergereicht, Default `false`,
+    MathML-Kern) — die angestrebte Aufzählung über `all_fields()` erfasst ihn
+    automatisch. An den Grenzpfaden (MSE, Clipboard, `stop_load`, Animationen,
+    `paint_with_damage`, DevTools) hat das Update dagegen nichts geändert.
 - **Was der Kern liefert (verifiziert, ohne Servo-Änderung):**
   - `Preferences::all_fields()` (macro-generiert,
     `components/config/macro/lib.rs:99`) = genau die Liste aus

@@ -1,6 +1,12 @@
-# P10 — ServoWebViewControl als eigenes Projekt → NuGet-Paket 🟨
+# P10 — ServoWebViewControl als eigenes Projekt → NuGet-Paket ⏸ (langfristig zurückgestellt)
 
 > Übersicht und Legende: [plans.md](../plans.md)
+
+> **Zurückstellung (21.12.2026):** Auf Wunsch langfristig ⏸ — die offenen
+> NuGet-Schritte (Größen-Entscheidung, GStreamer-Versorgung, Feed/CI) werden
+> erst nach **manueller Freigabe** wieder aufgenommen, wenn die grundlegenden
+> Punkte (offene Pläne P27/P28/P31, Checkout-Stand) abgearbeitet sind. Die
+> Aufteilung in das Bibliotheksprojekt bleibt erfolgt und gültig.
 
 - Aufteilung umgesetzt: `ServoWebViewControl.cs`, `NativeServo.cs` und
   `NativeScrollBar.cs` leben im eigenen Bibliotheksprojekt `dotnet/ServoWebView/`

@@ -24,7 +24,8 @@
   (`navigator.clipboard` fehlt), mit Pref `R:P35` — Roundtrip durch die
   Windows-Zwischenablage über die arboard-Default des Kerns. ✅
 - **Nachlese:** Die Spec-Berechtigungsprüfung ist im Kern selbst noch TODO
-  (`components/script/dom/clipboard/clipboard.rs:110/138`), die API hängt
+  (`components/script/dom/clipboard/clipboard.rs:110/137`, text-only-Zweige
+  zusätzlich :196/:256) — die API hängt
   aktuell allein an der Pref — `request_permission` (Default-Delegate:
   unbeantwortet ⇒ Deny) wird dafür also gar nicht angefahren. Sollte der Kern
   die Prüfung nachrüsten, ist der Shim-Haken über die P30-Delegate-Basis

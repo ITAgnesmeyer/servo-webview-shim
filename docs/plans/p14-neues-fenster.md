@@ -85,7 +85,10 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
   - Event traegt keine URL und keinen Typ (Dialog/Popup nicht
     durchgereicht); die URL erscheint spaeter ueber `PageInfoChanged` des
     Controls. Fenster-Features aus `window.open(url, name, features)`
-    (Groesse) ignoriert.
+    (Groesse) ignoriert. **Nachzug 21.12.2026 (P37):** Der Kern meldet die
+    Groesse jetzt in `CreateNewWebViewRequest` (Delegate-Methode
+    `request_create_new`); der Interception-Pfad des Shims bleibt gueltig,
+    eine Bruecke auf die neue API (inkl. Groesse) waere moeglich.
   - Kind-Fenster bleibt beim Schliessen des Oeffners erhalten (eigene
     Top-Level-View); `window.opener` funktioniert, solange das Oeffner-View
     lebt.

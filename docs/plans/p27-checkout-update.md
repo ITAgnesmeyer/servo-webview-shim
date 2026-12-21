@@ -1,6 +1,17 @@
-# P27 — Checkout-Update: Servo main 5ea3cfe82a7 → 482d1b148b1 ⬜
+# P27 — Checkout-Update: Servo main 5ea3cfe82a7 → 482d1b148b1 → 1884f3b2cd8 ✅
 
 > Übersicht und Legende: [plans.md](../plans.md)
+
+- **Umsetzung (21.12.2026, dokumentarischer Abschluss):** Der Checkout steht
+  inzwischen auf `1884f3b2cd8` (482d1b148b1 + 84 Commits) und der Shim baut und
+  testet dagegen (Release-Build fehlerfrei; `p27_smoke.ps1` grün — `page_zoom`
+  1.2, `current_url` korrekt; Kernunit `servo_config` 12/12). Der Delta-Check
+  über dieses Update ist in [P37](p37-grenzen-nachziehen.md) dokumentiert. Die
+  Pufferfrage aus der Vorarbeit klärte sich: im Delta `482d1b148b1..HEAD` mit
+  `components/`-Berührung nur **ein** Commit (`e7222571a`), plus winit
+  0.30.13→0.30.14; Toolchain unverändert (1.99.1), Stylo-Pin unverändert
+  (`d363b07804a`). Die Cursor-Adaption (Bruchstelle 2) entfiel: sie war
+  bereits unter `482d1b148b1` erfolgt.
 
 - **Ausgangslage (Stand 16.12.2026):** Unser Pin ist `5ea3cfe82a7` (10.12.,
   prefs-Cookiestore-Commit); upstream main steht bei `482d1b148b1` — 125
