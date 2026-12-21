@@ -2104,6 +2104,7 @@ namespace ServoWebView
 
         private const int WM_SETCURSOR = 0x0020;
         private const int WM_APP_WAKE = 0x0400 + 29; // EventLoopWaker-Signal (P29)
+        private const int WM_PAINT = 0x000F;
         private const int WM_SETFOCUS = 0x0007;
         private const int WM_KILLFOCUS = 0x0008;
         private const int WM_DPICHANGED = 0x02E0;
@@ -2137,6 +2138,19 @@ namespace ServoWebView
             {
                 PumpTick(this, EventArgs.Empty);
                 return; // Meldung ist verbraucht
+            }
+            // Invalidation (P29-Nachtrag): der Hintergrund wird gemalt und
+            // danach der aktuelle Frame erneut presentiert — ohne neuen Servo-
+            // Frame (ruhige Seite, pausierendes Video) bliebe sonst ein weisses
+            // Feld stehen, bis die Seite zufaellig neu rendert.
+            if (m.Msg == WM_PAINT)
+            {
+                base.WndProc(ref m);
+                if (HasWebView)
+                {
+                    NativeServo.servo_webview_repaint(_webView);
+                }
+                return;
             }
             // WM_SETCURSOR: Die Seite wuenscht einen Zeiger (Hand ueber Links,
             // I-Beam ueber Text, ...); der Shim reicht ihn per notify_cursor_changed

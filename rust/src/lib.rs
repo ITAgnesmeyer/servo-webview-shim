@@ -4215,6 +4215,26 @@ pub extern "C" fn servo_webview_take_wakeup() -> i32 {
     i32::from(WAKE_PENDING.swap(false, std::sync::atomic::Ordering::SeqCst))
 }
 
+/// Presentet den aktuellen Frame ungefragt noch einmal (P29-Nachtrag).
+///
+/// Seit der Wake-up-Umstellung malt `pump` nur bei frischem Frame; validiert
+/// der Fenster-Manager das Fenster (Aktivierung, Ueberlappung, Minimize/Restore)
+/// ohne neuen Frame, bleibt ein weisser Hintergrund stehen — auf ruhigen
+/// Seiten (pausierendes Video) bis zum naechsten echten Frame. Hosts rufen
+/// diesen Export im WM_PAINT nach der Default-Bearbeitung; er zeichnet den
+/// Inhalte-Stand der WebRender-Szene komplett neu ins Fenster.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_repaint(handle: *mut ServoWebView) {
+    if handle.is_null() {
+        return;
+    }
+    let _ = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &mut *handle;
+        obj.webview.paint();
+        obj.rendering_context.present();
+    }));
+}
+
 /// Resize auf neue client size in PHYSIKALISCHEN Pixeln.
 /// `WebView::resize` skaliert den zugehörigen RenderingContext mit.
 #[unsafe(no_mangle)]

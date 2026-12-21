@@ -43,6 +43,7 @@
 | `servo_webview_cursor(handle) -> int` | Von der Seite gewuenschter Mauszeiger als `Cursor`-Codewert (`1` Default, `2` Hand/Link, `9` I-Beam, ...); änderungsgetrieben, Aktualisierung im `pump`. `<0` = Fehler. |
 | `servo_webview_animating(handle) -> int` | `1` = die Seite animiert gerade (`notify_animating_changed`), `0` = stabil; der Host steuert daraus sein Pump-Intervall. Änderung wirkt mit dem nächsten `pump`. `<0` = Fehler. |
 | `servo_webview_take_wakeup() -> int` | Testet und löscht die Wake-up-Fahne (P29): `1` = Servo hat seit dem letzten `pump`/Abfragen Arbeit signalisiert, `0` = nichts. Prozess-global, ohne Handle; der Normweg ist die Meldung `WM_APP+29` aufs Host-Fenster. |
+| `servo_webview_repaint(handle)` | Presentet den aktuellen Frame zwangsweise neu (P29-Nachtrag). `pump` malt nur bei frischem Frame; validiert der Fenster-Manager das Fenster ohne neuen Servo-Frame (ruhige Seite, pausierendes Video), bliebe sonst ein weißes Feld. Hosts rufen dies im `WM_PAINT` nach der Default-Bearbeitung. |
 | `servo_webview_zoom(handle) -> float` | Aktueller Seitenzoom (`1.0` = 100 %). `<0` = Fehler. |
 | `servo_webview_set_zoom(handle, scale) -> float` | Seitenzoom absolut setzen; Servo klemmt auf `0.1..10.0` und layoutet neu. Rückgabe = tatsächlich gesetzter Faktor, `<0` = Fehler. |
 | `servo_webview_set_status_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für Status-Text-Änderungen, z. B. Link-Ziel bei Hover (`NULL` = abmelden). `0` = OK. |

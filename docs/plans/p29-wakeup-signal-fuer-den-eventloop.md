@@ -77,4 +77,24 @@
   den schreibenden Thread — Umleitungen sind fortlaufend zu lesen.
   Firefox/Chrome zeigen den Zustand nicht, weil sie ihren Eventloop selbst
   treiben und kein Host-Takt-Sicherheitsnetz benötigen.
-- **Stand:** ✅ abgeschlossen am 21.12.2026.
+- **Nachtrag (21.12., abends): weißes Fenster ohne frischen Frame.** Im
+  Live-Betrieb (tagesschau.de) fiel auf den Abendaufbauten auf: Nach
+  Fenster-Klicks — Aktivieren, Überlappen — blieb die Seite weiß stehen, die
+  Player-Knöpfe schienen „mit der Maus nicht erreichbar". Die Klicks kamen
+  längst in der Seite an; nur war nichts Sichtbares neu gemalt worden, bis die
+  nächste echte Änderung (F12, Video-Tick) einen frischen Frame meldete.
+  Lücke: `pump` malt und präsentiert nur bei gemeldetem frischem Frame
+  (`frame_ready`) — validierte der Fenster-Manager ohne neuen Servo-Frame
+  (pausierendes Video, statische Seite), blieb der weiß gelöschte Hintergrund
+  sichtbar. Auf lebenden Seiten überspielt der nächste echte Frame die
+  Invalidation sofort, deshalb fiel es dort nie auf; in ruhigen Szenen
+  (P4-Drossel ohnehin ohne Maltakt) heilte nichts nach. Behoben ohne
+  Servo-Änderung: neuer Export
+  `servo_webview_repaint` (malt und präsentiert den Stand der WebRender-Szene
+  zwangsweise); `ServoWebViewControl` ruft ihn in `WM_PAINT` nach der
+  Default-Bearbeitung — damit heilt jede Invalidation selbst. Das Beispiel
+  startet zentriert (`StartPosition = CenterScreen`), was die Wiederholtests
+  unabhängig von der Fenster-Kaskade macht. Verifikation: Überlappen mit
+  anderem Fenster, Klicks auf Pause-/Stummschalt-Knopf — Inhalt bleibt
+  sichtbar, Buttons reagieren (Nutzer-Livetest und UIA-Serien, 22:46-Build).
+- **Stand:** ✅ abgeschlossen am 21.12.2026 (Nachtrag eingeschlossen).

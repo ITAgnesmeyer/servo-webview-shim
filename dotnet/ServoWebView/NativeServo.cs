@@ -171,6 +171,11 @@ namespace ServoWebView
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern int servo_webview_take_wakeup();
 
+        /// <summary>Malt den aktuellen Frame erneut ins Fenster (P29-Nachtrag);
+        /// noetig bei Fenster-Invalidation ohne neuen Servo-Frame.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void servo_webview_repaint(IntPtr handle);
+
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern void servo_webview_resize(
             IntPtr handle, uint width, uint height);

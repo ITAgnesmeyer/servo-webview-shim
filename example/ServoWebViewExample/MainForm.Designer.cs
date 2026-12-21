@@ -30,6 +30,9 @@ namespace ServoWebViewExample
         {
             components = new System.ComponentModel.Container();
             AutoScaleMode = AutoScaleMode.Font;
+            // Feste Startposition: Windows kaskadiert sonst jede Instanz ein
+            // Stueck weiter — schlecht fuer Wiederholtests und Screenshots.
+            StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(1000, 640);
             Text = "Servo WebView Shim - Beispiel";
         }

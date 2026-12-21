@@ -6,6 +6,18 @@ der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
 
 ## 21.12.2026
 
+- **P29-Nachtrag — Weißes Fenster bei ruhigen Seiten (✅):** `pump`
+  präsentiert nur bei gemeldetem frischem Frame; ohne neuen Frame (Aktivierung,
+  Überlappung, pausierendes Video) validierte der Fenster-Manager ins weiße
+  Hintergrundfeld — die Player-Knöpfe schienen „mit der Maus nicht
+  erreichbar“, obwohl die Klicks längst in der Seite ankamen. Neuer Export
+  `servo_webview_repaint` ( malt und präsentiert den Stand der WebRender-Szene
+  zwangsweise, `embedding/01`), den `ServoWebViewControl` in `WM_PAINT` nach
+  der Default-Bearbeitung ruft — wie früher der bedingungslos malende
+  Dauer-Takt. Beispiel startet zentriert (`StartPosition = CenterScreen`),
+  was Wiederholtests unabhängig von der Fenster-Kaskade macht. Live verifiziert
+  auf tagesschau.de (Überlapp- und Button-Serien, 22:46-Build); Details im
+  P29-Dokument.
 - **P37 — Grenzen nachziehen (✅, rein dokumentarisch):** Alle „Bekannten
   Grenzen“ gegen Kern `1884f3b2cd8`, rustdoc (`doc.servo.org`, Crate 0.9.0)
   und die Issues #22416/#50239 geprüft (alles lesend, keine Upstream-Kontakte):
