@@ -2870,6 +2870,9 @@ pub struct ServoWebView {
     /// Inhalts-Manager fuer injizierte Skripte (P12); haelt intern eine eigene
     /// Servo-Referenz, die beim Drop nach `webview`/`servo` losgelassen wird.
     ucm: Rc<UserContentManager>,
+    /// P33: die bei der Erzeugung registrierten Bruecken-Skripte (Rc mit Id);
+    /// der JavaScript-Schalter (P32) entfernt/setzt sie ueber den Manager.
+    bridge_scripts: Vec<Rc<UserScript>>,
     /// Eingetragene Wirtsskripte: Host-Id -> Rc<UserScript> (Id zum Entfernen).
     user_scripts: RefCell<HashMap<u32, Rc<UserScript>>>,
     /// Zaehler fuer die Host-Ids der Wirtsskripte (Id bei Registrierung).
@@ -2886,8 +2889,8 @@ pub struct ServoWebView {
     navigation: Rc<HostNavigation>,
     /// Bridge fuer Unload-Anfragen (P30, `request_unload`).
     unload: Rc<HostUnload>,
-    /// P32: false = `servo_webview_evaluate_js` wird abgelehnt (nur
-    /// Host-Auswertungen; Bruecken-Skripte laufen weiter, siehe P33).
+    /// P32: false = `servo_webview_evaluate_js` wird abgelehnt; P33 entfernt
+    /// der Schalter zusaetzlich die Bruecken-Skripte (ab naechster Ladung).
     js_enabled: Rc<Cell<bool>>,
     /// P32: true = Skript-Lasten werden abgebrochen, `javascript:`-Fahrte
     /// verboten (Delegate schreibt mit, Export setzt).
@@ -2926,6 +2929,7 @@ struct Assembly {
     js_enabled: Rc<Cell<bool>>,
     scripts_blocked: Rc<Cell<bool>>,
     ucm: Rc<UserContentManager>,
+    bridges: Vec<Rc<UserScript>>,
 }
 
 impl Assembly {
@@ -3023,8 +3027,11 @@ impl Assembly {
         // Inhalts-Manager mit der Bruecke fuer den Message-Kanal (P12): vor
         // `build()` eingetragen, damit die Skripte schon die Start-URL treffen
         // (der Constellation-Snapshot entsteht bei der Pipeline-Anlage).
+        // P33: alle Rc bleiben in `bridges` erhalten — der JavaScript-Schalter
+        // (P32) entfernt und setzt sie ueber diese Liste je View neu.
         let ucm = Rc::new(UserContentManager::new(&servo));
-        ucm.add_script(Rc::new(UserScript::new(
+        let mut bridges: Vec<Rc<UserScript>> = Vec::new();
+        bridges.push(Rc::new(UserScript::new(
             WEBVIEW_BRIDGE_SCRIPT.to_string(),
             None,
         )));
@@ -3032,7 +3039,7 @@ impl Assembly {
         // Zeitpunkt der View-Erzeugung gilt, bestehende Views bleiben, wie sie
         // sind — dasselbe Muster wie bei den Pref-Schaltern).
         if SVG_SPRITE_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
-            ucm.add_script(Rc::new(UserScript::new(
+            bridges.push(Rc::new(UserScript::new(
                 SVG_SPRITE_SCRIPT.to_string(),
                 None,
             )));
@@ -3040,17 +3047,20 @@ impl Assembly {
         // P25-Nachlese: HLS-Playlist-Rewrite (abschaltbar; gleiches
         // Schalter-Muster wie beim SVG-Sprite-Polyfill).
         if HLS_FIX_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
-            ucm.add_script(Rc::new(UserScript::new(
+            bridges.push(Rc::new(UserScript::new(
                 HLS_FIX_SCRIPT.to_string(),
                 None,
             )));
         }
         // P26: ZDF-HLS-Fallback (abschaltbar; gleiches Schalter-Muster).
         if ZDF_HLS_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
-            ucm.add_script(Rc::new(UserScript::new(
+            bridges.push(Rc::new(UserScript::new(
                 ZDF_HLS_SCRIPT.to_string(),
                 None,
             )));
+        }
+        for script in &bridges {
+            ucm.add_script(script.clone());
         }
 
         Some(Self {
@@ -3070,6 +3080,7 @@ impl Assembly {
             new_window,
             eval,
             ucm,
+            bridges,
             mime,
             favicon,
             history,
@@ -3105,6 +3116,7 @@ impl Assembly {
             eval: self.eval,
             eval_next_id: Cell::new(0),
             ucm: self.ucm,
+            bridge_scripts: self.bridges,
             user_scripts: RefCell::new(HashMap::new()),
             next_script_id: Cell::new(0),
             mime: self.mime,
@@ -4260,9 +4272,12 @@ pub unsafe extern "C" fn servo_webview_set_eval_callback(
 
 /// P32-Schalter: `0` = der Host kann keine JS-Auswertungen mehr anfordern —
 /// `servo_webview_evaluate_js` liefert dann `0` (kein Id, kein Callback);
-/// `1` = an (Default). Betrifft nur Host-Anfragen: Skripte der Seite und die
-/// Bruecken-Skripte des Shims laufen weiter (deren Abschaltung: P33).
-/// Rueckgabe: `0` = ok, `-3` = Handle-Problem.
+/// `1` = an (Default). P33: Zusätzlich entfernt/setzt der Shim dann alle
+/// Bruecken-Skripte (Message-Kanal, Sprite-/HLS-Polyfills) aus dem
+/// UserContentManager — wirkt erst ab der naechsten Ladung, im offenen
+/// Dokument installierte Hooks bleiben stehen. Wirtsskripte aus
+/// `servo_webview_add_user_script` folgen dem Schalter nicht (der Host
+/// verwaltet sie selbst). Rueckgabe: `0` = ok, `-3` = Handle-Problem.
 #[unsafe(no_mangle)]
 pub extern "C" fn servo_webview_set_javascript_enabled(
     handle: *mut ServoWebView,
@@ -4272,7 +4287,20 @@ pub extern "C" fn servo_webview_set_javascript_enabled(
         return -3;
     }
     let _ = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
-        (*handle).js_enabled.set(enabled != 0);
+        let obj = &*handle;
+        let on = enabled != 0;
+        obj.js_enabled.set(on);
+        // P33: erst immer entfernen (add = push,remove = retain — so bleiben
+        // keine Duplikate, egal wie oft der Schalter umgelegt wurde) ...
+        for script in &obj.bridge_scripts {
+            obj.ucm.remove_script(script.clone());
+        }
+        // ... und bei `an` in urspruenglicher Reihenfolge wieder anhaengen.
+        if on {
+            for script in &obj.bridge_scripts {
+                obj.ucm.add_script(script.clone());
+            }
+        }
     }));
     0
 }

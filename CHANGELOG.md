@@ -6,6 +6,15 @@ der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
 
 ## 21.12.2026
 
+- **P33 — Brückenskripte folgen dem JavaScript-Schalter (✅):** Der Shim hält
+  alle Brücken-Skripte (P12-Kanal, P23/P25/P26-Polyfills) pro View als
+  `Rc<UserScript>`-Liste; `servo_webview_set_javascript_enabled` entfernt
+  beim Umschalten erst alle (`remove_script` = retain nach Id) und setzt sie
+  bei `1` wieder an den `UserContentManager` (`add` = push — Entfernen-zuerst
+  verhindert Duplikate). Wirkt ab der nächsten Ladung (Constellation-
+  Snapshot bei Pipeline-Anlage); Wirtsskripte aus `add_user_script` folgen
+  nicht. .NET: kein neuer Export, nur Doku-Text. UI-Test: Sonde
+  `window.chrome` → default `BR`, `SERVO_JS=0` → `NOBR` ohne Roundtrip.
 - **P32 — Skripte abschaltbar machen (✅):** Zwei View-Schalter:
   `servo_webview_set_javascript_enabled`/`IsJavaScriptEnabled` (an) lehnt
   **Host-Auswertungen** ab (`evaluate_js` → `0`, kein Callback; Seiten-Skripte

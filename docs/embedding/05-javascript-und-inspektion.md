@@ -46,10 +46,16 @@ als Event zu.
   Skripte nach; sie wirken (wie bei WebView2) erst ab der nächsten
   Navigation.
 
-**Skripte abschalten (P32).** Zwei Schalter je View:
+**Skripte abschalten (P32/P33).** Zwei Schalter je View:
 `servo_webview_set_javascript_enabled(0)` lehnt **Host-Anfragen** ab —
-`evaluate_js` liefert dann `0`, kein Callback; Seiten-Skripte und die
-Shim-Brücken laufen weiter (deren Abschaltung: P33).
+`evaluate_js` liefert dann `0`, kein Callback — und entfernt zusätzlich alle
+Shim-Brücken (Message-Kanal P12, Sprite-/HLS-Polyfills P23/P25/P26) aus dem
+`UserContentManager` (P33): erst `remove_script` je Id, bei wieder `1` die
+Liste in Ruhe-Reihenfolge neu `add_script`; wirksam jeweils ab der nächsten
+Ladung, denn der Constellation-Snapshot entsteht bei der Pipeline-Anlage —
+im offenen Dokument installierte Hooks bleiben dort stehen (kein
+Kern-Hebel). Wirtsskripte aus `add_user_script` folgen dem Schalter nicht.
+Seiten-Skripte laufen ohnehin weiter (dazu der zweite Schalter):
 `servo_webview_set_scripts_blocked(1)` beantwortet im Delegate
 `load_web_resource` jede Netzlast mit Destination `script` mit Abbruch
 (`intercept(leere Antwort).cancel()`, im Kern sichtbar als „Load cancelled“,

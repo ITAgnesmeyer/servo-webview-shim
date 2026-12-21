@@ -2616,12 +2616,14 @@ namespace ServoWebView
         private bool _scriptsBlocked;
 
         /// <summary>
-        /// P32-Schalter: An (Default) darf der Host JS-Auswertungen anfordern
-        /// (<see cref="EvaluateJavaScriptAsync"/>); aus liefert jede Anfrage
-        /// <see cref="ServoJsResult.Rejected"/> und kein Callback. Betroffen
-        /// sind nur Host-Anfragen — Skripte der Seite und die Shim-Brücken
-        /// (Message-Kanal, Scroll-Metriken) laufen weiter; deren Abschaltung:
-        /// P33. Darf auch schon vor der Erzeugung gesetzt werden.
+        /// P32/P33-Schalter: An (Default) darf der Host JS-Auswertungen anfordern
+        /// (<see cref="EvaluateJavaScriptAsync"/>) und die Shim-Brücken
+        /// (Message-Kanal, Sprite-/HLS-Polyfills) sind eingetragen; aus liefert
+        /// jede Anfrage <see cref="ServoJsResult.Rejected"/> und die Brücken
+        /// werden ab der <b>nächsten Ladung</b> entfernt — im offenen Dokument
+        /// installierte Hooks bleiben stehen. Skripte der Seite selbst laufen
+        /// weiter (dazu P32 <see cref="ScriptsBlocked"/>). Darf auch schon vor
+        /// der Erzeugung gesetzt werden.
         /// </summary>
         [System.ComponentModel.Browsable(false)] // kein Designer-Eintrag; Laufzeit-API
         [System.ComponentModel.DesignerSerializationVisibility(

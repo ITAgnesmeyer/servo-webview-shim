@@ -46,8 +46,9 @@
     skripte laufen ungestört ✅
   - Block an, `location.href = 'javascript:…'`: Ausführung **erfolgt
     trotzdem** (Grenze, dokumentiert) ✅
-  - Die Shim-Brücken (Message-Kanal, Metriken) laufen unter beiden Schaltern
-    weiter, denn User-Scripts sind keine Netzlasten mit Destination *script*.
+  - Die Shim-Brücken (Message-Kanal, Metriken) laufen unter dem Skript-Block
+    weiter, denn User-Scripts sind keine Netzlasten mit Destination *script*;
+    unter dem JS-Schalter ab P33 nicht mehr (erst ab nächster Ladung).
 - **Grenzen (bewusst, kein Kern-Hebel):**
   1. Inline-`<script>`-Blöcke und On-Attribute (`onclick=…`) laufen ohne
      Netzlast und sind vom Block nicht erfasst.
