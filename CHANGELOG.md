@@ -14,9 +14,19 @@ der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
   einen neuen Kern-Hebel (`WebView::adjust_pinch_zoom`, Shim-Lücke).
   Nebenbefunde: Crate-Fassung 0.9.0, Servo-wgpu-Fork (mit cswgpu), ein neuer
   Schalter `layout.css.math-properties.enabled`
-  (zu P28s Aufzählung), Delta-Check ohne Media-/SVG-/Clipboard-Änderungen.
+  (zu P28s Aufzählung), Delta-Check ohne Änderungen an Media-Backend,
+  SVG-Auflösung und Clipboard-Spezik.
   README/P14/P23/P25/P27/P28/P35/`embedding03` nachgezogen; P27 mit
   dokumentarischem ✅ abgeschlossen.
+- **P37-Nachtrag (JS-Workarounds, User-Frage):** Alle sechs eingebetteten
+  Skripte (`WEBVIEW_BRIDGE`, `SCROLL_METRICS`, `SVG_SPRITE`, `HLS_FIX`,
+  `ZDF_HLS`, DevTools-`ConsoleHook` in `ServoDevTools.cs`) gegen den frischen
+  Kern geprüft: keiner durch Kernfortschritt entbehrlich, keine Anhiffstelle
+  ungültig — `htmlmediaelement.rs` änderte sich nur intern (play/pause-
+  Zustandsmaschine, GC-Feinschliff), Blob/URL/Globalscope nur Nullkopie-Refactor
+  (`Bytes`), SVG-Pfade und `servosrc`-Lücke unverändert, `MediaSource`-WebIDL
+  weiter absent. Beim nächsten Live-Lauf die refaktorierte play/pause-Logik
+  (Autoplay-Pfad von `ZDF_HLS_SCRIPT`) mitgegenprüfen. Details im P37-Dokument.
 
 - **P36 — Profil-/TLS-Ergänzungen (✅):** drei `Opts`-Nachbarn von P18
   exponiert: `servo_webview_set_cache_dir` (HTTP-Disk-Cache nach

@@ -18,7 +18,9 @@
   Serialisierung, Mini-DevTools, Skript-Block, Profile/Opts) berührt kein
   Kern-Commit im Fenster — sie gelten Wort für Wort weiter. Dazu ein neuer
   Feldschalter (`layout.css.math-properties.enabled` → P28) und zwei
-  korrigierte Doku-Pins (Getestet-Version, Crate-Fassung).
+  korrigierte Doku-Pins (Getestet-Version, Crate-Fassung). Nachtrag:
+  Update-Check aller sechs JS-Workarounds — alle aktuell, keiner entbehrlich
+  (Details unten).
 - **Prüftabelle** (rustdoc bestätigt die öffentlichen Signaturen, wo
   angegeben):
 
@@ -39,6 +41,30 @@
   | 13 | `network_http_disk_cache_enabled` false | P36 | **hält** — `prefs.rs:614` unverändert |
   | 14 | IndexedDB-Quota 50 MB | P18 | **hält** — `prefs.rs:541` (`Some(I64(52428800))`) |
   | 15 | Animationen ohne Embedder-Anschluss | — | **hält** — intern `cancel_animations_for_node`/`cancel_animation_frame` nur für das Dokument selbst (`document.rs:2109`, `node.rs:456`), kein Aufhänger für Host/WebView |
+- **Nachtrag: Update-Check der JS-Workarounds (User-Frage, 21.12.2026):** Alle
+  sechs eingebetteten Skripte gegen Kern `1884f3b2cd8` abgeglichen — keines ist
+  durch Kernfortschritt entbehrlich geworden, keine Anhiffstelle ungültig:
+  - `WEBVIEW_BRIDGE_SCRIPT` (P12) und `SCROLL_METRICS_SCRIPT`: nur
+    Standard-DOM/postMessage; `window.rs`, `messageport.rs` im Delta
+    unverändert. **aktuell**.
+  - `SVG_SPRITE_SCRIPT` (P23): externes `<use>` löst der Kern weiter nicht auf
+    (SVG-Pfade im Delta unverändert, `process_use_elements` gleichdokument-intern
+    wie dokumentiert). **aktuell, weiterhin nötig**.
+  - `HLS_FIX_SCRIPT` (P25): greift den `src`-Accessor von
+    `HTMLMediaElement.prototype` — `htmlmediaelement.rs` änderte sich im Delta
+    nur intern (play/pause-Zustandsmaschine, `no_gc`-Anpassungen), Bindings und
+    `Blob`/`URL.createObjectURL` nur Nullkopie-Refactor (`Bytes`), MIME-Registry
+    kennt `application/vnd.apple.mpegurl` weiter (`registry_scanner.rs`), und die
+    `servosrc`-Basis-URI-Lücke ist unverändert. **aktuell, weiterhin nötig**;
+    die refaktorierte play/pause-Logik beim nächsten Live-Lauf gegenprüfen.
+  - `ZDF_HLS_SCRIPT` (P26): Kern-seitig unverändert nötig (`MediaSource`-WebIDL
+    existiert nicht); die ld+json-Struktur ist **seiten**abhängig, kein
+    Kernbefund — Live-Test bleibt wie gehabt maßgeblich.
+  - `ConsoleHookScript` (P13, `dotnet/ServoWebView/ServoDevTools.cs`):
+    `console.rs` unverändert, `globalscope.rs` nur Nullkopie/Webview-Id-Fix —
+    Hook (`__servoDevtools`, `unhandledrejection`) **aktuell**. Die geänderten
+    DevTools-Actors (`components/devtools`, 5 Dateien) betreffen nur den
+    Kern-Server und sind Stoff für P31, nicht für den Hook.
 - **Nebenbefunde:**
   - Crate-Fassung: `components/servo/Cargo.toml` ist inzwischen **0.9.0**
     (rustdoc-Deckel der doc.servo.org-Ausgabe bestätigt das); `wgpu` liefert
