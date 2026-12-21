@@ -303,6 +303,76 @@ namespace ServoWebView
         public static extern int servo_webview_set_favicon_callback(
             IntPtr handle, FaviconCallback? callback, IntPtr userData);
 
+        // --- Navigation und Verlauf (P30) ---
+        /// <summary>1 = zurueck moeglich, 0 = nein, &lt;0 = Fehler.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_can_go_back(IntPtr handle);
+
+        /// <summary>1 = vor moeglich, 0 = nein, &lt;0 = Fehler.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_can_go_forward(IntPtr handle);
+
+        /// <summary>Ein Schritt zurueck; 0 = Fahrt gestartet, 1 = nichts gehend, &lt;0 = Fehler.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_go_back(IntPtr handle);
+
+        /// <summary>Ein Schritt vor; Werte wie bei go_back.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_go_forward(IntPtr handle);
+
+        /// <summary>Aktuelle Seite neu laden; 0 = ok, &lt;0 = Fehler.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_reload(IntPtr handle);
+
+        /// <summary>
+        /// Wird aus dem Pump-Aufruf (UI-Thread) heraus aufgerufen; meldet die
+        /// Button-Zustaende (canGoBack/canGoForward als 0/1).
+        /// </summary>
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void HistoryCallback(IntPtr userData, int canGoBack, int canGoForward);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_history_callback(
+            IntPtr handle, HistoryCallback? callback, IntPtr userData);
+
+        /// <summary>Wird aus dem Pump-Aufruf (UI-Thread) nach einer beendeten
+        /// Geschichts-Fahrt aufgerufen.</summary>
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void TraversalCallback(IntPtr userData);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_traversal_callback(
+            IntPtr handle, TraversalCallback? callback, IntPtr userData);
+
+        /// <summary>
+        /// Wird aus dem Pump-Aufruf (UI-Thread) heraus aufgerufen, bevor die
+        /// Seite navigiert. urlUtf8 ist UTF-8, gueltig NUR innerhalb des
+        /// Callbacks. Der Handler kann mit deny_navigation ablehnen.
+        /// </summary>
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void NavigationCallback(IntPtr userData, IntPtr urlUtf8);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_navigation_callback(
+            IntPtr handle, NavigationCallback? callback, IntPtr userData);
+
+        /// <summary>Lehnt die offene Navigations-Anfrage ab; 0 = abgelehnt.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_deny_navigation(IntPtr handle);
+
+        /// <summary>Wird aus dem Pump-Aufruf (UI-Thread) vor dem Entladen
+        /// eines Dokuments aufgerufen; mit deny_unload verhindernbar.</summary>
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void UnloadCallback(IntPtr userData);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_unload_callback(
+            IntPtr handle, UnloadCallback? callback, IntPtr userData);
+
+        /// <summary>Verhindert die offene Unload-Anfrage; 0 = verhindert.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_deny_unload(IntPtr handle);
+
         // --- Seiten-Info (URL/Titel/Ladestatus) und close/crash ---
         /// <summary>
         /// Wird aus dem Pump-Aufruf (UI-Thread) heraus aufgerufen. url/title sind

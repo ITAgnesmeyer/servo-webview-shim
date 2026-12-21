@@ -20,11 +20,17 @@ verdrahtet `DevToolsRequested` auf `ServoDevTools.Toggle` (F12).
 
 API des Controls: `Url` (vor dem ersten Handle-Aufbau = Start-URL, danach =
 Navigation; folgt Seitennavigationen nach), `IsReady`, `PageTitle`, `IsLoading`,
-Events `LinkHovered`, `PageInfoChanged`, `PageClosed`,
+`Favicon` (Bitmap oder null, P34), `CanGoBack`/`CanGoForward` (fragen den Shim
+direkt, P30),
+Events `LinkHovered`, `PageInfoChanged`, `PageClosed`, `FaviconChanged` (P34),
 `InitializationFailed` und `DevToolsRequested` (F12/Strg+Umschalt+I; ohne
-Abonnent laufen die Tasten an die Seite), Methoden
+Abonnent laufen die Tasten an die Seite) sowie `HistoryChanged`,
+`TraversalCompleted` und die abbrechbaren `NavigationStarting` (args mit `Url`)
+und `Unload` (P30; Alt+←/→ und F5 sind im Control belegt — die Seite sieht
+diese Tasten nicht), Methoden
 `ZoomIn`/`ZoomOut`/`ZoomReset` (für
-Toolbar-Buttons o. ä.) sowie `EvaluateJavaScriptAsync` (Task-Ergebnis als
+Toolbar-Buttons o. ä.) sowie `GoBack`/`GoForward`/`Reload` (P30),
+`EvaluateJavaScriptAsync` (Task-Ergebnis als
 `ServoJsResult`), `PostWebMessage`/`PostWebMessageAsJson` + Event
 `WebMessageReceived` und `AddUserScript`/`RemoveUserScript` (P11/P12).
 Dazu die Bibliotheksklasse `ServoDevTools` (`Open`/`Toggle`/`Close`, P13). Und `ServoWebViewControl.WebGpuEnabled` (statische Property) schaltet WebGPU prozess-weit ein oder aus (P15, siehe ["WebGPU"](06-featureschalter-und-web-kompatibilitaet.md#webgpu)); `IndexedDbEnabled`, `CssHasSelectorEnabled` und `IntersectionObserverEnabled` (ebenfalls statische Properties) die Web-Kompatibilitäts-Schalter (P16, siehe ["Web-Kompatibilität"](06-featureschalter-und-web-kompatibilitaet.md#web-kompatibilität-indexeddb-has-intersectionobserver)).

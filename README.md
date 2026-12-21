@@ -208,6 +208,10 @@ Die gröbsten Restgrenzen auf einen Blick:
   über die Kind-Events), Größenangaben sind nicht durchgereicht
   ([P14](docs/plans/p14-neues-fenster.md)); Pinch-Gesten sind nicht gebridgt,
   Tastatur-/Rad-Zoom schon ([P2](docs/plans/p2-zoom-per-strg-wheel.md)).
+- **Eine laufende Fahrt abbrechen** kann der Host nicht (kernseitig gibt es
+  kein `stop_load`) — absagen lässt sich nur *vor* der Fahrt über das
+  abbrechbare `NavigationStarting`-Event; seitean existiert `window.stop()`
+  ([P30](docs/plans/p30-navigation-und-verlauf.md)).
 - **Pump** nicht vsync-getrieben, sondern adaptiv 16/60 ms
   ([P4](docs/plans/p4-pump-bedarfsgesteuert.md)); **IME-Komposition** mangels
   installierter fernöstlicher IME nur statisch geprüft

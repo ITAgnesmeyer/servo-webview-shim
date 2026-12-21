@@ -65,6 +65,41 @@ Control; bei neuer Ladung auf null gesetzt) und feuert das Event
 `FaviconChanged`; das Beispiel-Formular macht mit `GetHicon`/`DestroyIcon` ein
 Fenster-`Icon` daraus. Abmeldung wie gehabt mit `NULL` vor `destroy`.
 
+## Navigation und Verlauf
+
+Vier libservo-Hooks brückt der Shim für Verlaufssteuerung und abbrechbare
+Fahrten (P30). Die Anfrage-Hooks laufen **synchron im `pump`**, während die
+Constellation auf die Antwort wartet — der Host entscheidet innerhalb des
+Callbacks; antwortet er nicht, gibt der Shim das Request zurück und Servos
+`Drop`-Antwort lässt es durch („erlauben“). Ein Zeitfenster oder asynchrone
+Antwort gibt es nicht (würde den Eventloop blockieren).
+
+- `ServoHistoryCallback(user_data, can_go_back, can_go_forward)` meldet bei
+  jeder Historien-Änderung die Button-Zustände (0/1) — der Host fragt die
+  Einzelwerte zweckmäßigerweise direkt über `servo_webview_can_go_back`/
+  `_can_go_forward` ab.
+- `ServoTraversalCallback(user_data)` meldet abgeschlossene Geschichts-Fahrten
+  (`go_back`/`go_forward`-Zieleinlage); das neue Ziel kommt wie immer über
+  `page_info`.
+- `ServoNavigationCallback(user_data, url)` kündigt jede geplante Fahrt an
+  (`url` UTF-8, nur während des Callbacks gültig); mit
+  `servo_webview_deny_navigation` innerhalb des Callbacks abgesagt, bleibt die
+  Seite stehen (Servo legt dann auch keinen Historien-Eintrag an und meldet
+  nichts weiter). Die Ziel-*Art* (Link, Adressleiste …) exponiert der Kern
+  nicht — nur die URL.
+- `ServoUnloadCallback(user_data)` fragt vor dem Entladen eines Dokuments;
+  `servo_webview_deny_unload` verhindert es.
+
+In .NET: Properties `CanGoBack`/`CanGoForward` (fragen den Shim direkt, kein
+Cache), Methods `GoBack()/GoForward()/Reload()` (`true` = Fahrt gestartet/ok),
+Events `HistoryChanged`, `TraversalCompleted`, `NavigationStarting`
+(`ServoNavigationEventArgs` mit `Url`, abbrechbar über `Cancel` —
+WebView2-Vorbild) und `Unload` (abbrechbar). Die Control-Tastatur belegt
+Alt+←/Alt+→ (zurück/vor) und F5 (neu laden) ohne Abonnenten-Vorbedingung —
+die Seite sieht diese Tasten nicht (wie im Browser). **Grenze:** ein Host-„Ladevorgang
+abbrechen“ existiert kernseitig nicht — absagen kann der Host nur *vor* der
+Fahrt, nicht eine laufende beenden (seitean: `window.stop()`).
+
 ## Vollbild
 
 Ruft eine Seite `requestFullscreen()` auf (oder verlässt das Vollbild per

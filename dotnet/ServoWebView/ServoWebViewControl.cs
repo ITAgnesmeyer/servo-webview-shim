@@ -399,6 +399,11 @@ namespace ServoWebView
         private NativeServo.CloseCallback? _closeCallback;
         private NativeServo.FullscreenCallback? _fullscreenCallback;
         private NativeServo.NewWindowCallback? _newWindowCallback;
+        // Navigation/Verlauf (P30): Delegate mit Lebenszeit + Button-Zustand.
+        private NativeServo.HistoryCallback? _historyCallback;
+        private NativeServo.TraversalCallback? _traversalCallback;
+        private NativeServo.NavigationCallback? _navigationCallback;
+        private NativeServo.UnloadCallback? _unloadCallback;
         // Embedder-Controls (P3): Dropdown/Tooltip/Dialog-Delegate + Zustand.
         private NativeServo.SelectCallback? _selectCallback;
         private NativeServo.TooltipCallback? _tooltipCallback;
@@ -523,6 +528,51 @@ namespace ServoWebView
         /// <summary>Seiten-Icon der aktuell geladenen Seite (null = keins; P34).</summary>
         public Bitmap? Favicon => _favicon;
 
+        /// <summary>
+        /// Die Verlauf-Verfügbarkeit hat sich geändert (P30): <see cref="CanGoBack"/>
+        /// und <see cref="CanGoForward"/> neu abfragen (Button-Zustände). Läuft
+        /// auf dem UI-Thread.
+        /// </summary>
+        public event Action? HistoryChanged;
+
+        /// <summary>
+        /// Eine abgeschlossene Geschichts-Fahrt (zurück/vor, P30). Zieleinlage
+        /// meldet <see cref="PageInfoChanged"/> separat. Läuft auf dem UI-Thread.
+        /// </summary>
+        public event Action? TraversalCompleted;
+
+        /// <summary>
+        /// Die Seite will navigieren (P30, WebView2-Vorbild): im Handler
+        /// <see cref="ServoNavigationEventArgs.Cancel"/> = true setzen, um die
+        /// Fahrt zu verhindern. Läuft synchron auf dem UI-Thread (Servo wartet
+        /// währenddessen); keine schweren Arbeiten im Handler.
+        /// </summary>
+        public event EventHandler<ServoNavigationEventArgs>? NavigationStarting;
+
+        /// <summary>
+        /// Ein Dokument soll entladen werden (Neuladen, Fortbewegung,
+        /// Schließen; P30): <see cref="ServoUnloadEventArgs.Cancel"/> = true
+        /// verhindert die Entladung. Läuft synchron auf dem UI-Thread.
+        /// </summary>
+        public event EventHandler<ServoUnloadEventArgs>? Unload;
+
+        /// <summary>Args für <see cref="NavigationStarting"/> (P30).</summary>
+        public sealed class ServoNavigationEventArgs : EventArgs
+        {
+            /// <summary>Ziel-URL der geplanten Fahrt.</summary>
+            public required string Url { get; init; }
+
+            /// <summary>true = die Navigation unterdrücken.</summary>
+            public bool Cancel { get; set; }
+        }
+
+        /// <summary>Args für <see cref="Unload"/> (P30).</summary>
+        public sealed class ServoUnloadEventArgs : EventArgs
+        {
+            /// <summary>true = das Entladen verhindern.</summary>
+            public bool Cancel { get; set; }
+        }
+
         /// <summary>Seitentitel der aktuell geladenen Seite (null = noch keiner).</summary>
         public string? PageTitle => _pageTitle;
 
@@ -615,6 +665,32 @@ namespace ServoWebView
         }
 
         private bool HasWebView => _webView != IntPtr.Zero;
+
+        // -------------------------------------------------------------------
+        // Navigation und Verlauf (P30)
+        // -------------------------------------------------------------------
+
+        /// <summary>
+        /// True, wenn die Seite einen Schritt zurueck kann (Button-Zustand).
+        /// Aenderungen meldet <see cref="HistoryChanged"/>.
+        /// </summary>
+        public bool CanGoBack => IsReady ? NativeServo.servo_webview_can_go_back(_webView) == 1 : false;
+
+        /// <summary>True, wenn die Seite einen Schritt vor kann (siehe <see cref="CanGoBack"/>).</summary>
+        public bool CanGoForward => IsReady ? NativeServo.servo_webview_can_go_forward(_webView) == 1 : false;
+
+        /// <summary>Einen Schritt zurueck; false = nichts moeglich. Abschluss meldet <see cref="TraversalCompleted"/>.</summary>
+        public bool GoBack() => IsReady && NativeServo.servo_webview_go_back(_webView) == 0;
+
+        /// <summary>Einen Schritt vor (wie <see cref="GoBack"/>).</summary>
+        public bool GoForward() => IsReady && NativeServo.servo_webview_go_forward(_webView) == 0;
+
+        /// <summary>
+        /// Die aktuelle Seite neu laden (wie F5). Ein Abbrechen des laufenden
+        /// Ladens bietet der Kern nicht an (Grenze, nur seitean via
+        /// <c>window.stop()</c>).
+        /// </summary>
+        public bool Reload() => IsReady && NativeServo.servo_webview_reload(_webView) == 0;
 
         // -------------------------------------------------------------------
         // Lifecycle (handle-fest: uebersteht Handle-Neuerzeugung durch WinForms)
@@ -741,6 +817,17 @@ namespace ServoWebView
             _newWindowCallback = OnNewWindowRequested;
             NativeServo.servo_webview_set_new_window_callback(_webView, _newWindowCallback, IntPtr.Zero);
 
+            // Navigation und Verlauf (P30): Button-Zustaende, Fahrten-Ende,
+            // abbrechbare Navigations- und Unload-Anfragen.
+            _historyCallback = OnHistoryChanged;
+            NativeServo.servo_webview_set_history_callback(_webView, _historyCallback, IntPtr.Zero);
+            _traversalCallback = OnTraversalComplete;
+            NativeServo.servo_webview_set_traversal_callback(_webView, _traversalCallback, IntPtr.Zero);
+            _navigationCallback = OnNavigationRequested;
+            NativeServo.servo_webview_set_navigation_callback(_webView, _navigationCallback, IntPtr.Zero);
+            _unloadCallback = OnUnloadRequested;
+            NativeServo.servo_webview_set_unload_callback(_webView, _unloadCallback, IntPtr.Zero);
+
             // Embedder-Controls: <select>-Dropdowns, HTML-Tooltips, JS-Dialoge.
             _selectCallback = OnSelectRequested;
             NativeServo.servo_webview_set_select_callback(_webView, _selectCallback, IntPtr.Zero);
@@ -771,6 +858,10 @@ namespace ServoWebView
             NativeServo.servo_webview_set_close_callback(_webView, null, IntPtr.Zero);
             NativeServo.servo_webview_set_fullscreen_callback(_webView, null, IntPtr.Zero);
             NativeServo.servo_webview_set_new_window_callback(_webView, null, IntPtr.Zero);
+            NativeServo.servo_webview_set_history_callback(_webView, null, IntPtr.Zero);
+            NativeServo.servo_webview_set_traversal_callback(_webView, null, IntPtr.Zero);
+            NativeServo.servo_webview_set_navigation_callback(_webView, null, IntPtr.Zero);
+            NativeServo.servo_webview_set_unload_callback(_webView, null, IntPtr.Zero);
             // Noch im Vollbild zerstört? Fenster vorher zuruecksetzen.
             if (_isFullScreen)
             {
@@ -1712,6 +1803,93 @@ namespace ServoWebView
             OpenDefaultNewWindow();
         }
 
+        /// <summary>Ruft der Shim aus dem Pump-Aufruf (UI-Thread) auf (P30).</summary>
+        private void OnHistoryChanged(IntPtr userData, int canGoBack, int canGoForward)
+        {
+            if (IsDisposed || !IsHandleCreated)
+            {
+                return;
+            }
+            try
+            {
+                // Kein Rueckruf in den Shim: der Zustand steht im Webview, das
+                // Event dient nur als Anstoss zum Neu-Malen der Buttons.
+                HistoryChanged?.Invoke();
+            }
+            catch
+            {
+                // Host-Handler darf den Pump nicht zum Absturz bringen.
+            }
+        }
+
+        /// <summary>Ruft der Shim aus dem Pump-Aufruf (UI-Thread) auf (P30).</summary>
+        private void OnTraversalComplete(IntPtr userData)
+        {
+            if (IsDisposed || !IsHandleCreated)
+            {
+                return;
+            }
+            try
+            {
+                TraversalCompleted?.Invoke();
+            }
+            catch
+            {
+            }
+        }
+
+        /// <summary>
+        /// Ruft der Shim aus dem Pump-Aufruf (UI-Thread) auf, waehrend Servo auf
+        /// die Antwort wartet (P30): Entscheidung muss hier synchron fallen.
+        /// </summary>
+        private void OnNavigationRequested(IntPtr userData, IntPtr urlUtf8)
+        {
+            if (IsDisposed || !IsHandleCreated || NavigationStarting is null)
+            {
+                return; // ohne Abonnent laesst Servos Drop-Antwort die Fahrt durch
+            }
+            var args = new ServoNavigationEventArgs
+            {
+                Url = urlUtf8 == IntPtr.Zero ? string.Empty
+                    : Marshal.PtrToStringUTF8(urlUtf8) ?? string.Empty,
+            };
+            try
+            {
+                NavigationStarting.Invoke(this, args);
+            }
+            catch
+            {
+                args.Cancel = false; // im Zweifel durchlassen, Pump schuetzen
+            }
+            if (args.Cancel)
+            {
+                NativeServo.servo_webview_deny_navigation(_webView);
+            }
+        }
+
+        /// <summary>Ruft der Shim aus dem Pump-Aufruf (UI-Thread) auf, waehrend
+        /// Servo auf die Antwort wartet (P30).</summary>
+        private void OnUnloadRequested(IntPtr userData)
+        {
+            if (IsDisposed || !IsHandleCreated || Unload is null)
+            {
+                return;
+            }
+            var args = new ServoUnloadEventArgs();
+            try
+            {
+                Unload.Invoke(this, args);
+            }
+            catch
+            {
+                args.Cancel = false;
+            }
+            if (args.Cancel)
+            {
+                NativeServo.servo_webview_deny_unload(_webView);
+            }
+        }
+
         /// <summary>
         /// Beantwortet die gerade anhaengige Fenster-Anfrage mit <paramref
         /// name="child"/> (nur synchron innerhalb von
@@ -2149,6 +2327,27 @@ namespace ServoWebView
             {
                 e.Handled = e.SuppressKeyPress = true;
                 DevToolsRequested.Invoke();
+                return;
+            }
+            // Browser-Tasten (P30): Alt+links/rechts = zurueck/vor, F5 = neu
+            // laden; die Seite sieht diese Tasten nicht (wie im Browser).
+            if (e.Alt && !e.Control && (e.KeyCode == Keys.Left || e.KeyCode == Keys.Right))
+            {
+                if (e.KeyCode == Keys.Left)
+                {
+                    GoBack();
+                }
+                else
+                {
+                    GoForward();
+                }
+                e.Handled = e.SuppressKeyPress = true;
+                return;
+            }
+            if (e.KeyCode == Keys.F5 && !e.Alt)
+            {
+                Reload();
+                e.Handled = e.SuppressKeyPress = true;
                 return;
             }
             if (HasWebView)

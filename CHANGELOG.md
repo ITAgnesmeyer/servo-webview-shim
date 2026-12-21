@@ -6,6 +6,18 @@ der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
 
 ## 21.12.2026
 
+- **P30 — Navigation und Verlauf (✅):** Exporte `servo_webview_can_go_back`/
+  `_can_go_forward`/`_go_back`/`_go_forward`/`_reload` plus die Bridges
+  `set_history_callback` (Button-Zustände), `set_traversal_callback`
+  (Zieleinlage), `set_navigation_callback` + `deny_navigation` und
+  `set_unload_callback` + `deny_unload` (synchrone Entscheidung im Callback,
+  sonst antwortet Servos Drop „erlauben“ — kein 100-ms-Fenster wie geplant;
+  `NavigationRequest` exponiert upstream nur die URL). .NET: Properties
+  `CanGoBack/CanGoForward`, Methods `GoBack/GoForward/Reload`, Events
+  `HistoryChanged`, `TraversalCompleted`, `NavigationStarting`/`Unload`
+  (abbrechbar); Alt+←/→ und F5 im Control. UI-Test: Link-Fahrt, zurück/vor,
+  F5 und Abbruch (`X:1`, Seite bleibt). Grenze: laufende Fahrten kann der
+  Host nicht stoppen (kein `stop_load`; seitean `window.stop()`).
 - **P34 — Favicon: natives Ereignis und Pixel-Callback (✅):**
   `servo_webview_set_favicon_callback` reicht dekoderte RGBA8-Icons aus
   `notify_favicon_changed` durch; .NET-seitig Event `FaviconChanged` +

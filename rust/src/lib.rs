@@ -30,6 +30,7 @@ use servo::{
     JavaScriptErrorInfo, JavaScriptEvaluationError, Key, KeyState,
     KeyboardEvent, LoadStatus, Location, MouseButton as ServoMouseButton, MouseButtonAction,
     MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, Modifiers, NamedCursor, NamedKey,
+    AllowOrDenyRequest, NavigationRequest, TraversalId,
     Opts,
     PixelFormat, PrefValue, Preferences, RenderingContext,
     SelectElementOptionOrOptgroup, Servo, ServoBuilder, SimpleDialog, UserContentManager, UserScript,
@@ -78,6 +79,8 @@ impl HasWindowHandle for HostWindow {
 /// `HostNewWindow` bei `window.open`-Anfragen; ueber `load_web_resource`
 /// laeuft ausserdem die MIME-Eingriff-Maschine (P21, `MimePool`), und
 /// `notify_favicon_changed` reicht dekodierte Icons an `HostFavicon` (P34) weiter.
+/// Dazu kommen die Verlaufs-Hooks fuer `HostHistory`/`HostTraversal` und die
+/// Anfragen fuer `HostNavigation`/`HostUnload` (P30).
 struct FrameDelegate {
     frame_ready: Rc<Cell<bool>>,
     menu: Rc<HostMenu>,
@@ -90,6 +93,10 @@ struct FrameDelegate {
     new_window: Rc<HostNewWindow>,
     mime: Rc<mime_retype::MimePool>,
     favicon: Rc<HostFavicon>,
+    history: Rc<HostHistory>,
+    traversal: Rc<HostTraversal>,
+    navigation: Rc<HostNavigation>,
+    unload: Rc<HostUnload>,
 }
 
 impl WebViewDelegate for FrameDelegate {
@@ -184,6 +191,28 @@ impl WebViewDelegate for FrameDelegate {
         if let Some(image) = webview.favicon() {
             self.favicon.changed(&image);
         }
+    }
+
+    fn notify_history_changed(&self, webview: WebView, _entries: Vec<Url>, _current: usize) {
+        // P30: Die Liste selbst interessiert den Host nicht — nur, ob
+        // zurueck/vor moeglich ist (Button-Zustaende).
+        self.history.changed(&webview);
+    }
+
+    fn notify_traversal_complete(&self, _webview: WebView, _traversal_id: TraversalId) {
+        // P30: Geschichte-Fahrt beendet (Zieleinlage meldet `HostMeta` separat).
+        self.traversal.fired();
+    }
+
+    fn request_navigation(&self, _webview: WebView, request: NavigationRequest) {
+        // P30: Laeuft im `pump` (Host-Thread); der Constellation-Thread
+        // blockiert derweil auf die Antwort — Entscheidungen muessen
+        // innerhalb des Callbacks fallen.
+        self.navigation.fired(request);
+    }
+
+    fn request_unload(&self, _webview: WebView, request: AllowOrDenyRequest) {
+        self.unload.fired(request);
     }
 }
 
@@ -678,6 +707,139 @@ impl HostFavicon {
     }
 }
 
+/// Bruecke fuer Verlaufs-Aenderungen (P30, `notify_history_changed`): meldet
+/// dem Host die Button-Zustaende (zurueck/vor); feuert synchron im `pump`.
+struct HostHistory {
+    callback: Cell<Option<ServoHistoryCallback>>,
+    user_data: Cell<*mut c_void>,
+}
+
+impl HostHistory {
+    fn new() -> Self {
+        Self {
+            callback: Cell::new(None),
+            user_data: Cell::new(std::ptr::null_mut()),
+        }
+    }
+
+    fn changed(&self, webview: &WebView) {
+        if let Some(callback) = self.callback.get() {
+            callback(
+                self.user_data.get(),
+                i32::from(webview.can_go_back()),
+                i32::from(webview.can_go_forward()),
+            );
+        }
+    }
+}
+
+/// Bruecke fuer abgeschlossene Geschichts-Fahrten (P30,
+/// `notify_traversal_complete`): die Zieleinlage steht im Titel-Callback
+/// (`HostMeta`), hier zaehlt nur das "Fahrten-Ende"-Signal.
+struct HostTraversal {
+    callback: Cell<Option<ServoTraversalCallback>>,
+    user_data: Cell<*mut c_void>,
+}
+
+impl HostTraversal {
+    fn new() -> Self {
+        Self {
+            callback: Cell::new(None),
+            user_data: Cell::new(std::ptr::null_mut()),
+        }
+    }
+
+    fn fired(&self) {
+        if let Some(callback) = self.callback.get() {
+            callback(self.user_data.get());
+        }
+    }
+}
+
+/// Bruecke fuer Navigations-Anfragen (P30, `request_navigation`): uebergibt
+/// die Ziel-URL synchron im Callback; der Host kann bis zu dessen Ende mit
+/// `servo_webview_deny_navigation` ablehnen. Ohne Registrierung und ohne
+/// Ablehnung laesst Servos eigene Drop-Antwort die Navigation durch
+/// (upstream-Default: erlauben).
+struct HostNavigation {
+    callback: Cell<Option<ServoNavigationCallback>>,
+    user_data: Cell<*mut c_void>,
+    /// Laufende Anfrage (nur waehrend des Callbacks gefuellt).
+    pending: RefCell<Option<NavigationRequest>>,
+}
+
+impl HostNavigation {
+    fn new() -> Self {
+        Self {
+            callback: Cell::new(None),
+            user_data: Cell::new(std::ptr::null_mut()),
+            pending: RefCell::new(None),
+        }
+    }
+
+    fn fired(&self, request: NavigationRequest) {
+        let Some(callback) = self.callback.get() else {
+            return; // Drop des Requests antwortet "erlauben".
+        };
+        let cstr = CString::new(request.url.as_str())
+            .unwrap_or_else(|_| CString::new("").expect("leerer String ohne NUL"));
+        *self.pending.borrow_mut() = Some(request);
+        callback(self.user_data.get(), cstr.as_ptr());
+        // Nicht abgelehnt: zurueckgeben, Drop antwortet "erlauben".
+        let _ = self.pending.borrow_mut().take();
+    }
+
+    fn deny(&self) -> bool {
+        match self.pending.borrow_mut().take() {
+            Some(request) => {
+                request.deny();
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+/// Bruecke fuer Unload-Anfragen (P30, `request_unload`): Servo will ein
+/// Dokument entladen (Neuladen, Fortbewegung, Schliessen); der Host kann die
+/// Entladung bis zum Ende des Callbacks mit `servo_webview_deny_unload`
+/// verhindern. Nicht beantwortete Anfragen laesst derResponder durch
+/// (upstream-Default: erlauben).
+struct HostUnload {
+    callback: Cell<Option<ServoUnloadCallback>>,
+    user_data: Cell<*mut c_void>,
+    pending: RefCell<Option<AllowOrDenyRequest>>,
+}
+
+impl HostUnload {
+    fn new() -> Self {
+        Self {
+            callback: Cell::new(None),
+            user_data: Cell::new(std::ptr::null_mut()),
+            pending: RefCell::new(None),
+        }
+    }
+
+    fn fired(&self, request: AllowOrDenyRequest) {
+        let Some(callback) = self.callback.get() else {
+            return; // Drop antwortet mit dem Default "erlauben".
+        };
+        *self.pending.borrow_mut() = Some(request);
+        callback(self.user_data.get());
+        let _ = self.pending.borrow_mut().take();
+    }
+
+    fn deny(&self) -> bool {
+        match self.pending.borrow_mut().take() {
+            Some(request) => {
+                request.deny();
+                true
+            }
+            None => false,
+        }
+    }
+}
+
 /// Bruecke fuer Vollbild-Aenderungen (`requestFullscreen`, Esc): haelt
 /// Host-Callback und aktuellen Zustand; Aenderungen laufen auf dem
 /// Host-Thread (im `pump`).
@@ -1001,6 +1163,24 @@ pub type ServoStatusCallback = extern "C" fn(user_data: *mut c_void, status: *co
 /// waehrend des Callbacks** gueltig.
 pub type ServoFaviconCallback =
     extern "C" fn(user_data: *mut c_void, rgba: *const u8, width: u32, height: u32);
+
+/// Host-Callback fuer Verlaufs-Aenderungen (P30): `can_go_back`/`can_go_forward`
+/// als 0/1 fuer die Button-Zustaende des Hosts.
+pub type ServoHistoryCallback =
+    extern "C" fn(user_data: *mut c_void, can_go_back: i32, can_go_forward: i32);
+
+/// Host-Callback fuer abgeschlossene Geschichts-Fahrten (P30, `go_back`/
+/// `go_forward`-Zieleinlage).
+pub type ServoTraversalCallback = extern "C" fn(user_data: *mut c_void);
+
+/// Host-Callback fuer Navigations-Anfragen (P30): `url` (UTF-8, **nur
+/// waehrend des Callbacks gueltig**) ist das Fahrten-Ziel; der Host kann bis
+/// zum Ende des Callbacks mit `servo_webview_deny_navigation` ablehnen.
+pub type ServoNavigationCallback = extern "C" fn(user_data: *mut c_void, url: *const c_char);
+
+/// Host-Callback fuer Unload-Anfragen (P30): der Host kann bis zum Ende des
+/// Callbacks mit `servo_webview_deny_unload` die Entladung verhindern.
+pub type ServoUnloadCallback = extern "C" fn(user_data: *mut c_void);
 
 /// Host-Callback fuer Seiten-Info-Aenderungen. `url`/`title` sind UTF-8 und
 /// **nur waehrend des Callbacks gueltig** (null = noch nicht bekannt bzw. kein
@@ -2676,6 +2856,14 @@ pub struct ServoWebView {
     mime: Rc<mime_retype::MimePool>,
     /// Favicon-Bridge (P34), Delegate und Export teilen die Instanz.
     favicon: Rc<HostFavicon>,
+    /// Verlaufs-Bridge (P30, `notify_history_changed`).
+    history: Rc<HostHistory>,
+    /// Bridge fuer abgeschlossene Geschichts-Fahrten (P30).
+    traversal: Rc<HostTraversal>,
+    /// Bridge fuer Navigations-Anfragen (P30, `request_navigation`).
+    navigation: Rc<HostNavigation>,
+    /// Bridge fuer Unload-Anfragen (P30, `request_unload`).
+    unload: Rc<HostUnload>,
 }
 
 /// Gemeinsame Montage fuer Top-Level- und Kind-Views (P14): Fenster-Huelle,
@@ -2701,6 +2889,10 @@ struct Assembly {
     eval: Rc<HostEval>,
     mime: Rc<mime_retype::MimePool>,
     favicon: Rc<HostFavicon>,
+    history: Rc<HostHistory>,
+    traversal: Rc<HostTraversal>,
+    navigation: Rc<HostNavigation>,
+    unload: Rc<HostUnload>,
     ucm: Rc<UserContentManager>,
 }
 
@@ -2768,6 +2960,10 @@ impl Assembly {
         let new_window = Rc::new(HostNewWindow::new());
         let eval = Rc::new(HostEval::new());
         let favicon = Rc::new(HostFavicon::new());
+        let history = Rc::new(HostHistory::new());
+        let traversal = Rc::new(HostTraversal::new());
+        let navigation = Rc::new(HostNavigation::new());
+        let unload = Rc::new(HostUnload::new());
         let mime = mime_retype::MimePool::new();
         let delegate = Rc::new(FrameDelegate {
             frame_ready: frame_ready.clone(),
@@ -2781,6 +2977,10 @@ impl Assembly {
             new_window: new_window.clone(),
             mime: mime.clone(),
             favicon: favicon.clone(),
+            history: history.clone(),
+            traversal: traversal.clone(),
+            navigation: navigation.clone(),
+            unload: unload.clone(),
         });
 
         // Inhalts-Manager mit der Bruecke fuer den Message-Kanal (P12): vor
@@ -2835,6 +3035,10 @@ impl Assembly {
             ucm,
             mime,
             favicon,
+            history,
+            traversal,
+            navigation,
+            unload,
         })
     }
 
@@ -2866,6 +3070,10 @@ impl Assembly {
             next_script_id: Cell::new(0),
             mime: self.mime,
             favicon: self.favicon,
+            history: self.history,
+            traversal: self.traversal,
+            navigation: self.navigation,
+            unload: self.unload,
         }
     }
 }
@@ -4136,6 +4344,241 @@ pub unsafe extern "C" fn servo_webview_set_favicon_callback(
         return -3;
     }
     0
+}
+
+// ---------------------------------------------------------------------------
+// Navigation und Verlauf (P30)
+// ---------------------------------------------------------------------------
+
+/// 1 = die Seite kann einen Schritt zurueck (Button-Zustand); 0 = nein,
+/// <0 = Fehler. Aktualisiert sich mit dem naechsten `pump`.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_can_go_back(handle: *mut ServoWebView) -> i32 {
+    query_flag(handle, |obj| obj.webview.can_go_back())
+}
+
+/// 1 = die Seite kann einen Schritt vor; 0 = nein, <0 = Fehler.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_can_go_forward(handle: *mut ServoWebView) -> i32 {
+    query_flag(handle, |obj| obj.webview.can_go_forward())
+}
+
+fn query_flag(
+    handle: *mut ServoWebView,
+    f: impl FnOnce(&ServoWebView) -> bool,
+) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        i32::from(f(&*handle))
+    }));
+    result.unwrap_or(-3)
+}
+
+/// Einen Schritt zurueck im Sitzungsverlauf dieses Views. Rueckgabe: 0 =
+/// Fahrt gestartet, 1 = nichts zurueck moeglich, <0 = Fehler. Der Abschluss
+/// meldet `servo_webview_set_traversal_callback`, Zieleinlage `page_info`.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_go_back(handle: *mut ServoWebView) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        if !obj.webview.can_go_back() {
+            return 1;
+        }
+        obj.webview.go_back(1);
+        0
+    }));
+    result.unwrap_or(-3)
+}
+
+/// Einen Schritt vor im Sitzungsverlauf; Werte wie bei `servo_webview_go_back`.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_go_forward(handle: *mut ServoWebView) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        if !obj.webview.can_go_forward() {
+            return 1;
+        }
+        obj.webview.go_forward(1);
+        0
+    }));
+    result.unwrap_or(-3)
+}
+
+/// Die aktuelle Seite neu laden (wie F5; Zaehlt als Geschichts-Fahrt).
+/// Rueckgabe: 0 = ok, <0 = Fehler. Ein Abbrechen des laufenden Ladens bietet
+/// der Kern nicht an (nur seitean via `window.stop()`).
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_reload(handle: *mut ServoWebView) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        (*handle).webview.reload();
+    }));
+    if result.is_err() {
+        return -3;
+    }
+    0
+}
+
+/// Registriert den Callback fuer Verlaufs-Aenderungen (`NULL` = abmelden);
+/// meldet `can_go_back`/`can_go_forward` (0/1), synchron im `pump`.
+///
+/// # Safety
+/// `callback` muss ein gueltiger Funktionszeiger (oder null) sein; `user_data`
+/// wird unveraendert weitergegeben und muss gelten, solange registriert.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_set_history_callback(
+    handle: *mut ServoWebView,
+    callback: Option<ServoHistoryCallback>,
+    user_data: *mut c_void,
+) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.history.callback.set(callback);
+        obj.history.user_data.set(if callback.is_some() {
+            user_data
+        } else {
+            std::ptr::null_mut()
+        });
+    }));
+    if result.is_err() {
+        return -3;
+    }
+    0
+}
+
+/// Registriert den Callback fuer abgeschlossene Geschichts-Fahrten
+/// (`NULL` = abmelden), synchron im `pump`. Rueckgabe: 0 = ok.
+///
+/// # Safety
+/// Wie bei `servo_webview_set_history_callback`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_set_traversal_callback(
+    handle: *mut ServoWebView,
+    callback: Option<ServoTraversalCallback>,
+    user_data: *mut c_void,
+) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.traversal.callback.set(callback);
+        obj.traversal.user_data.set(if callback.is_some() {
+            user_data
+        } else {
+            std::ptr::null_mut()
+        });
+    }));
+    if result.is_err() {
+        return -3;
+    }
+    0
+}
+
+/// Registriert den Callback fuer Navigations-Anfragen (`NULL` = abmelden =
+/// alles zulassen). Laeuft synchron im `pump` (UI-Thread), waehrend die
+/// Constellation auf die Antwort wartet: der Host kann innerhalb des
+/// Callbacks `servo_webview_deny_navigation` aufrufen, um die Fahrt zu
+/// verhindern; sonst laesst Servos Drop-Antwort sie durch. Rueckgabe: 0 = ok.
+///
+/// # Safety
+/// Wie bei den anderen set-Callback-Exporten; `url` im Callback ist UTF-8
+/// und nur waehrend des Callbacks gueltig.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_set_navigation_callback(
+    handle: *mut ServoWebView,
+    callback: Option<ServoNavigationCallback>,
+    user_data: *mut c_void,
+) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.navigation.callback.set(callback);
+        obj.navigation.user_data.set(if callback.is_some() {
+            user_data
+        } else {
+            std::ptr::null_mut()
+        });
+    }));
+    if result.is_err() {
+        return -3;
+    }
+    0
+}
+
+/// Lehnt die laufende Navigations-Anfrage ab (nur innerhalb des
+/// Navigation-Callbacks sinnvoll). Rueckgabe: 0 = abgelehnt, 1 = keine
+/// Anfrage offen, <0 = Fehler.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_deny_navigation(handle: *mut ServoWebView) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        i32::from(!obj.navigation.deny())
+    }));
+    result.unwrap_or(-3)
+}
+
+/// Registriert den Callback fuer Unload-Anfragen (`NULL` = abmelden = alles
+/// zulassen); laeuft wie der Navigations-Callback synchron im `pump`, der
+/// Host kann innerhalb mit `servo_webview_deny_unload` verhindern.
+/// Rueckgabe: 0 = ok.
+///
+/// # Safety
+/// Wie bei den anderen set-Callback-Exporte.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_set_unload_callback(
+    handle: *mut ServoWebView,
+    callback: Option<ServoUnloadCallback>,
+    user_data: *mut c_void,
+) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.unload.callback.set(callback);
+        obj.unload.user_data.set(if callback.is_some() {
+            user_data
+        } else {
+            std::ptr::null_mut()
+        });
+    }));
+    if result.is_err() {
+        return -3;
+    }
+    0
+}
+
+/// Verhindert die laufende Unload-Anfrage (nur im Unload-Callback
+/// sinnvoll). Rueckgabe: 0 = verhindert, 1 = keine Anfrage offen, <0 = Fehler.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_deny_unload(handle: *mut ServoWebView) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        i32::from(!obj.unload.deny())
+    }));
+    result.unwrap_or(-3)
 }
 
 // ---------------------------------------------------------------------------

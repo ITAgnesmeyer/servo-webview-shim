@@ -97,6 +97,21 @@ namespace ServoWebViewExample
                 }
             };
             w.WebMessageReceived += m => { _lastMessage = m.Body.GetRawText(); RefreshTitle(); };
+            // Navigation/Verlauf (P30): V: zeigt die Button-Zustaende zurueck/vor,
+            // L:<n> zaehlt Navigations-Anfragen. SERVO_DENY_NAV=<teil> laesst
+            // Anfragen auf URLs mit diesem Teil abbrechen (Test des Cancel-Pfads).
+            w.HistoryChanged += () => RefreshTitle();
+            w.NavigationStarting += (_, e) =>
+            {
+                _navRequestCount++;
+                if (_denyNavPart is not null && e.Url.Contains(_denyNavPart,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    e.Cancel = true;
+                    _navBlockedCount++;
+                }
+                RefreshTitle();
+            };
         }
 
         private async Task DemoMessageRoundtripAsync(ServoWebViewControl w)
@@ -123,6 +138,10 @@ namespace ServoWebViewExample
         private string? _lastMessage;
         private int _faviconCount; // Anzahl Favicon-Meldungen (P34, Titel-Marke)
         private Icon? _pageIcon; // aus dem Favicon gebaut (P34), Besitz beim Fenster
+        private int _navRequestCount; // Navigations-Anfragen (P30, Titel-Marke L:)
+        private int _navBlockedCount; // davon abgelehnte (P30, Titel-Marke X:)
+        private static readonly string? _denyNavPart =
+            Environment.GetEnvironmentVariable("SERVO_DENY_NAV"); // URL-Teil, der abbrechen laesst (P30)
 
         /// <summary>Fenster-Icon aus dem Seiten-Icon bauen (P34); null = Hausicon.</summary>
         private void ApplyFavicon(ServoWebViewControl w)
@@ -150,12 +169,17 @@ namespace ServoWebViewExample
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern bool DestroyIcon(IntPtr handle);
 
-        /// <summary>Titel-Show: Hover-URL vor Seitentitel vor Basis-Titel; N:&lt;n&gt; = verworfene Fenster-Anfragen, M:... = letzte Message-Kanal-Antwort, I:&lt;n&gt; = Favicon-Meldungen (P34).</summary>
+        /// <summary>Titel-Show: Hover-URL vor Seitentitel vor Basis-Titel; N:&lt;n&gt; = verworfene Fenster-Anfragen, M:... = letzte Message-Kanal-Antwort, I:&lt;n&gt; = Favicon-Meldungen (P34), V:&lt;bz&gt; = Verlauf-Button-Zustaende, L:&lt;n&gt;/X:&lt;n&gt; = Navigations-Anfragen/abgewehrte Fahrten (P30).</summary>
         private void RefreshTitle()
         {
             string marker = (_newWindowCount > 0 ? $"N:{_newWindowCount} " : "")
                 + (_lastMessage is not null ? $"M:{_lastMessage} " : "")
-                + (_faviconCount > 0 ? $"I:{_faviconCount} " : "");
+                + (_faviconCount > 0 ? $"I:{_faviconCount} " : "")
+                + (_navRequestCount > 0
+                    ? $"V:{(_webView.CanGoBack ? "1" : "0")}{(_webView.CanGoForward ? "1" : "0")} "
+                        + $"L:{_navRequestCount} "
+                    : "")
+                + (_navBlockedCount > 0 ? $"X:{_navBlockedCount} " : "");
             Text = _hoverUrl is not null ? $"{_baseTitle} - {marker}{_hoverUrl}"
                 : _pageTitle is not null ? $"{_baseTitle} - {marker}{_pageTitle}"
                 : $"{_baseTitle}{(marker.Length > 0 ? " - " + marker.TrimEnd() : "")}";
