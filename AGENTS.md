@@ -29,17 +29,22 @@ Reihenfolge der Optionen, immer ohne Servo-Änderung:
    Scrollbars (P3), Mini-DevTools per User-Script (P13), Klick-Korrekturen.
    Ein polyfillartender `servo_webview_add_user_script`-Einsatz muss als solche
    Funktion klar dokumentiert und abschaltbar sein.
-3. **Als Grenze dokumentieren**: README „Bekannte Grenzen“ + `docs/plans.md`,
-   mit der Beobachtung, was Firefox/Chrome an der Stelle tun — damit die
-   Entscheidung nachvollziehbar bleibt.
+3. **Als Grenze dokumentieren**: Kurzpunkt in README „Bekannte Grenzen“ +
+   Begründung im Plan-Dokument unter `docs/plans/`, mit der Beobachtung,
+   was Firefox/Chrome an der Stelle tun — damit die Entscheidung
+   nachvollziehbar bleibt.
 
 ## Repo-Konventionen (Kurzform)
 
 - Dokumentation und Antworten auf **Deutsch**.
-- Pro Thema ein Abschnitt in `docs/plans.md` (`## PXX …`), Commits im Stil
+- Pro Thema ein Dokument in `docs/plans/` (`pXX-…md`); `docs/plans.md` führt
+  nur die Status-Tabelle aller Pläne; `CHANGELOG.md` die Wechselhistorie
+  (je Plan ein Punkt, beim Abschluss schreiben). Commits im Stil
   `PXX: Plan …` → `PXX Schritt 1: …` → `Schritt 2` → `Schritt 3: Test + Doku`.
 - Bei neuen Schaltern: README-Schalterliste, `docs/embedding.md`
-  (Export-Abschnitt) und die Gesamt-Doku in `docs/plans.md` mitpflegen.
+  (Export-Abschnitt) und das Plan-Dokument in `docs/plans/` mitpflegen;
+  README „Bekannte Grenzen“ bleibt die Kurzliste mit Links auf die
+  Plan-Dokumente (Details dort, nicht im README).
 - TEMP-Harnesses (`<repo>\.tmp-*`) sind Arbeitsmittel: nach Abschluss löschen,
   nie committen.
 - Build des Shims: `rust/build.ps1` (Release gegen

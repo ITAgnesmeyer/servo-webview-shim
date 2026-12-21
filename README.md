@@ -49,8 +49,10 @@ dotnet/ServoWebView/      WinForms-Control als eigenes Projekt (NuGet-Vorbild)
 example/ServoWebViewExample/   Beispiel-Host (net10.0-windows, ProjectReference)
   MainForm.cs             dünnes Beispiel-Formular (Control + Dock=Fill)
 servo-webview-shim.slnx   .NET-Solution (Control + Beispiel)
+CHANGELOG.md              Wechselhistorie (je Plan gruppiert)
 docs/embedding.md         ABI, Thread-/Pixel-Konvention, Aufrufreihenfolge
-docs/plans.md             Arbeitsplan: Grenzen abbauen (Status je Schritt)
+docs/plans.md             Arbeitsplan: Status-Tabelle aller Pläne (P1…)
+docs/plans/               je Plan ein Dokument (p1-….md … p28-….md)
 ```
 
 Der **Servo-Quellcode ist nicht Teil dieses Repos.** Er wird zur Buildzeit als
@@ -156,192 +158,74 @@ New-Item -ItemType Junction -Path D:\dev\servo -Target D:\anderswo\servo
    `ExitProcess` hängen).
    Unter WinForms geht's kürzer: auf das Projekt `dotnet/ServoWebView`
    verweisen (ProjectReference; später als NuGet-Paket `ServoWebView`, siehe
-   `docs/plans.md` P10) und das `ServoWebViewControl` platzieren — alles
+   `docs/plans/p10-steuerung-nuget.md`) und das `ServoWebViewControl` platzieren — alles
    andere erledigt es selbst.
 
 Andere Hosts (Win32/C++, WPF, Avalonia …) funktionieren nach demselben Muster;
 die Beispiel-App ist bewusst minimalistisch gehalten.
 
-## Bekannte Grenzen / To-dos
+## Bekannte Grenzen
 
-Abbauplan mit Fortschritt: [`docs/plans.md`](docs/plans.md).
+Die Einzelheiten liegen in den Plan-Dokumenten unter
+[`docs/plans/`](docs/plans/) – dort je Plan: Befund, Umsetzung und die
+dokumentierte Restgrenze; der Status (✅/🟨/⬜) steht in der Tabelle von
+[`docs/plans.md`](docs/plans.md). Die Historie: [`CHANGELOG.md`](CHANGELOG.md).
 
-- Von den Embedder-Controls sind Kontextmenü, `<select>`-Dropdowns, Tooltips
-  und die einfachen Dialoge (`alert`/`confirm`/`prompt`) gebridgt; ColorPicker,
-  FilePicker und IME-Panel werden bewusst nicht durchgereicht (Antwort =
-  Abbruch). Zwei Grenzen dabei: Servo bridgt für Tooltips nur Alt-Texte von
-  `<img>`-Elementen (das `title`-Attribut löst nichts aus), und ein Dropdown
-  schließt sich beim Öffnen selbst (upstream servo/servo#50239) — das Beispiel
-  öffnet es deshalb per Zweit-Klick. Neue Fenster (`window.open`/`target=_blank`)
-  sind echte Hilfs-WebViews (Standard-Popup oder `AcceptNewWindow`), bei der
-  Anfrage liefert Servo weder URL noch Fenster-Typ (beides erscheint später
-  über die Events des Kind-Controls), und `window.open`-Größenangaben sind
-  nicht durchgereicht. Gebridgte Delegate-Pfade sonst: Hover-Mauszeiger
-  (`notify_cursor_changed`), Status-Text/Link-Hover
-  (`notify_status_text_changed`), URL/Titel/Ladestatus
-  (`notify_url_changed`/`notify_page_title_changed`/`notify_load_status_changed`),
-  close und Crash (`notify_closed`/`notify_crashed`), Vollbild
-  (`notify_fullscreen_state_changed`; die Esc-Taste handled der Host per `servo_webview_exit_fullscreen`),
-  Fenster-Anfragen (`request_create_new`).
-- WebGPU: Eingebaut (Shim-Cargo-Feature `webgpu`), aber prozessweit
-  standardmäßig aus; `ServoWebViewControl.WebGpuEnabled` setzt Servos Pref
-  `dom_webgpu_enabled` — vor der ersten Control-Erzeugung beim Start wirksam,
-  sonst sofort für neue Dokumente (geladene Seiten brauchen ein Neuladen).
-  Die Backend-Wahl übernimmt wgpu automatisch; Servos
-  `dom_webgpu_wgpu_backend` ist über den generischen Pref-Schalter setzbar.
-- Web-Kompatibilität: IndexedDB, `:has()`-Selector, IntersectionObserver und
-  Stylos SVG-Eigenschaften (damit auch die SVG-Werte von `pointer-events` wie
-  `all`) sind bei Servo implementiert, aber per Pref standardmäßig aus; das
-  Beispiel schaltet sie prozessweit **an** (`SERVO_INDEXEDDB=0` /
-  `SERVO_CSS_HAS=0` / `SERVO_IO=0` / `SERVO_CSS_SVG=0` setzt sie zurück).
-  Ebenso `aspect-ratio` an nicht-ersetzten Boxen (Servo-Pref
-  `layout_css_aspect_ratio_enabled`, upstream seit 24.11.2026 und per Default
-  aus): das Beispiel schaltet sie prozessweit **an** über
-  `ServoWebViewControl.CssAspectRatioEnabled` (`SERVO_ASPECT_RATIO=0` aus);
-  ohne diesen Schalter kollabieren `picture{aspect-ratio} > img{absolut}`-
-  Teaser (zdf.de) auf Höhe 0, die Seite zeigt dann nur noch Header und
-  Icons (P24).
-  Grenzen: `window.indexedDB` erscheint erst
-  im nächsten Dokument (Neuladen), `:has()` bleibt experimentell und braucht
-  im Shim eine Stylo-Abhängigkeit mit identischer Rev wie der Servo-Checkout.
-  Ohne die SVG-Eigenschaften erben Bedienelemente des ARD-/tagesschau-Players
-  (`pointer-events: all` in `none`-Containern) das `none` und sind nicht
-  trafbar (P20).
-- SVG-Icons/Buttons aus **externen Sprites** (`<use href="datei.svg#id">`):
-  Servo löst `<use>` nur auf Gleichdokument-Fragmente `#id` auf, externe Ziele
-  zeichnet es nicht — deshalb fehlten auf zdf.de und weiteren ARD-Seiten viele
-  Buttons (Suche/Menü/Play) komplett, während Edge sie zeigt. Dagegen trägt der
-  Shim einen **SVG-Sprite-Polyfill** (P23) als UserScript ein: Er holt
-  gleichursprünliche http/https-Sprites per `fetch`, kopiert das Ziel in ein
-  `<defs>` desselben SVGs und schreibt `href` auf `#id` um — genau den Pfad,
-  den Servo rendert. Auf Seiten mit React-Hydration-Anzeichen (Next.js u. ä)
-   beginnt der Eingriff verspätet (~5 s nach `load`), damit er nicht in die
-   Vergleichswelle der Hydration fällt (React-Fehler #418; Details P23 in
-   `docs/plans.md`). Prozessweit über
-  `ServoWebViewControl.SvgSpriteInliningEnabled` (im Beispiel standardmäßig
-  an, `SERVO_SVG_SPRITE=0` aus; zählt pro View-Erzeugung, bestehende Views
-  ändern sich nicht). Grenzen: Cross-Origin-Sprites, Shadow-DOM, CSP-blockierte
-  `fetch`; Befund und Belege in `docs/plans.md` (P23).
-- HLS mit **relativen Segment-URLs** (`<video src="index.m3u8">`): Servos
-  nativer HLS-Pfad (`hlsdemux` über GStreamer) läuft gegen eine
-  `servosrc://`-Bridge, die die Basis-URI der Playlist verliert — jede
-  Playlist mit relativen Segment-Angaben stirbt mit „Invalid playlist“,
-  obwohl Decoder und Netzwerk da sind (absolute Playlists spielen). Dagegen
-  trägt der Shim einen **abschaltbaren HLS-Workaround** (P25-Nachlese) als
-  UserScript ein: Er fängt `HTMLMediaElement.src` auf `.m3u8`, holt die
-  Playlist per `fetch`, setzt alle URIs absolut und legt das Ergebnis als
-  Blob unters Element. Prozessweit über
-  `ServoWebViewControl.HlsPlaylistFixEnabled` (Standard: **aus**; zählt pro
-  View-Erzeugung, bestehende Views ändern sich nicht). Grenzen:
-  Live-Playlists werden nicht nachgeladen, MSE-Player bleiben unberührt;
-  Befund und Belege in `docs/plans.md` (P25-Nachlese).
-- **ZDF-Mediathek ohne MSE**: der NGPlayer der Mediathek braucht MSE (Grenze
-  oben) und legt in Servo nie ein `<video>`-Element an — die Seite selbst
-  liefert aber im serverseitig gerenderten `ld+json`-Block unter `contentUrl`
-  dasselbe Video als öffentliches, natives `master.m3u8` (MPEG-TS, ohne DRM).
-  Der Schalter `ServoWebViewControl.ZdfHlsFallbackEnabled` (Beispiel:
-  `SERVO_ZDF_HLS=1`, Standard: **aus** — seitenbezogener Polyfill) trägt dafür
-  ein UserScript für `*.zdf.de`/`*.zdfmedia.de` ein: es übernimmt ein
-  sichtbares, leeres `<video>`, sonst zeigt es nach ~4 s ein eigenes
-  `<video controls>` als festes Overlay oben am Fensterrand (x-Knopf blendet
-  es aus) und spielt die Playlist (bei Autoplay-Block gemuteten Zweitanlauf).
-  Der HLS-Workaround
-  oben ist dafür nicht nötig (die ZDF-Manifests sind durchgehend absolut).
-  Grenzen: nur Sendungen mit `ld+json`-Wiedergabe-Eintrag, kein Live, keine
-  EME-verschlüsselten Filme; Befund und Belege in `docs/plans.md` (P26).
-- Video/Audio: progressive Quellen (`<video src>` mit mp4/webm über
-  GStreamer, Feature `media-gstreamer`) spielen — auch in der Shim-DLL
-  getestet (readyState 4, `currentTime` läuft). natives HLS spielt, wenn die
-  Playlist absolute Segment-URLs enthält (oder der Workaround-Schalter oben
-  an steht); über https brauchen die Unter-Playlists dabei ein TLS-Backend —
-  die Beispiel-App weist GStreamer es per `GIO_MODULE_DIR` auf das
-  SDK-Verzeichnis `lib\gio\modules` hin, sonst heißt es
-  „TLS/SSL support not available“. **MediaSource Extensions
-  fehlen** jedoch komplett (`window.MediaSource` ist in Servo `undefined`,
-  der Checkout hat keine `SourceBuffer`-Implementierung): Adaptive-Streaming-
-  Player (DASH/HLS über MSE), wie ihn zdf.de in der Mediathek einsetzt,
-  starten dort gar nicht — oft wird nicht einmal eine Player-Oberfläche
-  angelegt. Befund und Belege in `docs/plans.md` (P25).
-- Content-Typen: Servo kennt als Text nur `text/plain` und `text/vtt`; was der
-  Server sonst als Text liefert (`text/markdown` aus der GitHub-Doku, CSV,
-  YAML, Logs …), zeigt Servo als „Unknown content type"-Fallbackseite. Der Shim
-  greift deshalb bei Dokument-Lasten ein, deren URL-Endung, Query- oder
-  Pfad-Muster auf eine Regel passt:
-  Er ruft die URL auf einem eigenen Thread vor und liefert sie als `text/plain`
-  (oder den Zieltyp der Regel) an Servo um, aber nur, wenn der gelieferte Typ
-  Servo wirklich unverstanden ließe — sonst lässt er Servo selbst laden.
-  Eingebaute Defaults: 51 Endungen aus der MimeTypeExtension-Registry (MIT),
-  deren `text/*`-Typen Servo nicht versteht (u. a. `.md`, `.markdown`, `.csv`,
-  `.tsv`, `.yaml`, `.yml`, `.log`, `.ini`, `.toml`, `.rtx`, `.ics`), plus die
-  Query-Muster `?displayMode=plain`, `?plain=1` und das Pfad-Muster
-  `/api/article/body` (GitHub-Doku-Rohtext-Endpunkt); der Host ergänzt Regeln per
-  `ServoWebViewControl.AddMimeRule` und schaltet Defaults/Eingriff über
-  `MimeDefaultsEnabled`/`MimeRetypeEnabled` (im Beispiel standardmäßig an,
-  `SERVO_MIME=0` aus). Neu geöffnete Fenster (`window.open`, `target=_blank`)
-  erben Schalter und Regeln der Eltern-View. Grenzen: Auslöser ist die
-  URL-Endung, das Query- oder das Pfad-Muster (den Typ kennt man vor dem
-  Request nicht), Nur-GET-Navigationen
-  im Hauptrahmen, der Vorabruf führt
-  nur die Cookie-Zeile der Anfrage mit, tauscht aber keinen Vorrat mit Servo —
-  bei Fehler, Redirect-Kette ohne Ziel, mehr als
-  8 MiB Body oder unklarer Kodierung wird durchgelassen (P21).
-- Persistente Profile: Mit `ServoWebViewControl.StorageDirectory` bzw.
-  `servo_webview_set_storage_dir` setzt der Host Servos
-  `Opts.storage_directory` — IndexedDB, Web Storage, Cookies und Caches
-  landen dann in einem freien Verzeichnis und überleben den
-  Prozessneustart (ohne Angabe: temporäres Verzeichnis wie bisher). Wirksam
-  nur vor der ersten Control-Erzeugung; das Beispiel nutzt per Default
-  `%LOCALAPPDATA%\ServoWebViewExample\profile` (`SERVO_DATA_DIR`
-  übersteuert, `SERVO_DATA_DIR=""` = temporär).
-- Generischer Pref-Schalter: `ServoWebViewControl.SetPreference`/
-  `GetPreference`/`PreferenceExists` setzen/lesen jede Feld-Pref von Servos
-  `Preferences` namentlich (kein pauschales Anschalten; das Beispiel nimmt
-  zusätzliche Paare aus `SERVO_PREF=name=value,...` entgegen). Weitere
-  Servo-Freigabeflaggen (WebGL2, Web Animations, Container Queries,
-  backdrop-filter …) bleiben per Default aus — die Gates markieren bei Servo
-  Unfertiges. Grenzen: nur Feldnamen (nicht der Punktstil der CLI;
-  `layout.css.has-selector.enabled` bleibt dem dedizierten Schalter
-  vorbehalten), Werttypen bool/i64/u64/f64/String (eine Array-Pref wird
-  abgewiesen), und unbekannte Namen/Typfehler kehren als Fehlercode zurück,
-  statt den Host per Panik zu töten.
-- Zoom: Tastatur (Strg +/-/0) und Strg+Mausrad sind angebunden. Eigenen
-  Menü-Eintrag kann der Host über die öffentlichen `ZoomIn/Out/Reset`-Methoden
-  selbst bauen; Pinch-Gesten (`InputEvent::Gesture`) sind nicht gebridgt. Der
-  Zoom überlebt Navigationen.
-- Resize/DPI: Rendering folgt. Der Pump ist nicht vsync-getrieben (das liefert
-  Servos öffentliche API dem Embedder nicht), sondern adaptiv: 16 ms bei
-  Animation oder frischer Eingabe, 60 ms im Idle (`servo_webview_animating`).
-- Multi-WebView pro Prozess: Alle Handles teilen die eine Servo-Instanz
-  (Servos globale `Opts` vertragen nur ein `build()`); getestet mit
-  `ServoWebViewExample.exe --two` (zwei Views, eine schließbar). Damit
-  Servos Threads vor dem Prozess-Exit enden (sonst Hängsleiche), gibt
-  `servo_webview_shutdown` nach dem letzten `destroy` die Anker-Referenz
-  frei und Servos Exit-Handshake läuft; das `ServoWebViewControl` erledigt
-  das über einen Handle-Zähler selbst.
-- Tastatur/IME: Sondertasten per VK-Tabelle, Zeichen als Commit; Auto-Wiederholung
-  (`event.repeat`) und IME-Komposition (`WM_IME_COMPOSITION` → Update/Commit/
-  Dismissed) sind gebridgt — der IME-Pfad ist mangels installierter fernöstlicher
-  IME nur statisch geprüft.
-- JS-Auswertung und Message-Kanal: Ergebnisse werden WebDriver-artig
-  serialisiert (DOM-Knoten/Funktionen nur als Platzhalter); der Kanal
-  transportiert JSON statt strukturiertes Klonen (Funktionen/undefined
-  fallen weg, iframes teilen sich die Fassade ohne Frame-Kennung) und
-  eigene UserSkripte wirken — wie bei WebView2 — erst ab der nächsten
-  Navigation (die interne Brücke ausgenommen, sie gilt ab der Start-URL).
-- Mini-DevTools (`ServoDevTools`, F12): Konsole und Ausdruck-Evaluation in
-  einer eigenen Inspect-Seite, ganz auf P11/P12 aufgebaut — Servo hat weder
-  DevTools-UI noch CDP. Die Konsole beginnt erst beim Anhängen (keine
-  Historie), das DOM erscheint nur als String-Snapshot, Einträge aus
-  prozessfremden iframes können verloren gehen, und Reload/Evaluation laufen
-  über den Pump (Latenz ~ zwei Ticks).
-- CI ist noch nicht eingerichtet, aber das Repo ist inzwischen dafür
-  selbstgenügsam: Servo liegt als Git-Submodule `external/servo` (auf den Pin
-  oben festgenagelt) im Repo, und die Skripte finden ihn dort automatisch als
-  Rückfall (Junction auf `..\servo` legt `build.ps1` selbst an). Ein
-  Windows-Job (Checkout inkl. Submodule, `target/`-Cache, `build.ps1`,
-  `dotnet build`) ließe sich damit sofort schreiben — bewusst fehlt die Datei
-  noch: der Erstbau ohne Cache baut quasi ganz Servo (Stunden), bevor sich ein
-  zeitgeplanter Warmhalte-Job lohnt.
+Die gröbsten Restgrenzen auf einen Blick:
+
+- **MediaSource (DASH/HLS-Player) fehlt im Servo-Kern** (upstream
+  servo/servo#22416, offen) – MSE-Player starten gar nicht; milde Auswege:
+  HLS-Workaround `HlsPlaylistFixEnabled` (`SERVO_HLS_FIX=1`, aus) und
+  ZDF-Fallback `ZdfHlsFallbackEnabled` (`SERVO_ZDF_HLS=1`, aus)
+  ([P25](docs/plans/p25-videos-zdf-mse.md), [P26](docs/plans/p26-zdf-hls-fallback.md)).
+- **Natives HLS mit relativen Playlist-URIs** stirbt am Basis-URI-Verlust der
+  `servosrc://`-Bridge – absolute Playlists und progressive Quellen spielen
+  ([P25](docs/plans/p25-videos-zdf-mse.md)).
+- **Externe SVG-Sprites** (`<use href="datei.svg#id">`) löst Servo nicht auf –
+  Polyfill `SvgSpriteInliningEnabled` (default-an, `SERVO_SVG_SPRITE=0` aus);
+  Grenzen: Cross-Origin, Shadow-DOM, CSP
+  ([P23](docs/plans/p23-externe-svg-sprites.md)).
+- **Pref-behinderte Web-Features** (`:has()`, SVG-CSS/`pointer-events`,
+  `aspect-ratio` nicht-ersetzt, IntersectionObserver, IndexedDB, WebGPU) sind
+  bei Servo per Default aus – die Beispiel-Schalter stehen im Einführungstext
+  oben; für die beiden Stylo-Schalter (`CssHasSelectorEnabled`,
+  `CssSvgPropertiesEnabled`) muss die Stylo-Rev zur Servo-Rev passen
+  ([P16](docs/plans/p16-web-kompatibilitaet.md),
+  [P20](docs/plans/p20-pointer-events.md),
+  [P24](docs/plans/p24-aspect-ratio.md); Pflichtliste in
+  [P27](docs/plans/p27-checkout-update.md)).
+- **MIME-Eingriff** (Rohtext für `.md`/`.csv` & Co.) triggert über URL-Muster
+  (Endung/Query/Pfad), der Vorabruf tauscht nur die Cookie-Zeile –
+  `MimeRetypeEnabled`/`MimeDefaultsEnabled`/`AddMimeRule`
+  ([P21](docs/plans/p21-mime-typ-eingriff.md),
+  [P22](docs/plans/p22-trefferquellen-mime.md)).
+- **Tooltips** nur über `<img alt>` (Servo bridgt kein `title`);
+  `<select>`-Dropdowns schließen sich beim Öffnen selbst (upstream
+  servo/servo#50239) – das Beispiel öffnet per Zweit-Klick; ColorPicker,
+  FilePicker und IME-Panel werden bewusst abgebrochen
+  ([P3](docs/plans/p3-bridge-embedder-controls.md)).
+- **`window.open`-Anfragen** kommen URL- und typlos an (beides folgt später
+  über die Kind-Events), Größenangaben sind nicht durchgereicht
+  ([P14](docs/plans/p14-neues-fenster.md)); Pinch-Gesten sind nicht gebridgt,
+  Tastatur-/Rad-Zoom schon ([P2](docs/plans/p2-zoom-per-strg-wheel.md)).
+- **Pump** nicht vsync-getrieben, sondern adaptiv 16/60 ms
+  ([P4](docs/plans/p4-pump-bedarfsgesteuert.md)); **IME-Komposition** mangels
+  installierter fernöstlicher IME nur statisch geprüft
+  ([P5](docs/plans/p5-tastatur-ime.md)).
+- **JS/Message-Kanal:** Ergebnisse WebDriver-artig serialisiert, Kanal
+  transportiert JSON statt strukturiertes Klonen, eigene UserSkripte wirken ab
+  nächster Navigation ([P11](docs/plans/p11-javascript-auswerten.md),
+  [P12](docs/plans/p12-message-kanal.md)); **Mini-DevTools** ohne
+  Konsolen-Historie, DOM nur als Snapshot
+  ([P13](docs/plans/p13-mini-devtools.md)).
+- **Persistente Profile** nur vor der ersten Control-Erzeugung setzbar
+  (`StorageDirectory`, `SERVO_DATA_DIR`;
+  [P18](docs/plans/p18-storage-directory.md)); generische Prefs wirken nach
+  dem Start nur für neue Dokumente (Neuladen;
+  [P17](docs/plans/p17-generischer-pref-schalter.md)).
+- **CI** ([P9](docs/plans/p9-ci.md)) und **NuGet-Paket**
+  ([P10](docs/plans/p10-steuerung-nuget.md)) sind als 🟨 dokumentiert: Repo ist
+  submodule-seitig selbstgenügsam, die Workflow-Datei fehlt bewusst noch.
 
 ## Lizenz
 

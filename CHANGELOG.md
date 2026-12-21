@@ -1,0 +1,99 @@
+# CHANGELOG
+
+Die Wechselhistorie des Shims, je Plan gruppiert (Einzelheiten, Befunde und
+Nachsteuerungen in den Plan-Dokumenten unter [`docs/plans/`](docs/plans/));
+der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
+
+## 16.12.2026
+
+- **P23 — Externe SVG-Sprites (✅):** UserScript-Polyfill für
+  `<use href="datei.svg#id">` (fetch + `<defs>`-Kopie + Umschreibung auf `#id`),
+  Schalter `servo_webview_set_svg_sprite` /
+  `ServoWebViewControl.SvgSpriteInliningEnabled` (Beispiel: default-an,
+  `SERVO_SVG_SPRITE=0` aus). Nachsteuerung: Start ~5 s verzögert auf Seiten mit
+  React-Hydration-Anzeichen (React-Fehler #418). Die zdf.de-Icons sind wieder da.
+- **P24 — `aspect-ratio` an nicht-ersetzten Boxen (✅):** prozessweiter Schalter
+  `servo_webview_set_aspect_ratio` / `CssAspectRatioEnabled` (default-an,
+  `SERVO_ASPECT_RATIO=0` aus); der ZDF-Teaser-Rumpf kollabiert nicht mehr.
+- **P25 — Video zdf.de / MSE-Grenze (✅):** Befund: MediaSource fehlt im
+  Servo-Kern (upstream servo/servo#22416); HLS mit relativen Playlist-URIs
+  scheitert am Basis-URI-Verlust der `servosrc://`-Bridge. Dagegen
+  Playlist-Rewrite-Schalter `servo_webview_set_hls_fix` /
+  `HlsPlaylistFixEnabled` (Standard aus, `SERVO_HLS_FIX=1`).
+- **P26 — ZDF-HLS-Fallback (✅):** UserScript liest das öffentliche
+  `master.m3u8` aus dem `ld+json` der Mediathekseite und zeigt es in einem
+  eigenen Overlay-Video (x-Knopf); Schalter `servo_webview_set_zdf_hls` /
+  `ZdfHlsFallbackEnabled` (Standard aus, `SERVO_ZDF_HLS=1`). Beispiel-App setzt
+  `GIO_MODULE_DIR` auf das GStreamer-SDK (TLS für https-Unteranfragen).
+- **P27 — Checkout-Update-Plan (⬜):** Durchsicht der 125 Commits
+  `5ea3cfe82a7 → 482d1b148b1` mit Bruchliste (Stylo-Rev, Cursor-API,
+  Cargo.lock); Umsetzung steht aus.
+- **Build:** Shim-DLL-Zentrale `lib\` im Repo, nach Profil getrennt
+  (`lib\release\`, `lib\debug\`); `Directory.Build.props` verteilt sie in die
+  Bin-Ordner beider DotNet-Projekte (`-p:ShimProfile=debug` wählt).
+
+## 15.12.2026
+
+- **P19 — Prozess-Exit (✅):** `servo_webview_shutdown` gibt die Anker-Referenz
+  der geteilten Servo-Instanz frei; das Control zählt Handles und ruft nach dem
+  letzten `destroy` selbst auf — keine Hängsleiche mehr im Taskmanager.
+- **P20 — `pointer-events` SVG-Werte (✅):** `servo_webview_set_svg_properties` /
+  `CssSvgPropertiesEnabled` (default-an, `SERVO_CSS_SVG=0` aus) schaltet Stylos
+  SVG-CSS-Prefs an; die ARD-/tagesschau-Bedienleiste ist trafbar.
+- **P21/P22 — MIME-Typ-Eingriff (✅):** Rohtext statt „Unknown content type“ bei
+  Endung/Query-/Pfad-Mustern via `load_web_resource`-Interception; Schalter
+  `MimeRetypeEnabled`/`MimeDefaultsEnabled`/`AddMimeRule` (`SERVO_MIME=0` aus);
+  51 Endungen aus der MimeTypeExtension-Registry, Query-Muster
+  `?displayMode=plain`/`?plain=1`, Pfad-Muster `/api/article/body`; neue Fenster
+  erben Schalter und Regeln der Eltern-View.
+- **Cargo-Feature `subtlecrypto`** einkompiliert (`crypto.subtle`, braucht der
+  ZDF-NGPlayer/ApolloSSR).
+- **Projektregeln:** AGENTS.md (Upstream bleibt unverändert, keine
+  Upstream-Issues); TEMP-Harnesses (`.tmp-*/`) gitignore-seitig ausgeschlossen.
+
+## 11.12.2026 — Plan-Pass P1–P18
+
+- **P1 Seiten-Metadaten (✅):** Events für URL/Titel/Ladestatus,
+  `PageClosed(reason)` (close und Crash), `IsLoading`.
+- **P2 Zoom per Strg+Mausrad (✅)** ergänzt (Tastatur-Zoom war schon da).
+- **P3 Embedder-Controls (✅):** `<select>`-Dropdowns (Zweit-Klick-Pfad wegen
+  upstream servo/servo#50239), Tooltips (nur `alt`-Texte),
+  `alert`/`confirm`/`prompt`.
+- **P4 Bedarfsgesteuerter Pump (✅):** adaptiver Takt 16/60 ms statt starr 60 Hz.
+- **P5 Tastatur/IME (✅):** Auto-Wiederholung (`event.repeat`) und
+  IME-Komposition gebridgt.
+- **P6 Vollbild (✅):** `notify_fullscreen_state_changed` +
+  `servo_webview_exit_fullscreen` (Esc).
+- **P7/P14 `window.open` (✅):** erst Anfrage-Event mit Verwerfen (P7), dann
+  echte Hilfs-Fenster mit `AcceptNewWindow`/Standard-Popup (P14).
+- **P8 Multi-WebView (✅):** alle Handles teilen eine Servo-Instanz, Beispiel-
+  Schalter `--two`.
+- **P9 CI (🟨):** `ci.yml` zurückgezogen; Servo als Submodule `external/servo`
+  + Pfad-Rückfall/Junction-Automatik vorbereitet.
+- **P10 Control als eigenes Projekt (🟨):** `dotnet/ServoWebView` ausgelagert
+  (NuGet-Schritte offen).
+- **P11 JS-Auswertung (✅):** `EvaluateJavaScriptAsync`, Ergebnis als JSON.
+- **P12 Message-Kanal (✅):** `window.chrome.webview` per UserScript-Brücke,
+  `PostWebMessage`/`WebMessageReceived`, `Add/RemoveUserScript`.
+- **P13 Mini-DevTools (✅):** `ServoDevTools`-Inspect-Seite (F12) auf
+  P11/P12-Basis, ohne neuen ABI.
+- **P15 WebGPU (✅):** Cargo-Feature + `servo_webview_set_webgpu` /
+  `WebGpuEnabled` (defaultaus).
+- **P16 Web-Kompatibilität (✅):** `servo_webview_set_indexeddb` /
+  `_has_selector` / `_intersection_observer` (Beispiel: default-an); Stylo-Rev
+  muss zur Servo-Rev passen.
+- **P17 Generischer Pref-Schalter (✅):** `servo_webview_set_pref` /
+  `_get_pref` / `_pref_exists` mit Typprüfung statt Panic-Gefahr; Beispiel:
+  `SERVO_PREF=name=value,...`.
+- **P18 Persistente Profile (✅):** `servo_webview_set_storage_dir` /
+  `StorageDirectory` (`SERVO_DATA_DIR`; IndexedDB überlebt Neustarts).
+
+## 10.12.2026 — Grundgerüst
+
+- Servo als `cdylib` mit schlankem C-ABI; Host-Pump, Rendering in eigenes
+  HWND, Maus/Tastatur/Rad, Resize/DPI.
+- Native Overlay-Scrollbars (Metrik per JS aus dem Dokument),
+  Rechtsklick-Kontextmenü, Mauszeiger- und Link-Hover-Bridge,
+  Tastatur-Zoom (Strg +/-/0).
+- `ServoWebViewControl` als UserControl aus der Beispiel-App ausgelagert;
+  Arbeitsplan `docs/plans.md` mit P1–P9 aus den „Bekannten Grenzen“.
