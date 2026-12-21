@@ -144,6 +144,11 @@ namespace ServoWebView
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern void servo_webview_pump(IntPtr handle);
 
+        /// <summary>1 = Servo hat seit dem letzten pump/Abfragen Arbeit
+        /// signalisiert (P29; loescht die Fahne), 0 = nichts. Prozess-global.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_take_wakeup();
+
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern void servo_webview_resize(
             IntPtr handle, uint width, uint height);

@@ -8,6 +8,8 @@
 - **Shim**: `notify_animating_changed` → Flag; Export `servo_webview_animating(handle)`;
   `pump` malt ohnehin nur bei neuem Frame.
 - **Host**: Timer-Intervall 16 ms wenn animierend oder kürzlich Eingabe, sonst 60 ms.
+  (Nachfolger P29: Idle auf 250 ms, dafür Wake-up-Meldung `WM_APP+29` —
+  [p29-wakeup-signal-fuer-den-eventloop.md](p29-wakeup-signal-fuer-den-eventloop.md).)
 - Verifikation: CPU-Last im Idle messbar niedriger; CSS-Animation bleibt flüssig.
 - Umsetzung: Rauchtest `p4_smoke.ps1` mit selbststeuernder Seite (CSS-Animation
   3 s nach Load, 16 s laufend, dann aus): ~76 ms CPU/s während Animation gegen

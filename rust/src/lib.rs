@@ -26,7 +26,8 @@ use raw_window_handle::{
 };
 use servo::{
     Code, ContextMenu, ContextMenuAction, ContextMenuItem, CreateNewWebViewRequest, Cursor,
-    DevicePoint, EmbedderControl, EmbedderControlId, ImeEvent, Image, InputEvent, JSValue,
+    DevicePoint, EmbedderControl, EmbedderControlId, EventLoopWaker, ImeEvent, Image, InputEvent,
+    JSValue,
     JavaScriptErrorInfo, JavaScriptEvaluationError, Key, KeyState,
     KeyboardEvent, LoadStatus, Location, MouseButton as ServoMouseButton, MouseButtonAction,
     MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, Modifiers, NamedCursor, NamedKey,
@@ -2937,10 +2938,11 @@ impl Assembly {
             return None;
         }
 
-        // Kein eigener EventLoopWaker nötig: Der Host ruft `pump` periodisch auf,
-        // `spin_event_loop` holt Servo dann spätestens nach einem Tick zurück.
-        // Servo ist pro Prozess genau einmal baubar (globale `Opts`/Preferences
-        // als OnceLock); weitere Views teilen sich die Instanz (siehe `shared_servo`).
+        // Der Wake-up-Waker (P29) haengt am geteilten Servo-Kern (siehe
+        // `shared_servo`); er signalisiert dem Host Arbeit, bevor der naechste
+        // Timer-Tick faellig waere. Servo ist pro Prozess genau einmal baubar
+        // (globale `Opts`/Preferences als OnceLock); weitere Views teilen sich
+        // die Instanz.
         let servo = shared_servo();
 
         // Servos eigene Logs auf stderr (RUST_LOG steuert die Stufe); nur einmal.
@@ -3087,6 +3089,8 @@ impl ServoWebView {
         initial_url: Option<Url>,
     ) -> Option<Self> {
         let asm = Assembly::start(hwnd, width, height, scale)?;
+        // P29: Wake-up-Meldungen gehen an das zuletzt angelegte Host-Fenster.
+        WAKE_HWND.store(hwnd as isize, std::sync::atomic::Ordering::Relaxed);
         let mut builder = WebViewBuilder::new(
             &asm.servo,
             asm.rendering_context.clone() as Rc<dyn RenderingContext>,
@@ -3116,6 +3120,8 @@ impl ServoWebView {
         request: CreateNewWebViewRequest,
     ) -> Option<Self> {
         let asm = Assembly::start(hwnd, width, height, scale)?;
+        // P29: siehe `ServoWebView::new` — Kind-Fenster uebernehmen die Meldungen.
+        WAKE_HWND.store(hwnd as isize, std::sync::atomic::Ordering::Relaxed);
         let builder = request
             .builder(asm.rendering_context.clone() as Rc<dyn RenderingContext>)
             .delegate(asm.delegate.clone())
@@ -3350,7 +3356,11 @@ fn shared_servo() -> Servo {
                 prefs.set_value(name, value.clone());
             }
             drop(overrides);
-            let mut builder = ServoBuilder::default().preferences(prefs);
+            let mut builder = ServoBuilder::default()
+                .preferences(prefs)
+                // P29: Servo ruft wake(), wann immer im Eventloop Arbeit
+                // anfaellt — der Host muss ihre Ankunft nicht mehr raten.
+                .event_loop_waker(Box::new(HostWaker));
             // P18: persistentes Speicherziel (Profil) — nur dieses Opts-Feld
             // wird gefüllt; ohne Aufruf gilt exakt das Opts-Default, das
             // Servo::new auch ohne Builder-Opts verwenden wuerde.
@@ -3912,6 +3922,83 @@ pub unsafe extern "C" fn servo_webview_set_storage_dir(path: *const c_char) -> i
 // Eventloop / Rendering / Geometrie
 // ---------------------------------------------------------------------------
 
+// Wake-up-Signal (P29): Servos `EventLoopWaker` meldet Arbeit, der Host holt
+// den Tick sofort nach. Der Waker ist prozess-global (ein Servo-Kern, beliebig
+// viele Views); die Fahne erlaubt Hosts auch das Pollen statt Meldungs-Fang.
+
+/// `true` = eine Wake-up-Meldung steht aus (im `pump` geloescht).
+static WAKE_PENDING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Zuletzt per `create`/`from_request` registriertes Host-HWND (Atomar, da
+/// `wake()` aus Servo-Worker-Threads kommt); 0 = noch keines.
+static WAKE_HWND: std::sync::atomic::AtomicIsize =
+    std::sync::atomic::AtomicIsize::new(0);
+
+/// WM_APP + 29: die Wake-up-Meldung des Wakers an das Host-Fenster.
+const WM_APP_WAKE: u32 = 0x0400 + 29;
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn PostMessageW(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> i32;
+}
+
+/// Servos Signalgeber (P29): setzt die Wake-Fahne und weckt den
+/// Wake-Dispatcher-Thread, der die WM_APP-Meldung auf das letzte Host-Fenster
+/// wirft (mindestens-einmal-Semantik: jedes Wake fuehrt spaetestens zu einem
+/// Host-Tick; mehrere Wakes duerfen zu einem Tick zusammenlaufen).
+///
+/// Das Posten liegt bewusst auf einem eigenen Thread: `wake()` kann aus
+/// Servo-Threads bei gehaltenen Internalocks auflaufen, und ein PostMessage
+/// unter einem Lock neben einem `present()`/`paint()`-Win32k-Pfad des Hosts
+/// ist die klassische Sperrreihenfolge-Falle. Der Dispatcher haelt keine
+/// Engine-Locks; `wake()` selbst bleibt lock- und syscall-frei.
+struct HostWaker;
+
+/// `true` = der Dispatcher soll eine Meldung posten (wird dort verbraucht).
+static WAKE_ARM: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+static WAKE_CONDVAR: std::sync::Condvar = std::sync::Condvar::new();
+static WAKE_MUTEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Startet den Dispatcher genau einmal (prozess-global).
+fn wake_dispatcher() {
+    static START: std::sync::Once = std::sync::Once::new();
+    START.call_once(|| {
+        std::thread::Builder::new()
+            .name("servo-webview-wake".into())
+            .spawn(|| loop {
+                let mut guard = WAKE_MUTEX.lock().unwrap();
+                while !WAKE_ARM.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                    guard = WAKE_CONDVAR.wait(guard).unwrap();
+                }
+                drop(guard);
+                let hwnd = WAKE_HWND.load(std::sync::atomic::Ordering::Relaxed);
+                if hwnd != 0 {
+                    // SAFETY: PostMessageW ist thread-sicher; ein totes oder
+                    // falsches HWND fuehrt nur dazu, dass die Meldung verworfen
+                    // wird — der Timer-Tick des Hosts holt die Arbeit
+                    // spaetestens dann nach.
+                    unsafe { PostMessageW(hwnd as *mut c_void, WM_APP_WAKE, 0, 0) };
+                }
+            })
+            .expect("wake dispatcher thread");
+    });
+}
+
+impl EventLoopWaker for HostWaker {
+    fn clone_box(&self) -> Box<dyn EventLoopWaker> {
+        Box::new(HostWaker)
+    }
+
+    fn wake(&self) {
+        WAKE_PENDING.store(true, std::sync::atomic::Ordering::SeqCst);
+        WAKE_ARM.store(true, std::sync::atomic::Ordering::SeqCst);
+        WAKE_CONDVAR.notify_one();
+        wake_dispatcher();
+    }
+}
+
 /// Ein Servo-Eventloop-Tick; malt bei Bedarf den aktuellen Frame und
 /// präsentiert ihn im Fenster. Vom Host periodisch aufrufen (~60 Hz).
 #[unsafe(no_mangle)]
@@ -3921,6 +4008,9 @@ pub extern "C" fn servo_webview_pump(handle: *mut ServoWebView) {
     }
     let _ = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
         let obj = &mut *handle;
+        // P29: Signal raeumen — alles bis hierher Angemeldete holt der
+        // folgende Spin; Neues setzt Fahne + Meldung neu.
+        WAKE_PENDING.store(false, std::sync::atomic::Ordering::SeqCst);
         obj.servo.spin_event_loop();
         // P21: fertige MIME-Vorabrufe beantworten (parkierte Lasten).
         obj.mime.drain();
@@ -3935,6 +4025,15 @@ pub extern "C" fn servo_webview_pump(handle: *mut ServoWebView) {
             obj.request_scroll_metrics();
         }
     }));
+}
+
+/// Testet und loescht die Wake-up-Fahne (P29): `1` = seit dem letzten `pump`
+/// (oder Abfragen) hat Servo Arbeit signalisiert, `0` = nichts. Hosts ohne
+/// WM_APP-Fang (Meldung `0x0400+29`) koennen damit im Idle-Takt pruefen, ob
+/// ein sofortiger Zusatz-Tick lohnt. Prozess-global, kein Handle noetig.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_take_wakeup() -> i32 {
+    i32::from(WAKE_PENDING.swap(false, std::sync::atomic::Ordering::SeqCst))
 }
 
 /// Resize auf neue client size in PHYSIKALISCHEN Pixeln.

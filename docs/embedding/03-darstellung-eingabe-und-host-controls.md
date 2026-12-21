@@ -14,9 +14,30 @@ und gibt es mit `servo_webview_animating` billig lesbar zurück.
 
 Das Beispiel fährt den Timer dadurch adaptiv: **16 ms** solange die Seite
 animiert oder kürzlich Eingabe kam (Nachlauf 1 s, damit Navigation und
-Eingaben reaktionsschnell bleiben), sonst **60 ms**. Im Idle mißt der Rauchtest
+Eingaben reaktionsschnell bleiben), sonst im Idle-Takt (seit P29 **250 ms**,
+vorher 60 ms — siehe nächsten Abschnitt). Im Idle mißt der Rauchtest
 ~1 % Kerndruck statt ~8 % (CSS-Animation an/aus); die Animation selbst bleibt
 mit 16 ms flüssig.
+
+## Wake-up-Signal (P29)
+
+Seit P29 kommt der Host zusätzlich an den Takt-Aufruf heran: Der Shim übergibt
+dem `ServoBuilder` einen `EventLoopWaker` (`servo_webview_shim::HostWaker`),
+den Servo bei jeder anfallenden Eventloop-Arbeit ruft (Kanal-Sends sind
+kernseitig mit ihm verdrahtet). `wake()` setzt eine prozess-globale Fahne und
+weckt einen Dispatcher-Thread, der von dort — auf jedes Signal, also
+mindestens-einmal — die Fenstermeldung **`WM_APP + 29`** auf das zuletzt
+erzeugte Host-Fenster postet (in `wake()` selbst wird nicht gepostet: kein
+Win32k-Call bei gehaltenen Engine-Locks). `pump` löscht die
+Fahne vor dem Spin; mit `servo_webview_take_wakeup()` können Hosts, die keine
+Meldungen fangen, beim nächsten Takt nachfragen (`1` = Arbeit signalisiert).
+
+Das .NET-Control fängt `WM_APP + 29` im `WndProc` und holt den Tick sofort
+nach; dadurch ist der Idle-Takt nur noch Sicherheitsnetz und wurde von 60 auf
+**250 ms** angehoben — Latenz gemessen ~15–20 ms statt bis zu einem Idle-Tick.
+Grenzen: Der Waker ist prozess-global (ein Servo-Kern); in die Kind-Fenster-
+Pfade von `window.open` registriert er das zuletzt angelegte Fenster, und ein
+tot/targetloses HWND wirft die Meldung weg — dann greift das Timer-Netz.
 
 ## Scrollbars
 

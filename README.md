@@ -212,10 +212,16 @@ Die gröbsten Restgrenzen auf einen Blick:
   kein `stop_load`) — absagen lässt sich nur *vor* der Fahrt über das
   abbrechbare `NavigationStarting`-Event; seitean existiert `window.stop()`
   ([P30](docs/plans/p30-navigation-und-verlauf.md)).
-- **Pump** nicht vsync-getrieben, sondern adaptiv 16/60 ms
-  ([P4](docs/plans/p4-pump-bedarfsgesteuert.md)); **IME-Komposition** mangels
+- **Pump** nicht vsync-getrieben, sondern adaptiv 16/250 ms mit
+  Wake-up-Meldung (`WM_APP+29`, `servo_webview_take_wakeup`;
+  [P4](docs/plans/p4-pump-bedarfsgesteuert.md),
+  [P29](docs/plans/p29-wakeup-signal-fuer-den-eventloop.md)); **IME-Komposition** mangels
   installierter fernöstlicher IME nur statisch geprüft
   ([P5](docs/plans/p5-tastatur-ime.md)).
+- **Log-Ausgaben des Kerns sind synchron**: leitet der Host Servo-`stderr` in
+  eine Pipe um, muss er sie fortlaufend lesen — eine volle Pipe stoppt den
+  schreibenden Thread, die Seite wirkt dann timer-stehend, obwohl Engine und
+  Host gesund sind ([P29](docs/plans/p29-wakeup-signal-fuer-den-eventloop.md)).
 - **JS/Message-Kanal:** Ergebnisse WebDriver-artig serialisiert, Kanal
   transportiert JSON statt strukturiertes Klonen, eigene UserSkripte wirken ab
   nächster Navigation ([P11](docs/plans/p11-javascript-auswerten.md),

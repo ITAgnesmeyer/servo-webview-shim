@@ -381,10 +381,11 @@ namespace ServoWebView
         private IntPtr _webView;
         private readonly System.Windows.Forms.Timer _pumpTimer;
         // Adaptiver Pump-Takt (P4): 16 ms, solange die Seite animiert oder kurz
-        // nach Eingaben; im Idle genuegen 60 ms — gemalt wird ohnehin nur bei
-        // neuem Frame, das Intervall steuert nur die Eventloop-Ticks.
+        // nach Eingaben. Im Idle ist der Idle-Takt nur noch Sicherheitsnetz:
+        // Servos EventLoopWaker meldet frische Arbeit per WM_APP (P29), der
+        // Tick folgt dann sofort — das Netz darf dick sein.
         private const int FastPumpMs = 16;
-        private const int SlowPumpMs = 60;
+        private const int SlowPumpMs = 250;
         private const int InputGraceMs = 1000;
         private long _lastInputTicks;
         private NativeScrollBar? _vScroll;
@@ -1988,6 +1989,7 @@ namespace ServoWebView
         // -------------------------------------------------------------------
 
         private const int WM_SETCURSOR = 0x0020;
+        private const int WM_APP_WAKE = 0x0400 + 29; // EventLoopWaker-Signal (P29)
         private const int WM_SETFOCUS = 0x0007;
         private const int WM_KILLFOCUS = 0x0008;
         private const int WM_DPICHANGED = 0x02E0;
@@ -2015,6 +2017,13 @@ namespace ServoWebView
         /// <summary>Windows-Botschaften: Seiten-Zeiger, Overlay-Scrollbars, DPI-Wechsel und IME.</summary>
         protected override void WndProc(ref Message m)
         {
+            // Wake-up-Signal (P29): Servo meldet frische Arbeit; den Tick
+            // sofort nachholen — PumpTick prüft Handle und modale Schleifen.
+            if (m.Msg == WM_APP_WAKE)
+            {
+                PumpTick(this, EventArgs.Empty);
+                return; // Meldung ist verbraucht
+            }
             // WM_SETCURSOR: Die Seite wuenscht einen Zeiger (Hand ueber Links,
             // I-Beam ueber Text, ...); der Shim reicht ihn per notify_cursor_changed
             // durch. Ohne WebView Standard zeigen.

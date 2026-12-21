@@ -23,7 +23,7 @@
 | `servo_webview_get_pref(name, buf, buf_len) -> int` | Schreibt den aktuellen Pref-Wert NUL-terminiert als UTF-8 in `buf`. `0` = OK, `1` = Name unbekannt, `2` = Puffer zu klein, `3` = Werttyp nicht darstellbar (Array-Pref). |
 | `servo_webview_pref_exists(name) -> int` | `1`, wenn der Name ein Feld von Servos `Preferences` ist, sonst `0`; panikt niemals. |
 | `servo_webview_set_storage_dir(path) -> int` | Persistentes Speicherziel (Profil) vor dem ersten `create` (P18, ohne Handle): Servos `Opts.storage_directory` für IndexedDB, Web Storage, Caches, Cookies; das Verzeichnis wird beim Aufruf angelegt. `0` = OK, `1` = Pfad leer/ungültig, `2` = nicht anlegbar, `3` = Servo schon gebaut (zu spät). Siehe ["Persistente Profile"](06-featureschalter-und-web-kompatibilitaet.md#persistente-profile-storage_directory). |
-| `servo_webview_pump(handle)` | Einen Eventloop-Tick ausführen und (bei neuem Frame) malen/präsentieren. **Muss periodisch aufgerufen werden** (Timer, anfangs ≈ 16 ms; siehe ["Pump-Takt"](03-darstellung-eingabe-und-host-controls.md#pump-takt-adaptiv)), sonst passiert nichts. |
+| `servo_webview_pump(handle)` | Einen Eventloop-Tick ausführen und (bei neuem Frame) malen/präsentieren. **Muss periodisch aufgerufen werden** (Timer; Arbeit meldet der Wake-up-Waker vorab per `WM_APP+29`, siehe ["Wake-up-Signal"](03-darstellung-eingabe-und-host-controls.md#wake-up-signal-p29)), sonst passiert nichts. |
 | `servo_webview_resize(handle, w, h)` | Neue Client-Größe in physischen Pixeln. |
 | `servo_webview_set_scale(handle, scale)` | Neuer HiDPI-Faktor (`deviceDpi / 96`). |
 | `servo_webview_load_url(handle, url) -> int` | Navigation. `0` = OK, sonst Fehlercode (1 = ungültige URL, 2 = handle `NULL`). Für die **Start-URL** `create` verwenden, nicht `load_url` (siehe unten). |
@@ -39,6 +39,7 @@
 | `servo_webview_scroll_to(handle, x, y)` | Dokument absolut scrollen (CSS-Pixel), z. B. aus einer Host-Scrollbar. `0` = OK. |
 | `servo_webview_cursor(handle) -> int` | Von der Seite gewuenschter Mauszeiger als `Cursor`-Codewert (`1` Default, `2` Hand/Link, `9` I-Beam, ...); änderungsgetrieben, Aktualisierung im `pump`. `<0` = Fehler. |
 | `servo_webview_animating(handle) -> int` | `1` = die Seite animiert gerade (`notify_animating_changed`), `0` = stabil; der Host steuert daraus sein Pump-Intervall. Änderung wirkt mit dem nächsten `pump`. `<0` = Fehler. |
+| `servo_webview_take_wakeup() -> int` | Testet und löscht die Wake-up-Fahne (P29): `1` = Servo hat seit dem letzten `pump`/Abfragen Arbeit signalisiert, `0` = nichts. Prozess-global, ohne Handle; der Normweg ist die Meldung `WM_APP+29` aufs Host-Fenster. |
 | `servo_webview_zoom(handle) -> float` | Aktueller Seitenzoom (`1.0` = 100 %). `<0` = Fehler. |
 | `servo_webview_set_zoom(handle, scale) -> float` | Seitenzoom absolut setzen; Servo klemmt auf `0.1..10.0` und layoutet neu. Rückgabe = tatsächlich gesetzter Faktor, `<0` = Fehler. |
 | `servo_webview_set_status_callback(handle, cb, user_data) -> int` | Registriert den Host-Callback für Status-Text-Änderungen, z. B. Link-Ziel bei Hover (`NULL` = abmelden). `0` = OK. |

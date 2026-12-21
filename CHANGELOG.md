@@ -6,6 +6,18 @@ der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
 
 ## 21.12.2026
 
+- **P29 — Wake-up-Signal für den Eventloop (✅):** Der Shim übergibt dem
+  `ServoBuilder` einen `EventLoopWaker`: `wake()` setzt eine prozess-globale
+  Fahne und weckt einen Dispatcher-Thread, der von dort pro Signal eine
+  `WM_APP+29` (mindestens-einmal, mehrere Signale dürfen zusammenlaufen) aufs
+  zuletzt registrierte Host-Fenster postet — in `wake()` selbst wird nichts
+  gepostet (kein Win32k-Call unter Engine-Locks); `pump` löscht die Fahne
+  vor dem Spin, neu ist
+  `servo_webview_take_wakeup()` (testen+löschen, für Hosts ohne
+  Meldungs-Fang). Das .NET-Control holt den Tick in `WndProc` sofort nach und
+  hebt den Idle-Takt von 60 auf 250 ms — der Timer ist nur noch
+  Sicherheitsnetz. UI-Test: Titelwechsel ~15–20 ms nach dem Seiten-`setTimeout`.
+  Grenze: Waker prozess-global, Meldung geht ans letzte Fenster.
 - **P30 — Navigation und Verlauf (✅):** Exporte `servo_webview_can_go_back`/
   `_can_go_forward`/`_go_back`/`_go_forward`/`_reload` plus die Bridges
   `set_history_callback` (Button-Zustände), `set_traversal_callback`
