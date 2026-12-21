@@ -1,0 +1,63 @@
+# P28 — Pref-Aufzählung: alle Schalter der servoshell-Config auslesbar und setzbar ⬜
+
+> Übersicht und Legende: [plans.md](../plans.md)
+
+- **Ausgangslage:** servoshells Config-Seite (`resources/resource_protocol/config.html`)
+  zeigt jede Servo-Pref mit Name, Typ, aktuellem Wert und Default. Der Shim
+  deckt diese Menge seit P17 bereits dem *Namen* nach ab
+  (`servo_webview_set_pref` / `servo_webview_get_pref` / `servo_webview_pref_exists`
+  bzw. `ServoWebViewControl.SetPreference`/`GetPreference`/`PreferenceExists`) —
+  es fehlt nur die **Auffindbarkeit**: ohne Aufzählung muss der Host die
+  Feldnamen kennen. Die Seite selbst einzubetten fällt aus zwei Gründen aus:
+  das `resource:`-Protokoll ist servoshell-Port-Code (in libservo nicht
+  vorhanden, `ports/servoshell/protocols/`), und `navigator.servo` ist per
+  WebIDL-Gate `Func="ServoInternals::is_servo_internal"` gesperrt
+  (`components/script_bindings/webidls/ServoInternals.webidl`,
+  `components/script/dom/servointernals.rs` — sichtbar nur für `about:memory`,
+  von Protokollhandler-Lockern als `privileged_paths()` angemeldete URLs oder
+  die Pref `expose_servointernals_globally`, die die API **allen** Webseiten
+  zeigen würde — genau das wollen wir nicht).
+- **Ziel:** Hostseitige Equivalent zur Config-Seite: aufzählbar, typfest,
+  mit Default — ohne Sicherheitsabwägung, ohne Pflege eines
+  Property-Katalogs (die Liste synchronisiert sich automatisch mit dem
+  Checkout, passt also zu P27).
+- **Was der Kern liefert (verifiziert, ohne Servo-Änderung):**
+  - `Preferences::all_fields()` (macro-generiert,
+    `components/config/macro/lib.rs:99`) = genau die Liste aus
+    `preferenceList()`;
+  - `Preferences::type_of(name)` nutzt der Shim für `set_pref` schon intern;
+  - Defaults wie in `DefaultPreferenceValue` (`servointernals.rs`):
+    `Preferences::default().get_value(name)`.
+- **Bruchstellen/Grenzen (bewusst):**
+  - **Stylos statische Prefs** (`layout.css.has-selector.enabled`,
+    `layout.css.svg-properties.enabled`) sind keine Felder von Servos
+    `Preferences` — Aufzählung endet an dieser Grenze; sie bleiben bei den
+    Spezial-Exporten P16/P20 (die Config-Seite von servoshell zeigt sie
+    genauso nicht).
+  - Servo-**Opts** (DevTools-Port u. ä.) sind keine Prefs — wie gehabt.
+  - „wirkt bei Start vs. wirkt live“ ist aus dem Kern nicht maschinenlesbar
+    abfragbar; für unsere dokumentierten Schalter gilt die bekannte
+    Timing-Tabelle (README-Schalterliste, `docs/embedding.md`).
+- **Schritte:**
+  - **Schritt 1 (Rust):** Exporte
+    `servo_webview_pref_count() -> i32`,
+    `servo_webview_pref_name(index, buf, buf_len) -> int`,
+    `servo_webview_pref_type(name, buf, buf_len) -> int` und
+    `servo_webview_pref_default(name, buf, buf_len) -> int`
+    (Rückgabe-Konventionen wie `servo_webview_get_pref`: `0` OK, `1`
+    ungültig, `2` Puffer zu klein, `3` interner Fehler; Array-Werte bei
+    Default wie beim Current-Wert als `3`); Name/Typ aus denselben guards
+    wie `set_pref` (`exists`/`type_of` + `catch_unwind`).
+  - **Schritt 2 (.NET + Beispiel):** P/Invokes + Komfortseite auf
+    `ServoWebViewControl`: statisch `PreferenceNames()` (Enumerable),
+    `GetPreferenceType(name)`, `GetPreferenceDefault(name)`; Beispiel:
+    Dump aller Namen/Werte/Defaults auf Wunsch (z. B. `SERVO_PREF_DUMP=1`
+    in die Console) als Nachweis.
+  - **Schritt 3 (Test + Doku):** gegen den laufenden Pin: Anzahl > 0,
+    Roundtrip Name→Typ→Wert→Default, bekanntes Feld
+    (`layout_css_aspect_ratio_enabled`) mit erwartetem Typ `Bool`;
+    README-Schaltertext zu P17 erweitern, `docs/embedding.md`
+    (Export-Tabelle + Pref-Abschnitt), dieser Abschnitt ✅.
+- **Abbruchkriterium:** keins — rein additive, nur lesende Exporte.
+- Risiko: gering — keine neuen Servo-APIs jenseits der P17-Muster, kein
+  ABI-Bruch, alles processweite Lesezugriffe auf dieselbe Static.
