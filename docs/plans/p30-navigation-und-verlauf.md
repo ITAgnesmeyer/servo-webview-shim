@@ -67,4 +67,9 @@
 - **Grenze:** „Ladevorgang abbrechen“ (stop) gibt es kernseitig nicht; der
   Host kann nur vor der Fahrt absagen (`NavigationStarting.Cancel`), nicht
   eine laufende Fahrt beenden. Siehe README „Bekannte Grenzen“.
+- **Vermerk (P35):** dieselbe Delegate-Basis wäre der Einstieg, falls der
+  Kern die Spec-Berechtigungsprüfung fürs Async Clipboard nachrüstet —
+  `request_permission` (`webview_delegate.rs:1049`) beantwortet der Shim
+  bisher nicht (Default: Deny); aktuell hängt die API allein an
+  `dom_async_clipboard_enabled`.
 - **Stand:** ✅ abgeschlossen am 21.12.2026.

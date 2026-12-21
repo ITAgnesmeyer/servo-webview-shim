@@ -276,6 +276,33 @@ die Cookie-Zeile der Originalanfrage mit, tauscht aber keinen Vorrat mit Servo
 als falsch umbenannt (Login-geschützte Rohtexte erscheinen also weiterhin als
 Servo-Fallbackseite, aber nicht kaputter).
 
+## Async Clipboard (`dom_async_clipboard_enabled`)
+
+Die Clipboard-API der Seite (`navigator.clipboard.readText/writeText`) versteckt
+Servo hinter einer Pref, die per Default **aus** ist (`components/config/
+prefs.rs:479`). Die Einbettungsseite ist dagegen fertig: `ClipboardDelegate`
+hat eine Default-Implementierung über `arboard` (Feature `clipboard` ist im
+servo-Crate Standard), die Embedder-Brücken `GetClipboardText`/
+`SetClipboardText`/`ClearClipboard` bedient der Kern bereits (`servo.rs:637`).
+Der Shim braucht deshalb **keinen neuen Code** — nur den Hebel aus P17:
+
+```csharp
+// vor der ersten Ladung setzen (Beispiel: SERVO_PREF="dom_async_clipboard_enabled=true")
+ServoWebViewControl.SetPreference("dom_async_clipboard_enabled", "true");
+```
+
+Wirkt für neue Dokumente (DOM-Bindung bei Dokumentanlage — nachsetzen mit
+Neuladen). Getestet: Sonde mit `writeText('P35')` + `readText()` → Pref aus:
+`navigator.clipboard` fehlt (`undefined`); Pref an: Roundtrip über die
+Windows-Zwischenablage (`R:P35`).
+
+Grenzen: Die Spec-Berechtigungsprüfung (Schritte „check clipboard read/write
+permission“) ist im Kern als TODO angelegt (`components/script/dom/clipboard/
+clipboard.rs:110/138`) — die API hängt aktuell **allein an der Pref**. Sollte
+der Kern sie nachrüsten, läuft sie über `request_permission`
+(`webview_delegate.rs:1049`), das der Shim nicht beantwortet (Default: Deny);
+nachrüstbar auf der Delegate-Basis von P30 ([P35](../plans/p35-async-clipboard-pref.md)).
+
 ## Persistente Profile (`storage_directory`)
 
 Servo sammelt **alles Persistent eines Laufs in einem Zielverzeichnis** —

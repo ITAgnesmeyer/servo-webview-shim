@@ -186,14 +186,16 @@ Die gröbsten Restgrenzen auf einen Blick:
   Grenzen: Cross-Origin, Shadow-DOM, CSP
   ([P23](docs/plans/p23-externe-svg-sprites.md)).
 - **Pref-behinderte Web-Features** (`:has()`, SVG-CSS/`pointer-events`,
-  `aspect-ratio` nicht-ersetzt, IntersectionObserver, IndexedDB, WebGPU) sind
+  `aspect-ratio` nicht-ersetzt, IntersectionObserver, IndexedDB, WebGPU,
+  Async Clipboard via `dom_async_clipboard_enabled`) sind
   bei Servo per Default aus – die Beispiel-Schalter stehen im Einführungstext
   oben; für die beiden Stylo-Schalter (`CssHasSelectorEnabled`,
   `CssSvgPropertiesEnabled`) muss die Stylo-Rev zur Servo-Rev passen
   ([P16](docs/plans/p16-web-kompatibilitaet.md),
   [P20](docs/plans/p20-pointer-events.md),
   [P24](docs/plans/p24-aspect-ratio.md); Pflichtliste in
-  [P27](docs/plans/p27-checkout-update.md)).
+  [P27](docs/plans/p27-checkout-update.md); Clipboard:
+  [P35](docs/plans/p35-async-clipboard-pref.md)).
 - **MIME-Eingriff** (Rohtext für `.md`/`.csv` & Co.) triggert über URL-Muster
   (Endung/Query/Pfad), der Vorabruf tauscht nur die Cookie-Zeile –
   `MimeRetypeEnabled`/`MimeDefaultsEnabled`/`AddMimeRule`

@@ -6,6 +6,12 @@ der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
 
 ## 21.12.2026
 
+- **P35 — Async Clipboard: Präferenz-Hebel statt Brücke (✅):** kein neuer
+  Code — die API hängt im Kern allein an `dom_async_clipboard_enabled`
+  (Default aus, Spec-Permission-Check ist kernseitig TODO); Delegate und
+  arboard-Brücken sind fertig. Doku in Kapitel 6 + README-Prefs-Kurzliste,
+  Vermerk in P30; UI-Test: `writeText/readText`-Roundtrip `R:P35` mit Pref,
+  `N` ohne.
 - **P33 — Brückenskripte folgen dem JavaScript-Schalter (✅):** Der Shim hält
   alle Brücken-Skripte (P12-Kanal, P23/P25/P26-Polyfills) pro View als
   `Rc<UserScript>`-Liste; `servo_webview_set_javascript_enabled` entfernt

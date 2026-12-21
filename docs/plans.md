@@ -43,7 +43,7 @@ Legende: ⬜ geplant · 🟨 in Arbeit · ✅ fertig · ⛔ nicht umsetzbar (Beg
 | P32 | Skripte abschaltbar machen (javascript_enabled, scripts_blocked) | ✅ | [p32-skripte-abschalten.md](plans/p32-skripte-abschalten.md) |
 | P33 | Brückenskripte folgen dem JavaScript-Schalter | ✅ | [p33-brueckenskripte-folgen-js-schalter.md](plans/p33-brueckenskripte-folgen-js-schalter.md) |
 | P34 | Favicon: natives Ereignis und Pixel-Callback | ✅ | [p34-favicon-ereignis-und-export.md](plans/p34-favicon-ereignis-und-export.md) |
-| P35 | Async Clipboard: Präferenz-Hebel statt Brücke | ⬜ | [p35-async-clipboard-pref.md](plans/p35-async-clipboard-pref.md) |
+| P35 | Async Clipboard: Präferenz-Hebel statt Brücke | ✅ | [p35-async-clipboard-pref.md](plans/p35-async-clipboard-pref.md) |
 | P36 | Profil-/TLS-Ergänzungen: cache_directory, certificate_path, host_file | ⬜ | [p36-profil-und-tls-ergaenzungen.md](plans/p36-profil-und-tls-ergaenzungen.md) |
 
 Historische Gesamt-Doku aller Abschnitte: [00-gesamt-doku.md](plans/00-gesamt-doku.md)
