@@ -540,6 +540,18 @@ namespace ServoWebView
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern int servo_webview_remove_user_script(IntPtr handle, uint scriptId);
 
+        // --- Skripte abschalten (P32) ---
+
+        /// <summary>Host-JS-Auswertungen je View: 1 = an (Default), 0 = aus —
+        /// evaluate_js liefert dann 0 (abgelehnt, kein Callback). Rueckgabe 0.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_javascript_enabled(IntPtr handle, int enabled);
+
+        /// <summary>Skript-Block je View: 1 = externe Skript-Netzlasten werden
+        /// abgebrochen (Netzfehler), 0 = aus (Default). Rueckgabe 0.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_scripts_blocked(IntPtr handle, int blocked);
+
         // --- MIME-Typ-Eingriff (P21) ---
 
         /// <summary>Master-Schalter je View: 1 = an (Default), 0 = aus; wirkt ab

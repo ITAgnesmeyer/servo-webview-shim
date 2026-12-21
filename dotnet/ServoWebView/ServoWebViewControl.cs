@@ -776,6 +776,9 @@ namespace ServoWebView
             // Handle anwenden (Default ist an/an, dann sind die Aufrufe folgenlos).
             NativeServo.servo_webview_set_mime_retype(_webView, _mimeRetypeEnabled ? 1 : 0);
             NativeServo.servo_webview_set_mime_defaults(_webView, _mimeDefaultsEnabled ? 1 : 0);
+            // Dasselbe Muster für die P32-Schalter (Defaults an/aus, dann folgenlos).
+            NativeServo.servo_webview_set_javascript_enabled(_webView, _isJavaScriptEnabled ? 1 : 0);
+            NativeServo.servo_webview_set_scripts_blocked(_webView, _scriptsBlocked ? 1 : 0);
 
             // Servo malt selbst keine Scrollbars -> native Win32-Scrollbars als
             // Overlay rechts/unten im Control; Metrik per JS aus dem Dokument.
@@ -1924,6 +1927,8 @@ namespace ServoWebView
             // Felder hier nachziehen, damit WireWebView sie nicht ueberwrite.
             child._mimeRetypeEnabled = _mimeRetypeEnabled;
             child._mimeDefaultsEnabled = _mimeDefaultsEnabled;
+            child._isJavaScriptEnabled = _isJavaScriptEnabled;
+            child._scriptsBlocked = _scriptsBlocked;
             _liveHandles++;
             child.WireWebView();
             return true;
@@ -2606,6 +2611,67 @@ namespace ServoWebView
 
         private bool _mimeRetypeEnabled = true;
         private bool _mimeDefaultsEnabled = true;
+
+        private bool _isJavaScriptEnabled = true;
+        private bool _scriptsBlocked;
+
+        /// <summary>
+        /// P32-Schalter: An (Default) darf der Host JS-Auswertungen anfordern
+        /// (<see cref="EvaluateJavaScriptAsync"/>); aus liefert jede Anfrage
+        /// <see cref="ServoJsResult.Rejected"/> und kein Callback. Betroffen
+        /// sind nur Host-Anfragen — Skripte der Seite und die Shim-Brücken
+        /// (Message-Kanal, Scroll-Metriken) laufen weiter; deren Abschaltung:
+        /// P33. Darf auch schon vor der Erzeugung gesetzt werden.
+        /// </summary>
+        [System.ComponentModel.Browsable(false)] // kein Designer-Eintrag; Laufzeit-API
+        [System.ComponentModel.DesignerSerializationVisibility(
+            System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public bool IsJavaScriptEnabled
+        {
+            get => _isJavaScriptEnabled;
+            set
+            {
+                if (_isJavaScriptEnabled == value)
+                {
+                    return;
+                }
+                _isJavaScriptEnabled = value;
+                if (HasWebView)
+                {
+                    NativeServo.servo_webview_set_javascript_enabled(_webView, value ? 1 : 0);
+                }
+            }
+        }
+
+        /// <summary>
+        /// P32-Schalter: Aus (Default) lädt der View alle Skript-Netzlasten; An
+        /// beantwortet er jede Netzlast mit Ziel "script" mit Abbruch
+        /// (Netzfehler, wie ein blockierter Request). Grenzen: Inline-&lt;script&gt;-
+        /// Blöcke und On-Attribute laufen ohne Netzlast, `javascript:`-Fahrte
+        /// löst der Kern im ScriptThread aus, ohne den Host zu fragen, und
+        /// Worker-Lasten tragen eine andere Destination — nichts davon ist
+        /// erfasst (Nachlese in docs/plans/p32-skripte-abschalten.md). Wirkt ab
+        /// der nächsten Last. Darf auch schon vor der Erzeugung gesetzt werden.
+        /// </summary>
+        [System.ComponentModel.Browsable(false)] // kein Designer-Eintrag; Laufzeit-API
+        [System.ComponentModel.DesignerSerializationVisibility(
+            System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public bool ScriptsBlocked
+        {
+            get => _scriptsBlocked;
+            set
+            {
+                if (_scriptsBlocked == value)
+                {
+                    return;
+                }
+                _scriptsBlocked = value;
+                if (HasWebView)
+                {
+                    NativeServo.servo_webview_set_scripts_blocked(_webView, value ? 1 : 0);
+                }
+            }
+        }
 
         /// <summary>
         /// Master-Schalter des MIME-Typ-Eingriffs (P21): Servo kennt als Text

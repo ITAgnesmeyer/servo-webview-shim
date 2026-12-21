@@ -38,6 +38,7 @@ use servo::{
     WebView, WebViewBuilder,
     WebViewDelegate, WheelDelta, WheelEvent, WheelMode, WebViewPoint, WindowRenderingContext,
 };
+use content_security_policy::Destination;
 use url::Url;
 
 /// Wrapper über ein rohes HWND, der Servos Forderung nach
@@ -98,6 +99,9 @@ struct FrameDelegate {
     traversal: Rc<HostTraversal>,
     navigation: Rc<HostNavigation>,
     unload: Rc<HostUnload>,
+    /// P32: true = Skript-Lasten werden abgebrochen (Delegate blockiert,
+    /// Export schreibt; pro View).
+    scripts_blocked: Rc<Cell<bool>>,
 }
 
 impl WebViewDelegate for FrameDelegate {
@@ -179,6 +183,18 @@ impl WebViewDelegate for FrameDelegate {
     }
 
     fn load_web_resource(&self, _webview: WebView, load: servo::WebResourceLoad) {
+        // P32: Skript-Block (per View) — externe Skript-Lasten werden mit
+        // Netzfehler abgebrochen (intercept + cancel); Drop waere "durchlassen".
+        // Inline-<script> und On-Attribute laufen ohne Last; javascript:-Fahrte
+        // erreicht den Delegate nie (Kern loest sie im ScriptThread, siehe
+        // request_navigation) — beides Grenze, dokumentiert in Plan P32.
+        if self.scripts_blocked.get()
+            && matches!(load.request().destination, Destination::Script)
+        {
+            let url = load.request().url.clone().into_url();
+            load.intercept(servo::WebResourceResponse::new(url)).cancel();
+            return;
+        }
         // P21: Regel-Treffer => Last parken und Vorabruf starten; sonst einfach
         // droppen (Servos Drop-Antwort ist `DoNotIntercept` = durchlassen).
         // Laeuft auf dem Host-Thread mitten im pump; der Hook darf nicht
@@ -206,6 +222,11 @@ impl WebViewDelegate for FrameDelegate {
     }
 
     fn request_navigation(&self, _webview: WebView, request: NavigationRequest) {
+        // P32-Voruntersuchung: Kein Skript-Veto hier! `javascript:`-Fahrte
+        // erreichen den Delegate nie - der Kern loest sie im ScriptThread
+        // (components/script/navigation.rs, Spec-Schritt 20: evaluate, erst
+        // bei Dokument-Treffer LoadUrl); der Host wird nicht gefragt. Eine
+        // Blockade dort waere tote Hoffnung; Grenze in README/Plan P32.
         // P30: Laeuft im `pump` (Host-Thread); der Constellation-Thread
         // blockiert derweil auf die Antwort — Entscheidungen muessen
         // innerhalb des Callbacks fallen.
@@ -2865,6 +2886,12 @@ pub struct ServoWebView {
     navigation: Rc<HostNavigation>,
     /// Bridge fuer Unload-Anfragen (P30, `request_unload`).
     unload: Rc<HostUnload>,
+    /// P32: false = `servo_webview_evaluate_js` wird abgelehnt (nur
+    /// Host-Auswertungen; Bruecken-Skripte laufen weiter, siehe P33).
+    js_enabled: Rc<Cell<bool>>,
+    /// P32: true = Skript-Lasten werden abgebrochen, `javascript:`-Fahrte
+    /// verboten (Delegate schreibt mit, Export setzt).
+    scripts_blocked: Rc<Cell<bool>>,
 }
 
 /// Gemeinsame Montage fuer Top-Level- und Kind-Views (P14): Fenster-Huelle,
@@ -2894,6 +2921,10 @@ struct Assembly {
     traversal: Rc<HostTraversal>,
     navigation: Rc<HostNavigation>,
     unload: Rc<HostUnload>,
+    /// P32-Schalter (JS-Auswertung an/aus; Skript-Lasten blockieren) — werden
+    /// an Delegate (scripts_blocked) und Handle (beide) weitergereicht.
+    js_enabled: Rc<Cell<bool>>,
+    scripts_blocked: Rc<Cell<bool>>,
     ucm: Rc<UserContentManager>,
 }
 
@@ -2966,6 +2997,9 @@ impl Assembly {
         let traversal = Rc::new(HostTraversal::new());
         let navigation = Rc::new(HostNavigation::new());
         let unload = Rc::new(HostUnload::new());
+        // P32: JS-Auswertung ist an, Skript-Block aus (Defaults des Plans).
+        let js_enabled = Rc::new(Cell::new(true));
+        let scripts_blocked = Rc::new(Cell::new(false));
         let mime = mime_retype::MimePool::new();
         let delegate = Rc::new(FrameDelegate {
             frame_ready: frame_ready.clone(),
@@ -2983,6 +3017,7 @@ impl Assembly {
             traversal: traversal.clone(),
             navigation: navigation.clone(),
             unload: unload.clone(),
+            scripts_blocked: scripts_blocked.clone(),
         });
 
         // Inhalts-Manager mit der Bruecke fuer den Message-Kanal (P12): vor
@@ -3041,6 +3076,8 @@ impl Assembly {
             traversal,
             navigation,
             unload,
+            js_enabled,
+            scripts_blocked,
         })
     }
 
@@ -3076,6 +3113,8 @@ impl Assembly {
             traversal: self.traversal,
             navigation: self.navigation,
             unload: self.unload,
+            js_enabled: self.js_enabled,
+            scripts_blocked: self.scripts_blocked,
         }
     }
 }
@@ -4157,7 +4196,8 @@ pub extern "C" fn servo_webview_scroll_to(
 // ---------------------------------------------------------------------------
 
 /// Laesst `script` im Kontext des aktiven Dokuments auswerten. Asynchron:
-/// Rueckgabe = Auswertungs-Id (>= 1; 0 = abgelehnt, z. B. ohne gueltigen UTF-8-Text),
+/// Rueckgabe = Auswertungs-Id (>= 1; 0 = abgelehnt, z. B. ohne gueltigen
+/// UTF-8-Text oder bei `servo_webview_set_javascript_enabled(0)`, P32),
 /// das Ergebnis kommt genau einmal in einem spaeteren `pump` beim Callback aus
 /// `servo_webview_set_eval_callback` an. Bei Navigationen mitten im Lauf meldet
 /// der Callback den Fehler "webview-not-ready" (Konvention wie Servo selbst).
@@ -4171,6 +4211,10 @@ pub extern "C" fn servo_webview_evaluate_js(
     }
     let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
         let obj = &mut *handle;
+        // P32: Bei JS-Aus kann der Host nichts anfordern (0 = abgelehnt).
+        if !obj.js_enabled.get() {
+            return None;
+        }
         let script = CStr::from_ptr(script).to_str().ok()?;
         let id = obj.eval_next_id.get() + 1;
         obj.eval_next_id.set(id);
@@ -4211,6 +4255,47 @@ pub unsafe extern "C" fn servo_webview_set_eval_callback(
     if result.is_err() {
         return -3;
     }
+    0
+}
+
+/// P32-Schalter: `0` = der Host kann keine JS-Auswertungen mehr anfordern —
+/// `servo_webview_evaluate_js` liefert dann `0` (kein Id, kein Callback);
+/// `1` = an (Default). Betrifft nur Host-Anfragen: Skripte der Seite und die
+/// Bruecken-Skripte des Shims laufen weiter (deren Abschaltung: P33).
+/// Rueckgabe: `0` = ok, `-3` = Handle-Problem.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_set_javascript_enabled(
+    handle: *mut ServoWebView,
+    enabled: i32,
+) -> i32 {
+    if handle.is_null() {
+        return -3;
+    }
+    let _ = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        (*handle).js_enabled.set(enabled != 0);
+    }));
+    0
+}
+
+/// P32-Schalter: `1` = Skript-Lasten werden blockiert — der Delegate beantwortet
+/// jede Netzlast mit Destination `script` mit Abbruch (Netzfehler, wie ein
+/// blockierter Request); `0` = aus (Default). Grenzen: Inline-`<script>`-Blöcke
+/// und On-Attribute laufen ohne Netzlast; `javascript:`-Fahrte loest der Kern
+/// im ScriptThread aus, ohne den Host zu fragen (nur die CSP des Dokuments
+/// greift dort); Worker-Lasten tragen eine andere Destination — nichts davon
+/// ist erfasst. Wirkt auf die naechste Last; bereits laufende Laede blieben,
+/// wie sie sind. Rueckgabe: `0` = ok, `-3` = Handle-Problem.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_set_scripts_blocked(
+    handle: *mut ServoWebView,
+    blocked: i32,
+) -> i32 {
+    if handle.is_null() {
+        return -3;
+    }
+    let _ = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        (*handle).scripts_blocked.set(blocked != 0);
+    }));
     0
 }
 

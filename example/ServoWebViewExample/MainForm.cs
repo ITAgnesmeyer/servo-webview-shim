@@ -28,6 +28,10 @@ namespace ServoWebViewExample
             // P21: MIME-Typ-Eingriff ("Unknown content type" -> Rohtext) ist
             // ein View-Schalter; standardmaessig AN, SERVO_MIME=0 schaltet ab.
             _webView.MimeRetypeEnabled = Environment.GetEnvironmentVariable("SERVO_MIME") != "0";
+            // P32: Skripte abschalten - SERVO_JS=0 verbietet Host-Auswertungen,
+            // SERVO_SCRIPTS_BLOCKED=1 blockiert externe Skript-Lasten (Netzfehler).
+            _webView.IsJavaScriptEnabled = Environment.GetEnvironmentVariable("SERVO_JS") != "0";
+            _webView.ScriptsBlocked = Environment.GetEnvironmentVariable("SERVO_SCRIPTS_BLOCKED") == "1";
             if (two)
             {
                 // Zwei unabhaengige Views (P8): je ein Control in den Split-Paneelen,

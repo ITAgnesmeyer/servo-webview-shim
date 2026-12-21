@@ -228,6 +228,11 @@ Die gröbsten Restgrenzen auf einen Blick:
   [P12](docs/plans/p12-message-kanal.md)); **Mini-DevTools** ohne
   Konsolen-Historie, DOM nur als Snapshot
   ([P13](docs/plans/p13-mini-devtools.md)).
+- **Skripte abschalten** (`ScriptsBlocked`, `SERVO_SCRIPTS_BLOCKED=1`, aus;
+  `IsJavaScriptEnabled`, `SERVO_JS=0`, an) erfasst Netzlasten mit Ziel `script`
+  und Host-Auswertungen; Inline-Skripte, On-Attribute, `javascript:`-Fahrte
+  und Worker bleiben unerfasst (kernseitig ohne Hebel, nur Dokument-CSP)
+  ([P32](docs/plans/p32-skripte-abschalten.md)).
 - **Persistente Profile** nur vor der ersten Control-Erzeugung setzbar
   (`StorageDirectory`, `SERVO_DATA_DIR`;
   [P18](docs/plans/p18-storage-directory.md)); generische Prefs wirken nach

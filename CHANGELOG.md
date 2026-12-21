@@ -6,6 +6,19 @@ der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
 
 ## 21.12.2026
 
+- **P32 — Skripte abschaltbar machen (✅):** Zwei View-Schalter:
+  `servo_webview_set_javascript_enabled`/`IsJavaScriptEnabled` (an) lehnt
+  **Host-Auswertungen** ab (`evaluate_js` → `0`, kein Callback; Seiten-Skripte
+  und Shim-Brücken laufen weiter), `servo_webview_set_scripts_blocked`/
+  `ScriptsBlocked` (aus) beantwortet im Delegate `load_web_resource` jede
+  Netzlast mit Destination `script` mit Abbruch (`intercept(leere
+  Antwort).cancel()` = Netzfehler, wie ein blockierter Request; `WebResourceLoad::cancel()`
+  gibt es nicht). Grenzen ohne Kern-Hebel: Inline-Skripte und On-Attribute
+  (keine Netzlast), `javascript:`-Fahrte (der Kern löst sie im Script-Thread,
+  der Host wird nie gefragt — das angedachte Navigations-Veto war tote Code
+  und wurde verworfen) und Worker (eigene Destination). UI-Test: externes
+  `<script src>` fehlt unter Block im Seitentitel, Kern-Log „Load cancelled“;
+  `SERVO_JS=0` ohne Host-`M:`-Roundtrip bei laufenden Seiten-Skripten.
 - **P29 — Wake-up-Signal für den Eventloop (✅):** Der Shim übergibt dem
   `ServoBuilder` einen `EventLoopWaker`: `wake()` setzt eine prozess-globale
   Fahne und weckt einen Dispatcher-Thread, der von dort pro Signal eine

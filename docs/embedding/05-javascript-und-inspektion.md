@@ -46,6 +46,20 @@ als Event zu.
   Skripte nach; sie wirken (wie bei WebView2) erst ab der nächsten
   Navigation.
 
+**Skripte abschalten (P32).** Zwei Schalter je View:
+`servo_webview_set_javascript_enabled(0)` lehnt **Host-Anfragen** ab —
+`evaluate_js` liefert dann `0`, kein Callback; Seiten-Skripte und die
+Shim-Brücken laufen weiter (deren Abschaltung: P33).
+`servo_webview_set_scripts_blocked(1)` beantwortet im Delegate
+`load_web_resource` jede Netzlast mit Destination `script` mit Abbruch
+(`intercept(leere Antwort).cancel()`, im Kern sichtbar als „Load cancelled“,
+wie ein blockierter Request). Grenzen, weil der Kern keinen Hebel bietet:
+Inline-`<script>` und On-Attribute laufen ohne Netzlast; `javascript:`-Fahrte
+löst Servo im Script-Thread auf, ohne den Host zu fragen (nur die CSP des
+Dokuments greift dort); Worker tragen eine andere Destination.
+`document.title`-Beobachtung: blockierte externer Code fehlt dessen
+Seiteneffekt im Titel, der Inline-Taktgeber läuft weiter.
+
 ## Mini-DevTools (P13)
 
 Servo hat keine DevTools-Oberfläche und kein CDP; die Bibliothek liefert
