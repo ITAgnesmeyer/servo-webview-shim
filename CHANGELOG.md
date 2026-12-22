@@ -66,7 +66,10 @@ der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
     Filterfeld auf Name oder Typ, Doppelklick/Enter öffnet den
     Setzen-Dialog mit Typ-/Default-Kontext, Menü „Werte neu lesen"/
     „Wert setzen…"/„auf Default zurück", Statusleiste); ganz ohne
-    neue Exporte — nur die P28-Komfortmethoden. Dazu in `Program.cs`
+    neue Exporte — nur die P28-Komfortmethoden. Das Neulesen nach dem
+    Setzen erhält die Auswahl der betroffenen Zeile (sonst wäre „auf
+    Default zurück“ direkt nach einem Setzen wirkungslos) und meldet ohne
+    Auswahl einen Hinweis statt still nichts zu tun. Dazu in `Program.cs`
     ein anwendungsweiter Fehlerabfang (`ThreadException` +
     `AppDomain.UnhandledException` → stderr + Rückmeldung), damit
     auftrittstreue UI-Fehler sichtbar bleiben; per UI-Automation

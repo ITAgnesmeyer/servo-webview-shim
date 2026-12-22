@@ -101,9 +101,13 @@ namespace ServoWebViewExample
             _status.Text = $"{_all.Count} Felder.";
         }
 
-        /// <summary>Liest die komplette Menge neu (zaehlt nur die Static).</summary>
+        /// <summary>Liest die komplette Menge neu (zaehlt nur die Static);
+        /// die Auswahl derselben Zeile bleibt erhalten.</summary>
         private void ReloadAll()
         {
+            string? selected = _list.SelectedItems.Count > 0
+                ? ((Entry)_list.SelectedItems[0].Tag!).Name
+                : null;
             _all = ServoWebViewControl.PreferenceNames()
                 .Select(n => new Entry(n,
                     ServoWebViewControl.GetPreferenceType(n),
@@ -111,6 +115,17 @@ namespace ServoWebViewExample
                     ServoWebViewControl.GetPreferenceDefault(n)))
                 .ToList();
             FillList(_filter.Text);
+            if (selected is not null)
+            {
+                foreach (ListViewItem item in _list.Items)
+                {
+                    if (((Entry)item.Tag!).Name == selected)
+                    {
+                        item.Selected = true;
+                        break;
+                    }
+                }
+            }
         }
 
         private void FillList(string filter)
@@ -156,6 +171,7 @@ namespace ServoWebViewExample
         {
             if (_list.SelectedItems.Count == 0)
             {
+                _status.Text = "Erst eine Zeile waehlen.";
                 return;
             }
             Entry e = (Entry)_list.SelectedItems[0].Tag!;
