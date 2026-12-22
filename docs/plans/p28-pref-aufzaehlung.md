@@ -96,3 +96,26 @@
     wirkt live“ ist nicht maschinenlesbar (Timing-Tabelle in README/06);
     die Reihenfolge ist innerhalb eines Checkouts stabil, kann über
     Checkouts wandern.
+- **Nachtrag (22.12.2026) — interaktiver Prefs-Dialog im Beispiel:** der
+  Wunsch war, die Aufzählung nicht nur zu dumpen, sondern auch zum Setzen
+  zu benutzen. Das Beispiel bekommt dafür `PrefsForm` (nur die
+  P28-Komfortmethoden, kein neuer Export): ListView `Name|Typ|aktuell|
+  default` über alle Felder, Filterfeld (Name oder Typ, Entf leert),
+  Doppelklick/Enter auf eine Zeile öffnet den Setzen-Dialog mit
+  Name/Typ/Default als Kontext und vorbelegtem aktuelle Wert; Menü
+  „Werte neu lesen“ (Komplett-Neulesen), „Wert setzen…“, „auf Default
+  zurück“; die Statusleiste meldet jede Änderung samt
+  Neuladen-Hinweis (F5). Aufgerufen wird der Dialog mit **F2** über
+  `MainForm.ProcessCmdKey` (greift auch bei Fokus in der View; F12 bleibt
+  DevTools). Gleich mit drin: anwendungsweiter Fehlerabfang in
+  `Program.cs` (`ThreadException` + `AppDomain.UnhandledException` →
+  stderr + Rückmeldung) — ohne ihn war ein UI-Baukastenfehler
+  (`Keys.Return` als `ShortcutKeys`) nur an einem Absturz erkennbar.
+  Verifiziert per UI-Automation gegen die laufende App: F2 öffnet, Liste
+  zeigt 181 Zeilen mit vier Spalten, Filter „webgpu“ → 2 Zeilen (Status
+  „2 von 181“), Doppelklick/Enter → „Pref setzen“ (Vorbelegung = aktuell),
+  Setzen false↔true in der Liste bestätigt, X lässt den Wert unverändert,
+  ein `bool`-Wert auf ein `u64`-Feld wird typfest abgewiesen,
+  „auf Default zurück“ und „Werte neu lesen“ wirken; Nebenbefund:
+  String-Prefs nehmen beliebiges Roh-Textgut an (Typ ist dort ja
+  `alloc::string::String`) — Setzen ist so generisch wie geplant.

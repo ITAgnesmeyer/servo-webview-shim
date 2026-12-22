@@ -375,7 +375,7 @@ namespace ServoWebView
         /// <summary>
         /// Default-Wert einer Pref als String (gleiche Formatierung wie
         /// <see cref="GetPreference"/>), gelesen aus `Preferences::default()`
-        /// — unabhängig davon, was Schalter oder <see cref="SetPreference"/>
+        /// — unabhängig davon, was Schalter oder <see cref="SetPreference(string, string)"/>
         /// inzwischen geändert haben; null bei unbekanntem Namen oder bei der
         /// einen Array-Pref (`shell_background_color_rgba`, nicht
         /// darstellbar).

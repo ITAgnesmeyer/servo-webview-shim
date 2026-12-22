@@ -61,6 +61,17 @@ der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
   Panik, Fehlercodes 1/2/3 inkl. NULL und Zwergpuffer korrekt,
   SERVO_PREF-Startliste im Dump sichtbar (aktuell != default).
   Details im P28-Dokument.
+  - **P28-Nachtrag — interaktiver Prefs-Dialog im Beispiel (✅):** F2 öffnet
+    `PrefsForm` (ListView Name|Typ|aktuell|default über alle 181 Felder,
+    Filterfeld auf Name oder Typ, Doppelklick/Enter öffnet den
+    Setzen-Dialog mit Typ-/Default-Kontext, Menü „Werte neu lesen"/
+    „Wert setzen…"/„auf Default zurück", Statusleiste); ganz ohne
+    neue Exporte — nur die P28-Komfortmethoden. Dazu in `Program.cs`
+    ein anwendungsweiter Fehlerabfang (`ThreadException` +
+    `AppDomain.UnhandledException` → stderr + Rückmeldung), damit
+    auftrittstreue UI-Fehler sichtbar bleiben; per UI-Automation
+    gegengeprüft (Öffnen, 181 Zeilen, Filter, Setzen true/false,
+    Default-Rückweg, Abbruch, Typ-Ablehnung).
 
 ## 21.12.2026
 

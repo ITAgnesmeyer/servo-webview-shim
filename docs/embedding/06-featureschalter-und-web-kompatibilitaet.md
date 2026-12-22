@@ -209,7 +209,9 @@ mit `bool`/`long`/`double`, die invariant formatieren),
 wirft zusätzliche Paare aus der Umgebungsvariable `SERVO_PREF` (komma- oder
 semikolon-getrennte `name=value`-Paare) vor der ersten Control-Erzeugung an;
 mit `SERVO_PREF_DUMP=1` dumpet es vor dem ersten Fenster eine Zeile pro Feld
-(`name | typ | aktuell | default`) in die Console. Nur die Typen
+(`name | typ | aktuell | default`) in die Console; mit **F2** öffnet es
+dasselbe interaktiv als Dialog (Liste mit Filterfeld, Setzen per
+Doppelklick/Enter, „auf Default zurück"). Nur die Typen
 bool/i64/u64/f64/String werden unterstützt — die eine Array-Pref
 (`[f64; 4]`) wird mit Typfehler abgewiesen. Ob eine so aktivierte API
 funktioniert, bleibt Servos „experimentell“-Urteil: das ist ein Hebel zum

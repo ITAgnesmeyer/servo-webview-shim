@@ -259,7 +259,8 @@ Die gröbsten Restgrenzen auf einen Blick:
   [P17](docs/plans/p17-generischer-pref-schalter.md)). Seit P28 ist die Menge
   aufzählbar (`PreferenceCount`/`PreferenceNames`/`GetPreferenceType`/
   `GetPreferenceDefault`, Beispiel: `SERVO_PREF_DUMP=1`) — Schalten ohne
-  Feldnamens-Kenntnis; die Stylo-Schalter bleiben außerhalb (P16/P20;
+  Feldnamens-Kenntnis; im Beispiel öffnet F2 einen interaktiven Dialog dazu
+  (Ansehen, Filtern, Setzen); die Stylo-Schalter bleiben außerhalb (P16/P20;
   [P28](docs/plans/p28-pref-aufzaehlung.md)).
 - **CI** ([P9](docs/plans/p9-ci.md)) und **NuGet-Paket**
   ([P10](docs/plans/p10-steuerung-nuget.md)) sind als ⏸ zurückgestellt: Repo ist

@@ -136,6 +136,20 @@ namespace ServoWebViewExample
             _webView.Focus();
         }
 
+        /// <summary>F2 oeffnet den Prefs-Dialog (P28-Nachtrag). ProcessCmdKey
+        /// greift auch, wenn der Fokus in der View liegt — die Taste erreicht
+        /// die Seite dann nicht.</summary>
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.F2)
+            {
+                using var dlg = new PrefsForm();
+                dlg.ShowDialog(this);
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
         private string? _pageTitle;
         private string? _hoverUrl;
         private int _newWindowCount;

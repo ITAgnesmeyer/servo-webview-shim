@@ -144,6 +144,21 @@ namespace ServoWebViewExample
             bool two = args.Contains(TwoSwitch);
 
             ApplicationConfiguration.Initialize();
+            // Allgemeiner Fehlerabfang: WinForms meldet Ausnahmen aus
+            // Event-Handlern (auch aus ProcessCmdKey, z. B. dem Prefs-Dialog
+            // P28) an ThreadException — ohne Abonnent gehen sie verloren. Sie
+            // landen deshalb in der Console (bei Umleitung nach stderr) und
+            // in einem Hinweis-Dialog; Domain-Ausnahmen immerhin ins Log.
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (_, e) =>
+            {
+                Console.Error.WriteLine("UI-Ausnahme: " + e.Exception);
+                MessageBox.Show("Unerwartete UI-Ausnahme:\n" + e.Exception.Message
+                    + "\n\nDetails in der Console (stderr).",
+                    "ServoWebViewExample", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            };
+            AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+                Console.Error.WriteLine("Ausnahme (Domain): " + e.ExceptionObject);
             Application.Run(new MainForm(url, two));
         }
 
