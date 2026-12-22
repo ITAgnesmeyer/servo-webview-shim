@@ -1,4 +1,4 @@
-# P31 — Konsole nativ, Kernel-Fehler, DevTools-Server-Anbindung 🟨
+# P31 — Konsole nativ, Kernel-Fehler, DevTools-Server-Anbindung ✅
 
 > Übersicht und Legende: [plans.md](../plans.md)
 
@@ -27,30 +27,38 @@
      `console.*`, uncaught exceptions und unhandled rejections schon
      vorformatiert ab, damit sind Duplikatfilter und eine Beschränkung des
      Hooks auf `window.onerror` hinfällig (Nachtrag im P13-Dokument).
-  2. `ServoDelegate::notify_error` override → eigene Impl (bisher gar keiner?)
-     + `servo_webview_set_error_callback(code, message)`; Rechen:
-     ServoError-Varianten als ganzzahliger Code.
-  3. DevTools-Server: `request_devtools_connection` beantworten — neuer Export
+  2. `ServoDelegate::notify_error` → `servo_webview_set_error_callback(code,
+     message)` (prozessweit, ein Slot; Code 0 = Backend-Verbindungsverlust,
+     1 = DevTools-Server-Start fehlgeschlagen, 2 = Antwort nicht zustellbar —
+     ServoError-Varianten als ganzzahliger Code). .NET-Seite: statisches Event
+     `ServoWebViewControl.KernelError(code, message)`, gehüpft per
+     `BeginInvoke` in den UI-Thread des zuletzt erzeugten Controls (firet auf
+     dem Melde-Thread, wenn keines live ist).
+  3. DevTools-Server: `request_devtools_connection` beantworten — Export
      `servo_webview_set_devtools_connections_allowed(0|1)` (Default **0** =
      Verbindungen abweisen, Sicherheit) + `servo_webview_devtools_port()`
      (0 = Server nicht gestartet; aus `notify_devtools_server_started` gemerkt).
-     Dokumentation: Externes Firefox-DevTools kann bei erlaubten Verbindungen
-     auf `localhost:PORT` zugreifen — Ergänzung zu P13 („richtige“ DevTools als
-     Alternative).
+     .NET-Seite: `DevToolsConnectionsAllowed` + `DevToolsPort`. Der Server
+     lauscht nur mit Pref `devtools_server_enabled` vor der ersten View (Port
+     dann der Default 7000). Dokumentation: Externes Firefox-DevTools kann bei
+     erlaubten Verbindungen auf `localhost:PORT` zugreifen — Ergänzung zu P13
+     („richtige“ DevTools als Alternative).
 - **Betroffene Dateien:** `rust/src/lib.rs`, `dotnet/ServoWebView/ServoWebViewControl.cs`,
   `dotnet/ServoWebView/ServoDevTools.cs`, README (Features/Grenzen),
   `docs/embedding/01-grundlagen-und-lebenszyklus.md` (Export-Tabelle),
   `docs/embedding/04-seitenereignisse-und-fenster.md` (Konsole),
   `docs/embedding/05-javascript-und-inspektion.md`,
   `docs/plans/p13-mini-devtools.md` (Nachsteuerungs-Abschnitt).
-- **Test:** UI-Test: Seite mit `console.log/warn/error` und einem uncaught
-  error → Panel zeigt jeden Eintrag genau einmal, `ConsoleMessage`-Events
-  zählen mit; DevTools-Port-Export != 0 (Schritt 3, mit Pref).
-- **Stand:** 🟨 Schritt 1 fertig (Konsole nativ: Rust-Export + .NET-Event +
-  Panel-Umstellung, UserScript-Hook entfernt; UI-Test bestanden). Die Rust-Seite
-  von Schritt 2 und 3 liegt schon mit im Baum (`KernelDelegate` mit
-  `notify_error` → prozessweiter Error-Callback, gemerkter DevTools-Port,
-  Verbindungs-Schalter mit Default abweisen) — es fehlt jeweils nur die
-  .NET-Komfortseite. Grenze: Kernel-Fehler ohne View-Bezug (vor dem ersten
-  View, Backend-Verlust) erreichen kein Control-Event; dafür ist der
-  prozessweite Callback da.
+- **Test:** UI-Test (Schritt 1): Seite mit `console.log/warn/error` und einem
+  uncaught error → Panel zeigt jeden Eintrag genau einmal, `ConsoleMessage`-
+  Events zählen mit. Harness (Schritte 2+3): Pref `devtools_server_enabled`
+  gesetzt, `DevToolsPort` = 7000 != 0, `DevToolsConnectionsAllowed` schaltbar;
+  `KernelError` meldet über den prozessweiten Haken (ohne künstlichen
+  Backend-Ausfall nicht auslösbar — Registerpfad getestet).
+- **Stand:** ✅ fertig. Schritt 1 (Konsole nativ: Rust-Export + .NET-Event +
+  Panel-Umstellung, UserScript-Hook entfernt) UI-getestet; Schritt 2
+  (`KernelError`-Event mit UI-Thread-Hop) und Schritt 3
+  (`DevToolsConnectionsAllowed`/`DevToolsPort`) gebaut und harness-getestet.
+  Grenze: Kernel-Fehler ohne View-Bezug (vor dem ersten View,
+  Backend-Verlust) erreichen kein Control-Event; dafür meldet der
+  prozessweite Callback.

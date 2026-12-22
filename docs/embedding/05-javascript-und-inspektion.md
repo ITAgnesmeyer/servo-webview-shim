@@ -93,6 +93,15 @@ webView.DevToolsRequested += () => ServoDevTools.Toggle(webView);
   unverändert) und die Log-Umschläge; Reload ist eine Evaluation von
   `location.reload()`. Vor der `ready`-Meldung puffert das Panel bis zu 200
   Einträge. Schließt das Ziel (close/crash), zeigt das Panel einen Hinweis.
+- **Alternative — eingebauter DevTools-Server (P31):** libservo kann seinen
+  DevTools-Server starten (Pref `devtools_server_enabled` vor der ersten
+  View-Erzeugung, Cargo-Feature `devtools` der DLL — im Release-Bau an). Er
+  lauscht dann auf `localhost:DevToolsPort` (Port: statische Property, aus der
+  Kernel-Meldung gemerkt); externe Firefox-DevTools verbinden sich, wenn der
+  Host `DevToolsConnectionsAllowed` auf `true` gesetzt hat (Default `false` —
+  der Server führt auf Verlangen beliebigen JS-Code in allen Seiten aus).
+  Der Shim beantwortet damit nur die Verbindungsanfrage; Übersetzer oder
+  Frontend bringt er nicht mit.
 - **Grenzen:** Konsole beginnt erst mit dem Anhängen (der native Kanal läuft
   pro View dauernd, aber ohne Panel-Puffer davor),
   kein Netzwerk-/CSS-Panel, DOM nur als String-Snapshot (kein

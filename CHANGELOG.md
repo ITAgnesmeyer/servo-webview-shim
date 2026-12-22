@@ -6,6 +6,29 @@ der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
 
 ## 22.12.2026
 
+- **P31 — Konsole nativ, Kernel-Fehler, DevTools-Server-Anbindung (✅):**
+  Zwei übersehene Kern-Kanäle erschlossen, Servo unverändert. **Konsole:**
+  `show_console_message` → Export `servo_webview_set_console_callback` →
+  .NET-Event `ConsoleMessage` (Level nach `ConsoleLogLevel`-Reihenfolge,
+  0 Log … 7 Table); das P13-Panel hängt jetzt daran und der UserScript-Hook
+  ist **ersatzlos entfernt** — der Kern meldet `console.*`, uncaught
+  exceptions und unhandled rejections schon vorformatiert (UI-Test: jeder
+  Eintrag genau einmal). **Kernel-Fehler:** `notify_error` → prozessweiter
+  Export `servo_webview_set_error_callback` (Code 0 Backend-Verlust, 1
+  DevTools-Server-Start fehlgeschlagen, 2 Antwort nicht zustellbar) →
+  statisches Event `ServoWebViewControl.KernelError`, per `BeginInvoke` in den
+  UI-Thread des letzten lebenden Controls gehüpft. **DevTools-Server:**
+  `request_devtools_connection` wird beantwortet —
+  `servo_webview_set_devtools_connections_allowed(0|1)` (Default abweisen,
+  der Server kann beliebiges JS in allen Seiten ausführen) +
+  `servo_webview_devtools_port()`; .NET: `DevToolsConnectionsAllowed` +
+  `DevToolsPort`. Mit Pref `devtools_server_enabled` vor der ersten View
+  lauscht der Server auf `localhost:7000` und Firefox-DevTools erreichen ihn
+  bei erlaubten Verbindungen (Ergänzung zu P13: „richtige“ DevTools als
+  Alternative). Grenze dokumentiert: Kernel-Fehler ohne View-Bezug kommen nur
+  im prozessweiten Event an; die Konsole des Panels beginnt weiter erst mit
+  dem Anhängen. Details in den Plan-Dokumenten P31/P13.
+
 - **P26-Nachtrag — ZDF-Live in den `/play/`-Routen der neuen App (✅):**
   „`zdf.de/play/live-tv/…` bewegt sich nicht“ (schwarz, readyState 0): Die
   Next.js-App führt keinen VideoObject im DOM, ihr Wiedergabe-JSON kommt zur

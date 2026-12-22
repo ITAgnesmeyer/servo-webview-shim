@@ -83,6 +83,14 @@ synchron im Shim-Callback). Das Panel von `ServoDevTools` abonniert dieses
 Event; Hosts können die Konsole damit auch ohne Panel mitschneiden oder
 aufbereiten.
 
+Ohne View-Bezug bleiben die reinen Kernel-Fehler des `ServoDelegate`
+(Verbindungsverlust zum Backend, DevTools-Server-Start fehlgeschlagen, Antwort
+nicht zustellbar): Sie melden prozessweit über das statische Event
+`ServoWebViewControl.KernelError(code, message)` (Code 0/1/2). Der Kern meldet
+sie aus einem beliebigen Servo-Thread; die Bibliothek hüpft, wenn möglich, in
+den UI-Thread des zuletzt erzeugten Controls, sonst feuert der Handler auf dem
+Melde-Thread (P31).
+
 ## Navigation und Verlauf
 
 Vier libservo-Hooks brückt der Shim für Verlaufssteuerung und abbrechbare

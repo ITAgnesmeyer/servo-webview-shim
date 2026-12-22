@@ -26,6 +26,7 @@ neuen ABI); `window.open`/`target=_blank` öffnet echte Zusatzfenster
 `AcceptNewWindow` ins eigene Control);
 WebGPU ist einkompiliert und prozessweit schaltbar — standardmäßig aus (`ServoWebViewControl.WebGpuEnabled`);
 für Web-Kompatibilität sind IndexedDB, der `:has()`-Selector und IntersectionObserver prozessweit schaltbar — im Beispiel standardmäßig an (`ServoWebViewControl.IndexedDbEnabled` / `CssHasSelectorEnabled` / `IntersectionObserverEnabled`);
+die Seitenkonsole kommt nativ aus dem Kern ins Event `ConsoleMessage`; Kernel-Fehler melden prozessweit über `KernelError`, und der eingebaute DevTools-Server (Firefox-DevTools per `localhost:PORT`) ist standardmäßig dicht (`DevToolsConnectionsAllowed` aus, Port: `DevToolsPort`);
 mehrere WebViews pro Prozess teilen sich die eine Servo-Instanz (`--two`).
 
 **Status:** funktionsfähiger Prototyp. Rendering, Navigation (inkl. HTTPS),

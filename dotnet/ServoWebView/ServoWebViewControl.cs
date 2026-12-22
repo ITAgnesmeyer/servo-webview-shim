@@ -264,6 +264,41 @@ namespace ServoWebView
             }
         }
 
+        private static bool _devToolsConnectionsAllowed;
+
+        /// <summary>
+        /// Erlaubt prozessweit externe Verbindungen zum eingebauten DevTools-
+        /// Server (P31). Default aus = abweisen: Der Server fuehrt auf Verlangen
+        /// beliebigen JS-Code in allen Seiten aus — an lassen deshalb nur mit
+        /// vertrauenswürdigen Lokalprozessen. Der Server selbst lauscht nur, wenn
+        /// die Servo-Pref <c>devtools_server_enabled</c> vor der ersten
+        /// Control-Erzeugung gesetzt wurde (<see cref="SetPreference(string, bool)"/>
+        /// oder SERVO_PREF); bei erlaubten Verbindungen erreicht Firefox-DevTools
+        /// ihn dann auf <c>localhost:DevToolsPort</c>.
+        /// </summary>
+        public static bool DevToolsConnectionsAllowed
+        {
+            get => _devToolsConnectionsAllowed;
+            set
+            {
+                if (_devToolsConnectionsAllowed == value)
+                {
+                    return;
+                }
+                _devToolsConnectionsAllowed = value;
+                NativeServo.servo_webview_set_devtools_connections_allowed(value ? 1 : 0);
+            }
+        }
+
+        /// <summary>
+        /// Port des laufenden DevTools-Servers (P31; 0 = nicht gestartet oder
+        /// noch nicht lauschend — der Kern meldet ihn asynchron, also erst kurz
+        /// nach dem Start zuverlaessig != 0). Voraussetzung ist der Cargo-Feature
+        /// "devtools" der DLL (im Release-Bau an) plus die Pref
+        /// <c>devtools_server_enabled</c>; siehe <see cref="DevToolsConnectionsAllowed"/>.
+        /// </summary>
+        public static int DevToolsPort => (int)NativeServo.servo_webview_devtools_port();
+
         /// <summary>
         /// Generisches prozessweites Pref-Schalten (P17): Servos Preferences-
         /// Feld namentlich setzen, z. B. "dom_web_animations_enabled" (NICHT
@@ -712,6 +747,24 @@ namespace ServoWebView
         public event Action<int, string>? ConsoleMessage;
 
         /// <summary>
+        /// Kernel-Fehler (P31, <b>prozessweit</b> — an kein Control gebunden,
+        /// deshalb statisch): <c>code</c> 0 = Verbindung zum Backend verloren
+        /// (endgueltig), 1 = DevTools-Server konnte nicht starten, 2 = Antwort
+        /// an Servo nicht zustellbar; <c>message</c> = Beschreibung. Der Kern
+        /// meldet ueber <c>ServoDelegate::notify_error</c> moeglichst aus
+        /// einem beliebigen Servo-Thread — die Bibliothek huepft, wenn moeglich,
+        /// in den UI-Thread des zuletzt erzeugten Controls; ist keines live,
+        /// feuert das Event auf dem Melde-Thread (Handler muss threadfest sein).
+        /// </summary>
+        public static event Action<int, string>? KernelError;
+
+        // Kernel-Fehler-Haken (P31): ein prozessweiter Delegate (Lebenszeit!)
+        // plus das jeweils letzte lebende Control als Hop-Ziel.
+        private static NativeServo.ErrorCallback? _kernelErrorCallback;
+        private static readonly object KernelErrorGate = new();
+        private static WeakReference<ServoWebViewControl>? _kernelErrorTarget;
+
+        /// <summary>
         /// Das Seiten-Icon (Favicon) hat sich geändert (P34). Laeuft auf dem
         /// UI-Thread; <see cref="Favicon"/> enthaelt dann das neue Bild (RGBA32,
         /// kann null sein, wenn die Seite kein Icon liefert). Der Host kann
@@ -1002,6 +1055,11 @@ namespace ServoWebView
             // Konsole nativ (P31): Seiten-Ausgaben und Kern-Fehlermeldungen als Event.
             _consoleCallback = OnConsoleMessage;
             NativeServo.servo_webview_set_console_callback(_webView, _consoleCallback, IntPtr.Zero);
+
+            // Kernel-Fehler (P31): prozessweiter Haken, genau einmal; dieses
+            // Control ist fortan das Hop-Ziel fuer den UI-Thread.
+            EnsureKernelErrorHook();
+            _kernelErrorTarget = new WeakReference<ServoWebViewControl>(this);
 
             // Seiten-Metadaten (URL/Titel/Ladestatus) + close/crash als Events.
             _pageInfoCallback = OnPageInfo;
@@ -1863,6 +1921,44 @@ namespace ServoWebView
             {
                 // Handle wurde gerade zerstoert.
             }
+        }
+
+        /// <summary>Meldet den prozessweiten Kernel-Fehler-Haken genau einmal
+        /// (bei der ersten View-Erzeugung; abmelden lohnt sich nicht — der
+        /// Kernel haelt nur einen Slot und der Delegate ist statisch rooted).</summary>
+        private static void EnsureKernelErrorHook()
+        {
+            lock (KernelErrorGate)
+            {
+                if (_kernelErrorCallback is null)
+                {
+                    _kernelErrorCallback = OnKernelError;
+                    NativeServo.servo_webview_set_error_callback(_kernelErrorCallback, IntPtr.Zero);
+                }
+            }
+        }
+
+        /// <summary>Kann aus einem beliebigen Servo-Thread feuern (P31).</summary>
+        private static void OnKernelError(IntPtr userData, int code, IntPtr messageUtf8)
+        {
+            // Text ist nur innerhalb dieses Aufrufs gueltig -> sofort kopieren.
+            string message = messageUtf8 == IntPtr.Zero
+                ? string.Empty
+                : Marshal.PtrToStringUTF8(messageUtf8) ?? string.Empty;
+            if (_kernelErrorTarget is { } weak && weak.TryGetTarget(out ServoWebViewControl? target)
+                && !target.IsDisposed && target.IsHandleCreated)
+            {
+                try
+                {
+                    target.BeginInvoke(() => KernelError?.Invoke(code, message));
+                    return;
+                }
+                catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException)
+                {
+                    // Control gerade zerstoert — auf dem Melde-Thread feuern.
+                }
+            }
+            KernelError?.Invoke(code, message);
         }
 
         /// <summary>Ruft der Shim aus dem Pump-Aufruf (UI-Thread) auf (P34).</summary>
