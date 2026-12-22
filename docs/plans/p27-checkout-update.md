@@ -34,6 +34,14 @@
      `d363b07804a…`); unser `rust/Cargo.toml` (`stylo_static_prefs`) MUSS
      dieselbe Rev tragen, sonst zwei Crate-Instanzen und die Schalter P16
      (`:has()`) / P20 (svg-properties) schreiben ins Leere.
+     **Nachsteuerung (22.12.):** Dieser Punkt wurde beim Update selbst
+     übersehen (Pin blieb auf `d363b07804a…`, Kern inzwischen `c8875e6aa6c…`)
+     und fiel erst über das tagesschau-Fehlerbild auf — Details im
+     P20-Dokument. Der Punkt ist jetzt maschinell prüfbar:
+     `cargo tree -i stylo_static_prefs` (in `rust/`) muss GENAU einen
+     Eintrag mit der Rev aus `servo/Cargo.toml` zeigen; zwei Einträge
+     bedeuten stillgelegte Schalter.
+
   2. **Cursor-API umgebaut** (`de7fce6e8`): flaches `enum Cursor` →
      `Cursor::Named(NamedCursor) | Cursor::Image(CursorId)` + Registry und
      Cleanup-Delegate-Methode; `components/servo/webview_delegate.rs`-Signatur

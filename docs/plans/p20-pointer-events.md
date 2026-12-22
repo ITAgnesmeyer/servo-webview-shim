@@ -53,3 +53,18 @@
   Gecko/Chrome standardmäßig an. Reine SVG-Rendering-Unterschiede sind danach
   eher Erwartungshaltung als Risiko; theoretisch kann eine Seite, die auf Servos
   `false`-Default gebaut hat, anders aussehen.
+- **Nachtrag (22.12., nachts): Schalter write-void durch Stylo-Pin-Drift.**
+  Der Nutzerbericht „Player-Knöpfe reagieren nicht, jeder Klick zählt wie ins
+  Videobild" war exakt das Ausfallbild dieses Schalters — nur dass er diesmal
+  nicht aus war, sondern **ins Leere schrieb**: `rust/Cargo.toml` pinnte weiter
+  Stylo `d363b07804a…`, der Kern (seit P27s Update auf `1884f3b2cd8`) baute
+  gegen `c8875e6aa6c…`. Cargo legte damit zwei `stylo_static_prefs`-Crate-
+  Instanzen an (Cargo.lock wies beide aus); das `set_pref!` des Sharters traf
+  das Atomic, das der Stil-Code nicht liest — `:has()` (P16) und
+  `pointer-events` (P20) waren stillgelegt, ohne dass irgendetwas fehlschlug.
+  Fix: Pin auf `c8875e6aa6c…` gezogen; `cargo tree -i stylo_static_prefs`
+  zeigt jetzt eine Instanz, an der beide Zweige (`servo-config` und Shim)
+  hängen. Verifiziert im Beispiel (maximiert, echte Maus): Mute-Klick in der
+  Bedienleiste stumm schalten, ohne das Wiedergabe pausiert; Vollbild-Knopf
+  rein/raus; Play/Pause im 10-s-Schritt. Firefox/Chrome kennen die Falle
+  nicht, weil sie Pref und Parser im selben Crate tragen.

@@ -195,6 +195,8 @@ Die gröbsten Restgrenzen auf einen Blick:
   bei Servo per Default aus – die Beispiel-Schalter stehen im Einführungstext
   oben; für die beiden Stylo-Schalter (`CssHasSelectorEnabled`,
   `CssSvgPropertiesEnabled`) muss die Stylo-Rev zur Servo-Rev passen
+  (Prüfung: `cargo tree -i stylo_static_prefs` in `rust/` zeigt genau eine
+  Instanz), sonst schreiben die Schalter ins Leere
   ([P16](docs/plans/p16-web-kompatibilitaet.md),
   [P20](docs/plans/p20-pointer-events.md),
   [P24](docs/plans/p24-aspect-ratio.md); Pflichtliste in

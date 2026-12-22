@@ -4,6 +4,21 @@ Die Wechselhistorie des Shims, je Plan gruppiert (Einzelheiten, Befunde und
 Nachsteuerungen in den Plan-Dokumenten unter [`docs/plans/`](docs/plans/));
 der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
 
+## 22.12.2026
+
+- **P20/P16-Nachtrag — Stylo-Pin-Drift: beide Stylo-Schalter schreiben ins
+  Leere (✅):** Der Nutzerbericht „Player-Knöpfe reagieren nicht, jeder Klick
+  zählt wie ins Videobild" war das klassische P20-Ausfallbild, aber neue
+  Ursache: `rust/Cargo.toml` pinnte seit P27 weiter Stylo `d363b07804a…`, der
+  Kern baute gegen `c8875e6aa6c…` → Cargo legte zwei
+  `stylo_static_prefs`-Instanzen, die `set_pref!`-Schalter (`:has()`,
+  SVG/`pointer-events`) trafen das vom Stil-Code ungelesene Atomic. Pin
+  angeglichen (nur Shim-eigene Cargo-Dateien, Servo unangetastet);
+  `cargo tree -i stylo_static_prefs` zeigt eine Instanz. Im Beispiel
+  verifiziert (maximiert, echte Maus): Mute ohne Play-Toggle, Vollbild
+  rein/raus, Play/Pause, 10-s-Sprung. Pflichtliste in P27 um
+  cargo-Tree-Prüfung ergänzt; Details im P20-Dokument.
+
 ## 21.12.2026
 
 - **P29-Nachtrag — Weißes Fenster bei ruhigen Seiten (✅):** `pump`
