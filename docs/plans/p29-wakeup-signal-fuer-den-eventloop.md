@@ -97,4 +97,18 @@
   unabhängig von der Fenster-Kaskade macht. Verifikation: Überlappen mit
   anderem Fenster, Klicks auf Pause-/Stummschalt-Knopf — Inhalt bleibt
   sichtbar, Buttons reagieren (Nutzer-Livetest und UIA-Serien, 22:46-Build).
-- **Stand:** ✅ abgeschlossen am 21.12.2026 (Nachtrag eingeschlossen).
+- **Nachtrag (22.12., nachts): Ursprungsfehlerbild verifiziert.** Der
+  Nutzerbericht „Player-Knöpfe reagieren nicht, Re-Play nach Video-Wechsel
+  klemmt" (samt Messung „Videobild steht, Media-Clock läuft") wurde mit
+  echtem Mauszeiger nachgestellt: Video-Artikel abspielen, pausieren,
+  weiterlaufen lassen, Wechsel zu zweitem Artikel und zurück, jeweils Re-Play.
+  Erfasst wurden `currentTime` (Sonden-Eval im Dokument) und fortlaufende
+  MD5-Hashes der Video-Bildregion. In allen drei Wiedergabephasen wechselten
+  die Bild-Hashes binnen <1 s — auch während der Mauszeiger stillstand — und
+  die Uhr lief in Echtzeit; das Einfrieren trat nicht mehr auf. Die alte
+  Messung erklärte sich aus dem Zustand vor dem vorherigen Nachtrag (kein
+  Repaint ohne frischen Frame) und aus unzuverlässigen Messkanälen
+  (`PostMessage`-Klicks ohne vorherige Fenster-Aktivierung, Auswerte-Ergebnisse
+  über den Titel, Capture-Region neben dem Video). Kein Handlungsbedarf über
+  die obige Reparatur hinaus.
+- **Stand:** ✅ abgeschlossen am 21.12.2026 (Nachträge eingeschlossen).
