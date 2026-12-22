@@ -65,6 +65,24 @@ Control; bei neuer Ladung auf null gesetzt) und feuert das Event
 `FaviconChanged`; das Beispiel-Formular macht mit `GetHicon`/`DestroyIcon` ein
 Fenster-`Icon` daraus. Abmeldung wie gehabt mit `NULL` vor `destroy`.
 
+## Konsole
+
+Servo meldet jede `console.*`-Ausgabe der Seite schon vorformatiert dem Host
+(`WebViewDelegate::show_console_message`) — der Shim reicht sie pro View über
+`ServoConsoleCallback(user_data, level, message)` weiter, **synchron während
+`pump`** (UI-Thread). `message` (UTF-8) ist nur während des Callbacks gültig;
+`level` folgt Servos `ConsoleLogLevel`-Reihenfolge (0 Log, 1 Debug, 2 Info,
+3 Warn, 4 Error, 5 Trace, 6 Dir, 7 Table). Uncaught exceptions und unhandled
+rejections laufen über denselben Kanal — der Kern meldet sie selbst als
+Fehler, ein Skript-Hook ist dafür nicht nötig (P31; ersetzt den
+UserScript-Hook aus P13).
+
+In .NET wird daraus das Event `ConsoleMessage(level, message)` pro Control,
+per `BeginInvoke` in den UI-Thread gehopft (Konvention: Handler laufen nicht
+synchron im Shim-Callback). Das Panel von `ServoDevTools` abonniert dieses
+Event; Hosts können die Konsole damit auch ohne Panel mitschneiden oder
+aufbereiten.
+
 ## Navigation und Verlauf
 
 Vier libservo-Hooks brückt der Shim für Verlaufssteuerung und abbrechbare

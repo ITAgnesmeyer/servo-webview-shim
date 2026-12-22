@@ -28,11 +28,12 @@ use servo::{
     Code, ContextMenu, ContextMenuAction, ContextMenuItem, CreateNewWebViewRequest, Cursor,
     DevicePoint, EmbedderControl, EmbedderControlId, EventLoopWaker, ImeEvent, Image, InputEvent,
     JSValue,
+    ConsoleLogLevel,
     JavaScriptErrorInfo, JavaScriptEvaluationError, Key, KeyState,
     KeyboardEvent, LoadStatus, Location, MouseButton as ServoMouseButton, MouseButtonAction,
     MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, Modifiers, NamedCursor, NamedKey,
     AllowOrDenyRequest, NavigationRequest, TraversalId,
-    Opts,
+    Opts, ServoDelegate, ServoError,
     PixelFormat, PrefValue, Preferences, RenderingContext,
     SelectElementOptionOrOptgroup, Servo, ServoBuilder, SimpleDialog, UserContentManager, UserScript,
     WebView, WebViewBuilder,
@@ -82,7 +83,8 @@ impl HasWindowHandle for HostWindow {
 /// laeuft ausserdem die MIME-Eingriff-Maschine (P21, `MimePool`), und
 /// `notify_favicon_changed` reicht dekodierte Icons an `HostFavicon` (P34) weiter.
 /// Dazu kommen die Verlaufs-Hooks fuer `HostHistory`/`HostTraversal` und die
-/// Anfragen fuer `HostNavigation`/`HostUnload` (P30).
+/// Anfragen fuer `HostNavigation`/`HostUnload` (P30) sowie die nativen
+/// Konsolenmeldungen der Seite an `HostConsole` (P31).
 struct FrameDelegate {
     frame_ready: Rc<Cell<bool>>,
     menu: Rc<HostMenu>,
@@ -99,6 +101,8 @@ struct FrameDelegate {
     traversal: Rc<HostTraversal>,
     navigation: Rc<HostNavigation>,
     unload: Rc<HostUnload>,
+    /// P31: Konsolenmeldungen der Seite (`show_console_message`).
+    console: Rc<HostConsole>,
     /// P32: true = Skript-Lasten werden abgebrochen (Delegate blockiert,
     /// Export schreibt; pro View).
     scripts_blocked: Rc<Cell<bool>>,
@@ -235,6 +239,13 @@ impl WebViewDelegate for FrameDelegate {
 
     fn request_unload(&self, _webview: WebView, request: AllowOrDenyRequest) {
         self.unload.fired(request);
+    }
+
+    fn show_console_message(&self, _webview: WebView, level: ConsoleLogLevel, message: String) {
+        // P31: jede Konsole-Ausgabe der Seite (und Kern-Fehlermeldungen wie
+        // "Uncaught ...") kommt hier schon vorformatiert an; der Host hoert
+        // per `servo_webview_set_console_callback` mit.
+        self.console.message(console_level_code(level), &message);
     }
 }
 
@@ -693,6 +704,53 @@ impl HostStatus {
             None => std::ptr::null(),
         };
         callback(self.user_data.get(), ptr);
+    }
+}
+
+/// Bruecke fuer Konsolenmeldungen der Seite (P31): Servo liefert jede
+/// `console.*`-Ausgabe (und Kern-eigene Fehlermeldungen) vorformatiert im
+/// Delegate-Strang; das Host-Callback bekommt Level-Code + Text.
+/// Laeuft auf dem Host-Thread (waehrend `pump`).
+struct HostConsole {
+    callback: Cell<Option<ServoConsoleCallback>>,
+    user_data: Cell<*mut c_void>,
+}
+
+impl HostConsole {
+    fn new() -> Self {
+        Self {
+            callback: Cell::new(None),
+            user_data: Cell::new(std::ptr::null_mut()),
+        }
+    }
+
+    fn message(&self, level: i32, message: &str) {
+        let Some(callback) = self.callback.get() else {
+            return;
+        };
+        // Text kann selbst NUL bytes enthalten (Binarkaesten); dann hilft der
+        // Byte-Vektorweg — der Callback bekommt den Text ohne die NUL bytes.
+        let text = CString::new(message).unwrap_or_else(|_| {
+            CString::new(message.as_bytes().iter().copied().filter(|b| *b != 0).collect::<Vec<u8>>())
+                .unwrap_or_default()
+        });
+        callback(self.user_data.get(), level, text.as_ptr());
+    }
+}
+
+/// Level-Code fuer das Host-Callback: Reihenfolge des Enums
+/// `ConsoleLogLevel` (components/shared/embedder/lib.rs:455) — stabile
+/// Zahlensprache fuer den Host, auch wenn Upstream die Reihenfolge aendert.
+fn console_level_code(level: ConsoleLogLevel) -> i32 {
+    match level {
+        ConsoleLogLevel::Log => 0,
+        ConsoleLogLevel::Debug => 1,
+        ConsoleLogLevel::Info => 2,
+        ConsoleLogLevel::Warn => 3,
+        ConsoleLogLevel::Error => 4,
+        ConsoleLogLevel::Trace => 5,
+        ConsoleLogLevel::Dir => 6,
+        ConsoleLogLevel::Table => 7,
     }
 }
 
@@ -1179,6 +1237,22 @@ pub type ServoContextMenuCallback = extern "C" fn(
 /// `status` ist UTF-8, **nur waehrend des Callbacks gueltig**; null bedeutet
 /// "Status zurueckgesetzt" (die Maus liegt nicht mehr auf einem Link).
 pub type ServoStatusCallback = extern "C" fn(user_data: *mut c_void, status: *const c_char);
+
+/// Host-Callback fuer Konsolenmeldungen der Seite (P31). `level` folgt der
+/// Reihenfolge von Servos `ConsoleLogLevel` (0 Log, 1 Debug, 2 Info, 3 Warn,
+/// 4 Error, 5 Trace, 6 Dir, 7 Table); `message` ist UTF-8 und **nur
+/// waehrend des Callbacks gueltig**. Laeuft auf dem Host-Thread (im `pump`).
+pub type ServoConsoleCallback =
+    extern "C" fn(user_data: *mut c_void, level: i32, message: *const c_char);
+
+/// Host-Callback fuer Kernel-Fehler (P31, ServoDelegate `notify_error`).
+/// `code`: 0 = Verbindung zum Backend verloren (endgueltig), 1 = DevTools-
+/// Server konnte nicht starten, 2 = Antwort an Servo nicht zustellbar.
+/// `message` = UTF-8-Beschreibung, nur waehrend des Callbacks gueltig.
+/// Kann aus einem beliebigen Servo-Thread feuern — der Host muss in seinen
+/// UI-Thread hoepfen. Laeuft ohne View-Bezug (prozessweit, ein Slot).
+pub type ServoErrorCallback =
+    extern "C" fn(user_data: *mut c_void, code: i32, message: *const c_char);
 
 /// Host-Callback fuer Favicon-Aenderungen (P34). `rgba` zeigt auf ein
 /// dicht gepacktes RGBA8-Bild (`width * height * 4` Bytes) und ist **nur
@@ -3420,6 +3494,8 @@ pub struct ServoWebView {
     navigation: Rc<HostNavigation>,
     /// Bridge fuer Unload-Anfragen (P30, `request_unload`).
     unload: Rc<HostUnload>,
+    /// Konsole-Bridge (P31, `show_console_message`), Delegate und Export teilen sie.
+    console: Rc<HostConsole>,
     /// P32: false = `servo_webview_evaluate_js` wird abgelehnt; P33 entfernt
     /// der Schalter zusaetzlich die Bruecken-Skripte (ab naechster Ladung).
     js_enabled: Rc<Cell<bool>>,
@@ -3455,6 +3531,7 @@ struct Assembly {
     traversal: Rc<HostTraversal>,
     navigation: Rc<HostNavigation>,
     unload: Rc<HostUnload>,
+    console: Rc<HostConsole>,
     /// P32-Schalter (JS-Auswertung an/aus; Skript-Lasten blockieren) — werden
     /// an Delegate (scripts_blocked) und Handle (beide) weitergereicht.
     js_enabled: Rc<Cell<bool>>,
@@ -3532,6 +3609,7 @@ impl Assembly {
         let traversal = Rc::new(HostTraversal::new());
         let navigation = Rc::new(HostNavigation::new());
         let unload = Rc::new(HostUnload::new());
+        let console = Rc::new(HostConsole::new());
         // P32: JS-Auswertung ist an, Skript-Block aus (Defaults des Plans).
         let js_enabled = Rc::new(Cell::new(true));
         let scripts_blocked = Rc::new(Cell::new(false));
@@ -3552,6 +3630,7 @@ impl Assembly {
             traversal: traversal.clone(),
             navigation: navigation.clone(),
             unload: unload.clone(),
+            console: console.clone(),
             scripts_blocked: scripts_blocked.clone(),
         });
 
@@ -3618,6 +3697,7 @@ impl Assembly {
             traversal,
             navigation,
             unload,
+            console,
             js_enabled,
             scripts_blocked,
         })
@@ -3656,6 +3736,7 @@ impl Assembly {
             traversal: self.traversal,
             navigation: self.navigation,
             unload: self.unload,
+            console: self.console,
             js_enabled: self.js_enabled,
             scripts_blocked: self.scripts_blocked,
         }
@@ -3916,6 +3997,79 @@ fn sync_flag_statics(name: &str, value: &PrefValue) {
     }
 }
 
+/// P31: Kernel-Bridge — die prozessweite ServoDelegate-Seite. Servo meldet
+/// hier Kernel-Fehler (`notify_error`), den Start des eingebauten
+/// DevTools-Servers (`notify_devtools_server_started`, Port gemerkt) und
+/// externe DevTools-Verbindungsanfragen (`request_devtools_connection`), die
+/// der Schalter `servo_webview_set_devtools_connections_allowed` erlaubt oder
+/// abweist (Default: abweisen — der Server ist ohne Authentifizierung im
+/// lokalen Loop erreichbar). Console-Meldungen ohne View-Bezug (z. B. aus
+/// Workern) verwirft der Shim bewusst: ohne View-Kontext fuehrt kein Pfad zu
+/// einem Host-Callback — Grenze, dokumentiert in Plan P31.
+struct KernelDelegate;
+
+/// Prozessweiter Fehler-Callback-Slot; `error_data` als usize getragen, damit
+/// das Mutex sendbar bleibt (Zeiger kommt nur im Register-/Callback-Pfad
+/// zurueck nach Rust).
+struct KernelState {
+    error_cb: Option<ServoErrorCallback>,
+    error_data: usize,
+}
+
+static KERNEL: std::sync::Mutex<KernelState> = std::sync::Mutex::new(KernelState {
+    error_cb: None,
+    error_data: 0,
+});
+
+/// Vom DevTools-Server gemeldeter Port (0 = noch nicht gestartet).
+static DEVTOOLS_PORT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+
+/// 1 = externe DevTools-Verbindungen erlauben (Default 0 = abweisen).
+static DEVTOOLS_ALLOW: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+impl ServoDelegate for KernelDelegate {
+    fn notify_error(&self, error: ServoError) {
+        // Kann aus jedem Servo-Thread feuern; der Slot wird atomar
+        // herausgeloeset, der Aufruf selbst erfolgt ausserhalb des Locks.
+        let (code, text) = match error {
+            ServoError::LostConnectionWithBackend => (
+                0,
+                "Verbindung zum Servo-Backend verloren (nicht wiederherstellbar)",
+            ),
+            ServoError::DevtoolsFailedToStart => (1, "DevTools-Server konnte nicht starten"),
+            ServoError::ResponseFailedToSend(_) => (
+                2,
+                "Antwort an Servo konnte nicht uebermittelt werden",
+            ),
+        };
+        let (cb, user_data) = {
+            let guard = KERNEL
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            (guard.error_cb, guard.error_data)
+        };
+        if let Some(cb) = cb {
+            let message = CString::new(text).unwrap_or_default();
+            // cb ist ein gueltiger Funktionszeiger (Doku-Contract desExports);
+            // der Aufruf selbst ist sicher, weil das Typ-Ziel keine `unsafe fn` ist.
+            cb(user_data as *mut c_void, code, message.as_ptr());
+        }
+    }
+
+    fn notify_devtools_server_started(&self, port: u16, _token: String) {
+        DEVTOOLS_PORT.store(port, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn request_devtools_connection(&self, request: AllowOrDenyRequest) {
+        // Laeuft im Host-Eventloop (pump); Antwort muss jetzt fallen.
+        if DEVTOOLS_ALLOW.load(std::sync::atomic::Ordering::Relaxed) == 1 {
+            request.allow();
+        } else {
+            request.deny();
+        }
+    }
+}
+
 /// Liefert die prozess-weit einzige Servo-Instanz und baut sie beim ersten
 /// Aufruf. Ein zweites `ServoBuilder::build()` panics in Servos globalem
 /// `Opts`-OnceLock (`Already initialized`), daher teilen sich alle Views
@@ -3999,6 +4153,10 @@ fn shared_servo() -> Servo {
                 builder = builder.opts(opts);
             }
             let built = builder.build();
+            // P31: Kernel-Bridge sofort nach dem build anhaengen — Fehler-,
+            // DevTools-Port- und Verbindungs-Ereignisse koennen schon vor der
+            // ersten View entstehen.
+            built.set_delegate(Rc::new(KernelDelegate));
             SERVO_BUILT.store(true, std::sync::atomic::Ordering::SeqCst);
             *slot = Some(built);
         }
@@ -5338,6 +5496,84 @@ pub unsafe extern "C" fn servo_webview_set_status_callback(
         return -3;
     }
     0
+}
+
+/// Registriert den Callback fuer Konsolenmeldungen der Seite (P31; `NULL` =
+/// abmelden). Feuert synchron im `pump` fuer jede `console.*`-Ausgabe und
+/// Kern-eigene Fehlermeldungen; Parameter siehe `ServoConsoleCallback`.
+/// Rueckgabe: 0 = ok.
+///
+/// # Safety
+/// `callback` muss ein gueltiger Funktionszeiger (oder null) sein; `user_data`
+/// wird unveraendert an den Callback weitergegeben und muss dort gueltig sein,
+/// solange es registriert ist.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_set_console_callback(
+    handle: *mut ServoWebView,
+    callback: Option<ServoConsoleCallback>,
+    user_data: *mut c_void,
+) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.console.callback.set(callback);
+        obj.console.user_data.set(if callback.is_some() {
+            user_data
+        } else {
+            std::ptr::null_mut()
+        });
+    }));
+    if result.is_err() {
+        return -3;
+    }
+    0
+}
+
+/// Registriert den prozessweiten Callback fuer Kernel-Fehler (P31, `NULL` =
+/// abmelden). Anders als die View-Callbacks kann er aus einem beliebigen
+/// Servo-Thread feuern — der Host muss in seinen UI-Thread hoepfen.
+/// Rueckgabe: 0 = ok.
+///
+/// # Safety
+/// `callback` muss ein gueltiger Funktionszeiger (oder null) sein; `user_data`
+/// wird unveraendert an den Callback weitergegeben und muss dort gueltig sein,
+/// solange es registriert ist.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_set_error_callback(
+    callback: Option<ServoErrorCallback>,
+    user_data: *mut c_void,
+) -> i32 {
+    let mut guard = KERNEL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.error_cb = callback;
+    guard.error_data = if callback.is_some() {
+        user_data as usize
+    } else {
+        0
+    };
+    0
+}
+
+/// P31: Erlaubt (1) oder verweist (0, Default) externe Verbindungen zum
+/// eingebauten DevTools-Server ab. Der Server selbst startet unabhaengig
+/// davon, wenn die Servo-Pref `devtools_server_enabled` vor der ersten
+/// View-Erzeugung gesetzt wurde (Set Pref/`SERVO_PREF`); ohne Server bleibt
+/// die Anfrage gegenstandslos. Rueckgabe: 0 = ok.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_set_devtools_connections_allowed(allowed: u32) -> i32 {
+    DEVTOOLS_ALLOW.store(u8::from(allowed != 0), std::sync::atomic::Ordering::Relaxed);
+    0
+}
+
+/// P31: Port des laufenden DevTools-Servers (0 = noch nicht gestartet/gelauscht).
+/// Kommt aus `notify_devtools_server_started`; Firefox-DevTools verbindet sich
+/// dann auf `localhost:PORT` (Token-Bindung: siehe Plan P31).
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_devtools_port() -> u32 {
+    DEVTOOLS_PORT.load(std::sync::atomic::Ordering::Relaxed) as u32
 }
 
 /// Registriert den Callback fuer Favicon-Aenderungen (P34; `NULL` =

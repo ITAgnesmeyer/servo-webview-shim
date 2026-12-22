@@ -19,7 +19,8 @@ folgen der Navigation per Events), `window.close()`/Crash-Signal, Zoom
 `confirm`/`prompt`-Dialoge, Tastatur-Wiederholung und IME-Komposition sowie
 JS-Auswertung aus dem Host (`EvaluateJavaScriptAsync`) und ein
 WebView2-artiger Message-Kanal (`window.chrome.webview`, `PostWebMessage`)
-sowie Mini-DevTools als eigene Inspect-Seite (`ServoDevTools`, F12 — ohne
+sowie Mini-DevTools als eigene Inspect-Seite (`ServoDevTools`, F12; Konsole
+seit P31 über den nativen Kernel-Kanal als Event `ConsoleMessage`, Rest ohne
 neuen ABI); `window.open`/`target=_blank` öffnet echte Zusatzfenster
 (synchrones `NewWindowRequested`-Event, Bibliotheks-Default-Popup oder
 `AcceptNewWindow` ins eigene Control);

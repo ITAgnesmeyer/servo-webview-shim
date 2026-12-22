@@ -352,6 +352,45 @@ namespace ServoWebView
         public static extern int servo_webview_set_status_callback(
             IntPtr handle, StatusCallback? callback, IntPtr userData);
 
+        // --- Konsole nativ (P31) ---
+        /// <summary>
+        /// Wird aus dem Pump-Aufruf (UI-Thread) heraus aufgerufen, fuer jede
+        /// console.*-Ausgabe der Seite und Kern-eigene Fehlermeldungen. level
+        /// folgt Servos ConsoleLogLevel-Reihenfolge: 0 Log, 1 Debug, 2 Info,
+        /// 3 Warn, 4 Error, 5 Trace, 6 Dir, 7 Table. messageUtf8 ist UTF-8,
+        /// gueltig NUR innerhalb des Callbacks.
+        /// </summary>
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void ConsoleCallback(IntPtr userData, int level, IntPtr messageUtf8);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_console_callback(
+            IntPtr handle, ConsoleCallback? callback, IntPtr userData);
+
+        /// <summary>Prozessweiter Kernel-Fehler-Callback (P31): code 0 =
+        /// Backend-Verbindung verloren (endgueltig), 1 = DevTools-Server startet
+        /// nicht, 2 = Antwort an Servo nicht zustellbar. Kann aus einem
+        /// beliebigen Servo-Thread feuern — der Handler muss in den UI-Thread
+        /// hoepfen. messageUtf8 gilt nur waehrend des Callbacks.</summary>
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void ErrorCallback(IntPtr userData, int code, IntPtr messageUtf8);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_error_callback(
+            ErrorCallback? callback, IntPtr userData);
+
+        /// <summary>P31: 1 = externe Verbindungen zum eingebauten DevTools-Server
+        /// erlauben, 0 = abweisen (Default). Der Server startet nur, wenn die
+        /// Servo-Pref devtools_server_enabled vor der ersten View gesetzt
+        /// wurde (SetPref); ohne Server ist der Schalter gegenstandslos.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_set_devtools_connections_allowed(int allowed);
+
+        /// <summary>P31: Port des laufenden DevTools-Servers, 0 = nicht
+        /// gestartet. Firefox-DevTools verbindet sich dann auf localhost:Port.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern uint servo_webview_devtools_port();
+
         // --- Favicon (P34) ---
         /// <summary>
         /// Wird aus dem Pump-Aufruf (UI-Thread) heraus aufgerufen. rgba zeigt auf

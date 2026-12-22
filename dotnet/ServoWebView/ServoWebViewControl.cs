@@ -576,6 +576,7 @@ namespace ServoWebView
         private ContextMenuStrip? _contextMenu;
         private bool _contextMenuAnswered;
         private NativeServo.StatusCallback? _statusCallback;
+        private NativeServo.ConsoleCallback? _consoleCallback;
         private NativeServo.FaviconCallback? _faviconCallback;
         private NativeServo.PageInfoCallback? _pageInfoCallback;
         private NativeServo.CloseCallback? _closeCallback;
@@ -698,6 +699,17 @@ namespace ServoWebView
         /// der Host, z. B. mit <see cref="ServoDevTools.Toggle"/>.
         /// </summary>
         public event Action? DevToolsRequested;
+
+        /// <summary>
+        /// Die Seite hat in die Konsole geschrieben (P31): feuert fuer jede
+        /// <c>console.*</c>-Ausgabe und fuer Kern-Fehlermeldungen (uncaught
+        /// exception, unhandled rejection — der Kern meldet sie als Level
+        /// Error). Laeuft auf dem UI-Thread (im Pump); <c>level</c> folgt
+        /// Servos ConsoleLogLevel-Reihenfolge: 0 Log, 1 Debug, 2 Info, 3 Warn,
+        /// 4 Error, 5 Trace, 6 Dir, 7 Table; <c>message</c> ist vorformatiert.
+        /// Seit P31 der native Weg — P13 brauchte dafuer ein UserScript.
+        /// </summary>
+        public event Action<int, string>? ConsoleMessage;
 
         /// <summary>
         /// Das Seiten-Icon (Favicon) hat sich geändert (P34). Laeuft auf dem
@@ -986,6 +998,10 @@ namespace ServoWebView
             // Seiten-Icon (P34): dekodiertes RGBA-Bild, wenn Servo eines fand.
             _faviconCallback = OnFaviconChanged;
             NativeServo.servo_webview_set_favicon_callback(_webView, _faviconCallback, IntPtr.Zero);
+
+            // Konsole nativ (P31): Seiten-Ausgaben und Kern-Fehlermeldungen als Event.
+            _consoleCallback = OnConsoleMessage;
+            NativeServo.servo_webview_set_console_callback(_webView, _consoleCallback, IntPtr.Zero);
 
             // Seiten-Metadaten (URL/Titel/Ladestatus) + close/crash als Events.
             _pageInfoCallback = OnPageInfo;
@@ -1814,6 +1830,34 @@ namespace ServoWebView
             try
             {
                 BeginInvoke(() => LinkHovered?.Invoke(url));
+            }
+            catch (InvalidOperationException)
+            {
+                // Handle wurde gerade zerstoert.
+            }
+        }
+
+        // -------------------------------------------------------------------
+        // Konsole nativ (P31)
+        // -------------------------------------------------------------------
+
+        /// <summary>Ruft der Shim aus dem Pump-Aufruf (UI-Thread) auf.</summary>
+        private void OnConsoleMessage(IntPtr userData, int level, IntPtr messageUtf8)
+        {
+            // Text ist nur innerhalb dieses Aufrufs gueltig -> sofort kopieren.
+            string message = messageUtf8 == IntPtr.Zero
+                ? string.Empty
+                : Marshal.PtrToStringUTF8(messageUtf8) ?? string.Empty;
+            if (IsDisposed || !IsHandleCreated)
+            {
+                return;
+            }
+            // Aus dem Shim-Callback heraus nichts synchron zurueck aufrufen:
+            // asynchron (wie Status/PageInfo; die Reihenfolge bleibt im
+            // UI-Queue-FIFO erhalten).
+            try
+            {
+                BeginInvoke(() => ConsoleMessage?.Invoke(level, message));
             }
             catch (InvalidOperationException)
             {

@@ -7,11 +7,11 @@ namespace ServoWebView
     /// <summary>
     /// Mini-DevTools für ein <see cref="ServoWebViewControl"/> (P13): ein
     /// zusätzliches Fenster, dessen Inhalt selbst eine Servo-Seite ist -
-    /// Konsolenansicht und Auswertung von Ausdrücken, komplett über den
-    /// Message-Kanal (P12) und die JS-Auswertung (P11) gefahren. Kein CDP oder
-    /// Firefox-DevTools-Protokoll (das hat Servo nicht); das DOM erscheint nur
-    /// als String-Snapshot, und die Konsole beginnt beim Anhängen (keine
-    /// Historie vorher). Aufruf vom UI-Thread.
+    /// Konsolenansicht und Auswertung von Ausdrücken, gefahren über den
+    /// Message-Kanal (P12), die JS-Auswertung (P11) und die native Konsole
+    /// (P31). Kein CDP oder Firefox-DevTools-Protokoll (das hat Servo nicht);
+    /// das DOM erscheint nur als String-Snapshot, und die Konsole beginnt beim
+    /// Anhängen (keine Historie vorher). Aufruf vom UI-Thread.
     /// </summary>
     public sealed class ServoDevTools
     {
@@ -22,8 +22,6 @@ namespace ServoWebView
         private readonly ServoWebViewControl _view;
         private readonly Form _window;
         private readonly Queue<string> _earlyEntries = new();
-        private uint _hookScriptId;
-        private bool _hookRegistered;
         private bool _pageReady;
         private bool _closed;
 
@@ -52,10 +50,10 @@ namespace ServoWebView
             _view.WebMessageReceived += OnPageMessage;
             _window.FormClosed += (_, _) => Close();
 
-            target.WebMessageReceived += OnTargetMessage;
+            // P31: Die Konsole kommt nativ aus dem Kern (show_console_message) —
+            // der fruehere UserScript-Hook auf console.* war doppelte Arbeit.
+            target.ConsoleMessage += OnTargetConsole;
             target.PageClosed += OnTargetClosed;
-            target.PageInfoChanged += OnTargetPageInfo;
-            EnsureHook();
         }
 
         /// <summary>Das Control, dessen Konsole/Auswertung dieses Panel spiegelt.</summary>
@@ -108,7 +106,7 @@ namespace ServoWebView
             }
         }
 
-        /// <summary>Schließt das Panel und löst den Konsole-Hook vom Ziel ab.</summary>
+        /// <summary>Schließt das Panel und meldet den Konsole-Zweig vom Ziel ab.</summary>
         public void Close()
         {
             if (_closed)
@@ -120,20 +118,8 @@ namespace ServoWebView
             {
                 Panels.Remove(_target);
             }
-            _target.WebMessageReceived -= OnTargetMessage;
+            _target.ConsoleMessage -= OnTargetConsole;
             _target.PageClosed -= OnTargetClosed;
-            _target.PageInfoChanged -= OnTargetPageInfo;
-            try
-            {
-                if (_hookRegistered)
-                {
-                    _target.RemoveUserScript(_hookScriptId);
-                }
-            }
-            catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException)
-            {
-                // Ziel gerade weg - der Hook geht mit der View unter.
-            }
             _view.Dispose();
             if (!_window.IsDisposed)
             {
@@ -142,122 +128,53 @@ namespace ServoWebView
         }
 
         // -------------------------------------------------------------------
-        // Hook: Konsole der Seite abfangen (UserScript + Sofort-Injection)
+        // Konsole: nativer Kanal des Kerns (P31)
         // -------------------------------------------------------------------
 
         /// <summary>
-        /// Der Hook läuft in jedem Window (UserScript-Injection pro Dokument);
-        /// idempotent ueber das Flag, damit Doppel-Injection (UserScript +
-        /// Eval ins offene Dokument) nicht stoert. Eintraege aus iframes werden
-        /// nach Moeglichkeit an das Top-Window weitergereicht (prozessintern);
-        /// sonst bleiben sie in der Frame-Queue liegen.
+        /// Jede console.*-Ausgabe und jeder Kern-Fehler (uncaught exception,
+        /// unhandled rejection) kommt schon vorformatiert aus dem Shim —
+        /// Level-Code in Servos ConsoleLogLevel-Reihenfolge, in Logs
+        /// umzuloesen.
         /// </summary>
-        private const string ConsoleHookScript = """
-            (function () {
-              if (window.__servoDevtools) { return; }
-              window.__servoDevtools = true;
-              function fmt(v) {
-                try {
-                  var t = typeof v;
-                  if (t === 'string') { return v; }
-                  if (v === null) { return 'null'; }
-                  if (t === 'undefined') { return 'undefined'; }
-                  if (t === 'number' || t === 'boolean') { return String(v); }
-                  if (t === 'function') { return 'function ' + (v.name || 'anonymous') + '()'; }
-                  if (v instanceof Node) { return '<' + String(v.nodeName || '?').toLowerCase() + '>'; }
-                  var s = JSON.stringify(v, function (k, x) {
-                    if (typeof x === 'function') { return '[Function]'; }
-                    if (x instanceof Node) { return '<' + String(x.nodeName || '?').toLowerCase() + '>'; }
-                    return x;
-                  });
-                  if (s === undefined) { return String(v); }
-                  return s.length > 4000 ? s.slice(0, 4000) + ' ...[abgeschnitten]' : s;
-                } catch (e) {
-                  return '[wert nicht darstellbar]';
-                }
-              }
-              function send(level, args) {
-                try {
-                  if (!(window.chrome && window.chrome.webview)) { return; }
-                  var msg = {
-                    devtools: 'log', level: level,
-                    args: Array.prototype.map.call(args, fmt),
-                    url: String(location.href || ''),
-                  };
-                  try {
-                    if (window.top !== window && window.top.chrome
-                        && window.top.chrome.webview && window.top.chrome.webview.__servoBridge) {
-                      window.top.chrome.webview.postMessage(msg);
-                      return;
-                    }
-                  } catch (e) { /* prozessfremdes Top-Window: lokal senden */ }
-                  window.chrome.webview.postMessage(msg);
-                } catch (e) { /* die Seite darf am Hook nie scheitern */ }
-              }
-              ['log', 'info', 'warn', 'error', 'debug'].forEach(function (level) {
-                var orig = console[level];
-                console[level] = function () {
-                  send(level, arguments);
-                  if (typeof orig === 'function') { orig.apply(console, arguments); }
-                };
-              });
-              window.addEventListener('error', function (e) {
-                var where = e.filename ? ' (' + e.filename + ':' + (e.lineno || 0) + ')' : '';
-                send('error', ['Uncaught: ' + (e.message || '?') + where]);
-              });
-              window.addEventListener('unhandledrejection', function (e) {
-                send('error', ['Unhandled promise rejection: ' + fmt(e.reason)]);
-              });
-            })();
-            """;
-
-        /// <summary>Hook mal registrieren (UserScript für folgende Navigationen)
-        /// und ins offene Dokument injizieren; vor dem ersten Handle-Aufbau des
-        /// Ziels wird beim nächsten Complete erneut versucht.</summary>
-        private void EnsureHook()
+        private void OnTargetConsole(int level, string message)
         {
-            if (_hookRegistered || !_target.IsReady)
+            if (_closed)
             {
                 return;
             }
-            _hookScriptId = _target.AddUserScript(ConsoleHookScript);
-            _hookRegistered = _hookScriptId != 0;
-            if (_hookRegistered)
+            DeliverToPanel(new
             {
-                _ = _target.EvaluateJavaScriptAsync(ConsoleHookScript);
-            }
+                devtools = "log",
+                level = LevelName(level),
+                args = new[] { message },
+                url = _target.Url ?? string.Empty,
+            });
         }
 
-        private void OnTargetPageInfo(object? sender, ServoWebViewControl.PageInfoChangedEventArgs e)
+        /// <summary>Level-Code (0 Log … 7 Table) in den Panel-Namen uebertragen.</summary>
+        private static string LevelName(int code) => code switch
         {
-            // LoadStatus 2 = Complete; UserScript greift ab dieser Navigation,
-            // solange der Registrierungsschritt vorher fehlgeschlagen war.
-            if (e.LoadStatus == 2)
-            {
-                EnsureHook();
-            }
-        }
-
-        private void OnTargetClosed(string? reason)
-        {
-            PostToPage(new { ev = "detached", reason });
-        }
+            0 => "log",
+            1 => "debug",
+            2 => "info",
+            3 => "warn",
+            4 => "error",
+            5 => "trace",
+            6 => "dir",
+            7 => "table",
+            _ => "log",
+        };
 
         // -------------------------------------------------------------------
         // Protokoll Seite <-> Host (Envelope {ev:...}/{cmd:...}, P12-Transport)
         // -------------------------------------------------------------------
 
-        /// <summary>Konsoleinträge des Ziels (Umschläge mit devtools-Eigenschaft)
-        /// an die Inspect-Seite weiterreichen; vor der ready-Meldung puffern.</summary>
-        private void OnTargetMessage(ServoWebMessageEventArgs m)
+        /// <summary>Ein Panel-Protokollumschlag an die Inspect-Seite weiterreichen;
+        /// vor der ready-Meldung puffern (Panel-Anfang, wie bisher).</summary>
+        private void DeliverToPanel(object message)
         {
-            if (_closed
-                || m.Body.ValueKind != JsonValueKind.Object
-                || !m.Body.TryGetProperty("devtools", out _))
-            {
-                return;
-            }
-            string json = m.Body.GetRawText();
+            string json = JsonSerializer.Serialize(message);
             if (_pageReady)
             {
                 PostRawToPage(json);
@@ -266,6 +183,11 @@ namespace ServoWebView
             {
                 _earlyEntries.Enqueue(json);
             }
+        }
+
+        private void OnTargetClosed(string? reason)
+        {
+            DeliverToPanel(new { ev = "detached", reason });
         }
 
         private void OnPageMessage(ServoWebMessageEventArgs m)

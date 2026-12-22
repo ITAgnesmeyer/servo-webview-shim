@@ -1,4 +1,4 @@
-#  — ⬜
+# P31 — Konsole nativ, Kernel-Fehler, DevTools-Server-Anbindung 🟨
 
 > Übersicht und Legende: [plans.md](../plans.md)
 
@@ -19,11 +19,14 @@
   die Anfrage beantwortet.
 - **Umsetzung:**
   1. `FrameDelegate::show_console_message` override → neue
-     `servo_webview_set_console_callback(level, message)` (Level: 0=Error,
-     1=Warn, 2=Info, 3=Log nach `ConsoleLogLevel`-Reihenfolge); die .NET-Seite
-     speist sie in das P13-Protokollfenster ein (neben dem UserScript-Zweig,
-     Duplikate werden am Text ausgefiltert — beim Test prüfen, ggf. UserScript-
-     Hook auf `window.onerror`-Ereignisse beschränken).
+     `servo_webview_set_console_callback(level, message)` (Level: 0 Log,
+     1 Debug, 2 Info, 3 Warn, 4 Error, 5 Trace, 6 Dir, 7 Table nach der
+     echten Reihenfolge von `ConsoleLogLevel`, embedder/lib.rs:455); die
+     .NET-Seite speist sie in das P13-Protokollfenster ein. Der
+     UserScript-Hook wurde **ersatzlos entfernt** — der native Kanal deckt
+     `console.*`, uncaught exceptions und unhandled rejections schon
+     vorformatiert ab, damit sind Duplikatfilter und eine Beschränkung des
+     Hooks auf `window.onerror` hinfällig (Nachtrag im P13-Dokument).
   2. `ServoDelegate::notify_error` override → eigene Impl (bisher gar keiner?)
      + `servo_webview_set_error_callback(code, message)`; Rechen:
      ServoError-Varianten als ganzzahliger Code.
@@ -35,8 +38,19 @@
      auf `localhost:PORT` zugreifen — Ergänzung zu P13 („richtige“ DevTools als
      Alternative).
 - **Betroffene Dateien:** `rust/src/lib.rs`, `dotnet/ServoWebView/ServoWebViewControl.cs`,
-  README-Schalterliste, `docs/embedding/05-javascript-und-inspektion.md`,
+  `dotnet/ServoWebView/ServoDevTools.cs`, README (Features/Grenzen),
+  `docs/embedding/01-grundlagen-und-lebenszyklus.md` (Export-Tabelle),
+  `docs/embedding/04-seitenereignisse-und-fenster.md` (Konsole),
+  `docs/embedding/05-javascript-und-inspektion.md`,
   `docs/plans/p13-mini-devtools.md` (Nachsteuerungs-Abschnitt).
-- **Test:** UI-Test (Hinweis): Seite mit `console.warn`/`console.error` →
-  Callback-Count im Beispiel-Fenster; DevTools-Port-Export != 0.
-- **Stand:** ⬜ geplant; erste Implementierung (Konsole) folgt als Schritt 1.
+- **Test:** UI-Test: Seite mit `console.log/warn/error` und einem uncaught
+  error → Panel zeigt jeden Eintrag genau einmal, `ConsoleMessage`-Events
+  zählen mit; DevTools-Port-Export != 0 (Schritt 3, mit Pref).
+- **Stand:** 🟨 Schritt 1 fertig (Konsole nativ: Rust-Export + .NET-Event +
+  Panel-Umstellung, UserScript-Hook entfernt; UI-Test bestanden). Die Rust-Seite
+  von Schritt 2 und 3 liegt schon mit im Baum (`KernelDelegate` mit
+  `notify_error` → prozessweiter Error-Callback, gemerkter DevTools-Port,
+  Verbindungs-Schalter mit Default abweisen) — es fehlt jeweils nur die
+  .NET-Komfortseite. Grenze: Kernel-Fehler ohne View-Bezug (vor dem ersten
+  View, Backend-Verlust) erreichen kein Control-Event; dafür ist der
+  prozessweite Callback da.

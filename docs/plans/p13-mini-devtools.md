@@ -80,3 +80,16 @@ Inspect-Seite, gebaut auf P11/P12 - **ohne neuen Shim-ABI**.
     ~ zwei Pump-Ticks (Ziel-Queue -> Host -> Panel-Dokument).
   - Das Panel ist eine normale Seite: eigenes View, teilt Servo-Instanz und
     Pump-Prinzip mit dem Ziel (P8); Panel-Zu wirkt sich nicht auf das Ziel aus.
+
+- **Nachsteuerung P31 Schritt 1 (Dez 2026):** Der Konsole-Hook (UserScript +
+  Injection) ist ersatzlos durch den nativen Kanal des Kerns ersetzt
+  (`show_console_message` → `servo_webview_set_console_callback` →
+  .NET-Event `ConsoleMessage`): Der Kern meldet dort schon alle
+  `console.*`-Ausgaben, uncaught exceptions und unhandled rejections
+  vorformatiert — Duplikatfilter und eine Beschraenkung des Hooks auf
+  `window.onerror` waren damit nicht noetig. Panel-Protokoll
+  (`{devtools:"log",level,args,url}`) und Inspect-Seite bleiben unveraendert;
+  der Umschlag entsteht jetzt auf dem Host (Ziel-Event → Panel → `{ev:...}`).
+  Grenze wie vorher: Die Konsole beginnt erst mit dem Anhaengen — der native
+  Kanal laeuft pro View zwar dauernd, aber vor dem Oeffnen verstreicht die
+  Historie ungefiltert.

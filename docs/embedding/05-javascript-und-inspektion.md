@@ -81,20 +81,20 @@ webView.DevToolsRequested += () => ServoDevTools.Toggle(webView);
   das eine eingebettete Inspect-Seite (`data:text/html;base64,…`, als
   `EmbeddedResource` in der DLL) lädt. Pro Ziel-Control existiert höchstens
   ein Panel; `Open`/`Toggle`/`Close` sind statisch bzw. am Panel.
-- **Konsole:** beim Anhängen registriert das Panel ein UserScript-Hook
-  (`AddUserScript`) und injiziert denselben Hook sofort per Evaluation ins
-  offene Dokument (Idempotenz-Flag). Der Hook fängt `console.log/info/warn/
-  error/debug`, `window.onerror` und `unhandledrejection` und schickt
-  `{devtools:"log",level,args,url}` über `chrome.webview.postMessage`; das
-  Panel leitet jeden Umschlag mit `devtools`-Eigenschaft als `{ev:…}` an
-  seine Seite weiter. Einträge aus iframes werden nach `window.top`
-  weitergereicht, soweit prozessintern erreichbar.
+- **Konsole:** seit P31 über den nativen Kanal des Kerns (kein UserScript-Hook
+  mehr): Das Panel abonniert das `ConsoleMessage`-Event des Ziel-Controls — der
+  Kern meldet dort jede `console.*`-Ausgabe, jeden uncaught exception und jede
+  unhandled rejection vorformatiert (Level-Code nach `ConsoleLogLevel`-
+  Reihenfolge) — und speist sie als `{devtools:"log",level,args,url}` in seine
+  Inspect-Seite. Einträge aus iframes bringt der Kern ebenfalls pro View;
+  was in keinem View ankommt (prozessfremde Frames), fehlt auch hier.
 - **Protokoll Seite↔Host:** Seite→Host `{cmd:"ready"|"eval"|"reload"}`,
   Host→Seite `{ev:"hello",url,title}`, `{ev:"eval",id,result}` (P11-Payload
   unverändert) und die Log-Umschläge; Reload ist eine Evaluation von
   `location.reload()`. Vor der `ready`-Meldung puffert das Panel bis zu 200
   Einträge. Schließt das Ziel (close/crash), zeigt das Panel einen Hinweis.
-- **Grenzen:** Konsole beginnt erst mit dem Anhängen (keine Historie davor),
+- **Grenzen:** Konsole beginnt erst mit dem Anhängen (der native Kanal läuft
+  pro View dauernd, aber ohne Panel-Puffer davor),
   kein Netzwerk-/CSS-Panel, DOM nur als String-Snapshot (kein
   Knotenbaum-Inspect — DOM-Knoten/Funktionen bleiben P11-Platzhalter),
   Einträge aus prozessfremden Frames können verloren gehen, und die Latenz
