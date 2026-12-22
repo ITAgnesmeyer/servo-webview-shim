@@ -180,7 +180,8 @@ Die gröbsten Restgrenzen auf einen Blick:
   [P25-Nachlese](docs/plans/p25-videos-zdf-mse.md)) – MSE-Player starten
   gar nicht; milde Auswege:
   HLS-Workaround `HlsPlaylistFixEnabled` (`SERVO_HLS_FIX=1`, aus) und
-  ZDF-Fallback `ZdfHlsFallbackEnabled` (`SERVO_ZDF_HLS=1`, aus)
+  ZDF-Fallback `ZdfHlsFallbackEnabled` (`SERVO_ZDF_HLS=1`, aus; seit 12.2026
+  auch Live-/`/play/`-Routen über eigene absolutierte Playlists)
   ([P25](docs/plans/p25-videos-zdf-mse.md), [P26](docs/plans/p26-zdf-hls-fallback.md)).
 - **Natives HLS mit relativen Playlist-URIs** stirbt am Basis-URI-Verlust der
   `servosrc://`-Bridge – absolute Playlists und progressive Quellen spielen

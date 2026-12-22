@@ -1795,15 +1795,48 @@ const HLS_FIX_SCRIPT: &str = r##"
 /// (Kasten-Anker wurden verworfen: im Beispiel-Fenster landete das Video
 /// unterhalb der Falz, Screenshot-Befund Dez 2026) — per x-Knopf
 /// ausblendbar. Dann `play()`-Versuch, eine Runde spaeter gemuteter
-/// Zweitanlauf (Autoplay-Block). Das Script laeuft in der Hauptwelt vor den Page-Scripts; mit installiertem HLS-Fix (P25)
-/// wandert auch diese URL durch den Blob-Rewrite, ohne laeuft sie direkt
-/// (die ZDF-Manifests sind durchgehend absolut). SPA-Navigationen (Umzug
-/// per `history.pushState`) setzen die Uebernahme pro Dokument zurueck.
+/// Zweitanlauf (Autoplay-Block). Das Script laeuft in der Hauptwelt vor den
+/// Page-Scripts. VOD-Manifests sind durchgehend absolut und laufen direkt —
+/// ohne HLS-Fix (P25), mit ihm wandert die URL nur zusaetzlich durch den
+/// Blob-Rewrite (doppelt schadlos). Live-Varianten dagegen fuehren nackte,
+/// relative Segment-Zeilen — die absolutisiert das Script selbst (siehe
+/// Nachtrag). SPA-Navigationen (Umzug per `history.pushState`) setzen die
+/// Uebernahme pro Dokument zurueck.
+///
+/// Nachtrag (22.12., Live-/play-Routen): die neue ZDF-App unter `/play/...`
+/// (z. B. Livestreams) fuehrt im eigenen DOM keinen VideoObject — dort steht
+/// nur eine Geo-Platzhalter-Meldung; ihr Wiedergabe-JSON holt die App spaeter
+/// und laeuft dann wie die Mediathek in die MSE-Grenze (Schirm bleibt schwarz,
+/// das Seitenvideo steht bei readyState 0). Zwei Fundquellen ersetzen das
+/// fehlende ld+json: (1) der canonical-Link auf die alte serverseitig
+/// gerenderte Artikelseite, deren ld+json das oeffentliche Live-`master.m3u8`
+/// faehrt (async-Pfad `canonicalProbe`, hoechstens einmal pro Dokument), und
+/// (2) ein passiver Netz-Mitleser (fetch-/XHR-Wraper), der die graphql-Antworten
+/// von `api.zdf.de` mitliest, die die Seite selbst erfolgreich bekommt — so
+/// ueberlebt der Fund auch SPA-Navigationen. Am Live-Master haengt sich
+/// dreierlei (Befunde Dez 2026, Logs tit18-tit23): den Master darf man nie
+/// direkt auf das Element setzen (hlsdemux scheitert an zwei `STREAM-INF` mit
+/// gleichem BANDWIDTH, und nach dem Fehler baut Servos Pipeline das Profil
+/// nicht mehr um — `load()` wirkungslos), die Variant-Ausloesung muss nackte
+/// URI-Zeilen unter `#EXT-X-STREAM-INF` lesen koennen (nicht nur `URI=`), und
+/// Servos Media-Stack fuettert hlsdemux ueber appsrc OHNE Basis-URI
+/// ("uri_join: Can't build a valid uri_copy", gst 1.26) — relative
+/// Segment-Zeilen laufen dort nie an. Darum loest das Script die Variante und
+/// mountet eine selbst geholte, allseitig absolutierte Playlist als blob
+/// (wegunabhaengig vom HLS-Fix). Damit die Blob-Playlist trotzdem live bleibt:
+/// hlsdemux kann ein Blob nie nachladen, also haengt `liveForecast` die
+/// fortlaufend nummerierten Folge-Segmente als Prognose an und schliesst
+/// `#EXT-X-ENDLIST` an — ein langsame-Pseudo-VOD-Fenster, das 1:1 mit der
+/// echten Zeit laeuft (`seekLive` setzt an das reale Fensterende); die
+/// tick-Wache steckt vor dem Fensterende und nach Segment-Aussetzern neu nach.
 ///
 /// Grenzen (bewusst): nur ZDF-Hosts, hoechstens ein Video pro Dokument,
 /// Auth-pflichtige Beitrags-JSONs (FSK-/Geo-Sperren) werden nicht
 /// nachgebaut — eine gesperrte Sendung scheitert dann wie auf der Seite am
-/// CDN; Live-Inhalte und EME-verschluesselte Filme (Kinofenster) bleiben zu.
+/// CDN; EME-verschluesselte Filme (Kinofenster) bleiben zu. Live laeuft als
+/// Prognose-Fenster: Die Zeitanzeige zeigt Fensterzeit statt Sendezeit, und
+/// ohne Wache (tick aus) gefriert das Bild am Fensterende. Live-Stroeme sind
+/// geo-pflichtig (das CDN antwortet nur aus DE), genau wie auf der Seite.
 const ZDF_HLS_SCRIPT: &str = r##"
 (function () {
     "use strict";
@@ -1811,6 +1844,7 @@ const ZDF_HLS_SCRIPT: &str = r##"
         return;
     }
     window.__servoZdfHls = true;
+    window.zdfrun = "on"; // Fingerabdruck: laeuft dieses Skript hier?
     if (!/(^|\.)(zdf\.de|zdfmedia\.de)$/i.test(location.hostname)) {
         return; // nur auf ZDF-Seiten, sonst No-Op
     }
@@ -1819,7 +1853,104 @@ const ZDF_HLS_SCRIPT: &str = r##"
     var lastHref = location.href;
     var since = Date.now();
     var injected = null; // eigenes Overlay (bei SPA-Navigation zurueckbauen)
+    var mounted = null;  // {el, url, up} nach adopt — Ziel des Leuchtturms
+    var probing = false;   // canonical-abruf laeuft
+    var probeDone = false; // fuer dieses Dokument erledigt
+    var pending = "";      // Wiedergabe-URL aus dem Abruf, bis tick sie nutzt
     var M3U8_RE = /https:[^"]+\.m3u8[^"]*/;
+    var snipped = "";      // Live-Master-URL, abgelauscht aus Seiten-Antworten
+    var variantHint = "";  // gleich gemerkte Variante (absolut), falls gesehen
+    var masterTxt = "";    // gemerkter Master-Text (STREAM-INF-Zeilen)
+    var masterUrl = "";    // Antwort-URL zu masterTxt (Basis fuer relative URIs)
+
+    // Netz-Mitleser (Nachtrag Dez 2026, play-Routen): Die /play/-Seite traegt
+    // keine m3u8 im HTML — ihr eigener Player holt sie zur Laufzeit von
+    // api.zdf.de (graphql, persistierte Queries). Eigene fetche hangen dort
+    // leicht an der CSP, also fragen wir NICHT selbst, sondern wickeln
+    // fetch/XHR ein und notieren, was die Seite erfolgreich bekommt.
+    // Nur JSON-/m3u8-artige Antworten werden gelesen (nie Segment-Loeibe).
+    function worth(u, ct) {
+        var s = (u || "") + " " + (ct || "");
+        return /json|m3u8|graphql|api\.zdf\.de|ptmd|ngp\.zdf\.de/i.test(s) &&
+            !/video\/|track\s|\.(ts|m4s|aac|webvtt|vtt)([?;]|$)/i.test(s);
+    }
+    function noteText(txt, ru) {
+        try {
+            if (!txt || txt.length > 4000000) {
+                return;
+            }
+            if (/#EXT-X-STREAM-INF/i.test(txt)) {
+                masterTxt = txt; // Master-Text: Varianten ohne eigenen fetch lesen
+                if (ru) {
+                    masterUrl = ru;
+                }
+            }
+            var flat = txt.replace(/\\\//g, "/");
+            var re = /https:\/\/[^"'\s\\<>]+\.m3u8/g;
+            var m;
+            while ((m = re.exec(flat))) {
+                var u = m[0];
+                if (/master\.m3u8/i.test(u)) {
+                    snipped = u;
+                } else if (!/[Aa]udio|sub|deu|multi/.test(u.split("/").pop())) {
+                    variantHint = u;
+                }
+            }
+            if (!snipped) {
+                // Befund Dez 2026: graphql liefert Live-Ziele evtl. nur als
+                // Basis-URL ohne Dateinamen — dann master.m3u8 selbst anhaengen.
+                var base = /https:\/\/[^"'\s\\,<>]+\/hls\/live\/[^"'\s\\,<>]+\//i.exec(flat);
+                if (base) {
+                    snipped = base[0] + "master.m3u8";
+                }
+            }
+            if (!mounted && (snipped || masterTxt || variantHint)) {
+                // Aufgeweckter Abbruch: Befund Dez 2026 - die Seite feuert
+                // ihr graphql teils ERST nach ~60 s; die 45-s-Aufgabe darf
+                // einen spaeten Fund nicht dauerhaft ignorieren.
+                done = false;
+                since = 0;
+            }
+        } catch (e) { /* Mitleser darf die Seite nie stoeren */ }
+    }
+    if (window.fetch) {
+        var fetchOrig = window.fetch;
+        window.fetch = function () {
+            var p;
+            try {
+                p = fetchOrig.apply(this, arguments);
+                p.then(function (res) {
+                    try {
+                        if (res && res.clone &&
+                                worth(res.url, res.headers && res.headers.get("content-type"))) {
+                            res.clone().text().then(noteText, function () {});
+                        }
+                    } catch (e) { /* ignorieren */ }
+                }, function () {});
+            } catch (e) {
+                return fetchOrig.apply(this, arguments);
+            }
+            return p;
+        };
+    }
+    try {
+        var xopen = XMLHttpRequest.prototype.open;
+        XMLHttpRequest.prototype.open = function () {
+            var self = this;
+            try {
+                this.addEventListener("load", function () {
+                    try {
+                        var rt = self.responseType;
+                        if ((rt === "" || rt === "text" || rt === "json") &&
+                                worth(self.responseURL, self.getResponseHeader("content-type"))) {
+                            noteText(self.responseText);
+                        }
+                    } catch (e) { /* nicht lesbar: ignorieren */ }
+                });
+            } catch (e) { /* ignorieren */ }
+            return xopen.apply(this, arguments);
+        };
+    } catch (e) { /* kein XHR: nur fetch-Leser */ }
 
     // master.m3u8 aus den ld+json-Blocken (regex statt JSON.parse: der Text
     // liegt roh vor, ein kaputter Block stoert nicht; contentUrl-Filter:
@@ -1839,20 +1970,366 @@ const ZDF_HLS_SCRIPT: &str = r##"
         return "";
     }
 
+    // ld+json-Bloecke im Rohtext einer geholten Seite (wie findPlaylist am DOM).
+    function scanLdJson(txt) {
+        var re = /application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi;
+        var m;
+        while ((m = re.exec(txt))) {
+            if (m[1].indexOf("contentUrl") === -1) {
+                continue;
+            }
+            var g = M3U8_RE.exec(m[1]);
+            if (g) {
+                return g[0].replace(/\\\//g, "/");
+            }
+        }
+        return "";
+    }
+
+    // Nachtrag play-Routen: DOM ohne VideoObject -> die canonical-Seite
+    // (alte Artikelseite mit ld+json) hochstens einmal pro Dokument holen.
+    function canonicalProbe() {
+        if (probing || probeDone) {
+            return;
+        }
+        probing = true;
+        var href = location.href;
+        try {
+            var c = document.querySelector('link[rel="canonical"]');
+            if (c && c.href) {
+                href = c.href;
+            }
+        } catch (e) { /* eigene URL behalten */ }
+        try {
+            fetch(href, { credentials: "same-origin" })
+                .then(function (r) {
+                    return r.text();
+                })
+                .then(function (txt) {
+                    probing = false;
+                    probeDone = true;
+                    pending = scanLdJson(txt);
+                    if (!pending) {
+                        // ld+jsonAuschnitt leer: ganzer Rohtext, bevorzugt
+                        // Live-Master (Teaser-m3u8s auf Artikel-Seiten ignorieren)
+                        var flat = txt.replace(/\\\//g, "/");
+                        var live = /https:\/\/[^"'<>\s]+live\/[^"'<>\s]*master\.m3u8/i.exec(flat);
+                        if (live) {
+                            pending = live[0];
+                        } else {
+                            var any = M3U8_RE.exec(flat);
+                            pending = any ? any[0] : "";
+                        }
+                    }
+                })
+                .catch(function () {
+                    probing = false;
+                    probeDone = true;
+                });
+        } catch (e) { // kein fetch (CSP o. a.): wie ergebnislos erledigt
+            probing = false;
+            probeDone = true;
+        }
+    }
+
+    // Das sichtbare, noch quellenlose Seitenvideo (Uebernahmekandidat) oder null.
+    function emptyVideo() {
+        var vids = document.getElementsByTagName("video");
+        for (var i = 0; i < vids.length; i++) {
+            var v = vids[i];
+            if (v.__servoZdfHls || v.src || v.getAttribute("src") || v.srcObject) {
+                continue; // Seite setzt selbst etwas -> nicht anfassen
+            }
+            var r = v.getBoundingClientRect();
+            if (r.width < 200 || r.height < 80) {
+                continue; // Teaser-/Platzhalter-Elemente nicht uebernehmen
+            }
+            return v;
+        }
+        return null;
+    }
+
     // Wie Chromium/Gecko das autoplay-blockt: erst ohne Tonversuch, dann
     // gemutet; der Nutzer kann ueber die controls auf Ton schalten.
     function tryPlay(el) {
+        // Ton-Zuerst (Dez 2026): lehnt Servos Autoplay-Policy die ungemute
+        // play() ohne Gestik ab, schaltet der catch-Fallback auf stumm um,
+        // damit das Bild laeuft und der Tonknopf sofort Ton bringt.
         try {
             var p = el.play();
             if (p && p.catch) {
-                p.catch(function () {});
+                p.catch(function () {
+                    try {
+                        if (!el.muted) {
+                            el.muted = true;
+                            var p2 = el.play();
+                            if (p2 && p2.catch) {
+                                p2.catch(function () {});
+                            }
+                        }
+                    } catch (e) { /* Element/View schon weg */ }
+                });
             }
         } catch (e) { /* Element/View schon weg */ }
     }
 
+    // Bestes Video-Variante-Ziel aus einem Master-Text (URI relativ zu base).
+    function pickVariant(txt, base) {
+        var best = "";
+        var bw = -1;
+        var lines = txt.replace(/\\n/g, "\n").split(/\r\n|\r|\n/);
+        for (var i = 0; i < lines.length; i++) {
+            var t = lines[i].trim();
+            if (t.indexOf("#EXT-X-STREAM-INF:") !== 0) {
+                continue;
+            }
+            if (!/RESOLUTION=/i.test(t)) {
+                continue; // Ton-Renditionen und i-Frames auslassen
+            }
+            var m = /BANDWIDTH=(\d+)/i.exec(t);
+            var u = /URI\s*=\s*(?:"([^"]*)"|([^",\s]*))/i.exec(t);
+            if (!m) {
+                continue;
+            }
+            var raw = "";
+            if (u) {
+                raw = u[1] !== undefined ? u[1] : u[2];
+            } else {
+                // Befund Dez 2026: ZDF-Master schreiben die Variant-URI als
+                // nackten Text in die Zeile UNTER dem STREAM-INF (kein
+                // URI=-Attribut). Das hier war der Grund, warum
+                // upgradeVariant nie eine Variante fand ("KEIN STREAM-INF").
+                for (var j = i + 1; j < lines.length; j++) {
+                    var n = lines[j].trim();
+                    if (!n) {
+                        continue;
+                    }
+                    if (n.charAt(0) !== "#") {
+                        raw = n;
+                        i = j;
+                        break;
+                    }
+                    break;
+                }
+            }
+            if (!raw) {
+                continue;
+            }
+            var abs = raw;
+            try {
+                // Basis ist IMMER die Master-URL selbst: nach dem
+                // HLS-Fix-Hook stünde in currentSrc nur ein blob:.
+                abs = new URL(raw, base).href;
+            } catch (e) { /* roh bleibt roh */ }
+            if (+m[1] > bw) {
+                bw = +m[1];
+                best = abs;
+            }
+        }
+        return best;
+    }
+
+    // Live-Playlist als "VOD-Fenster" (Dez 2026): hlsdemux kann die
+    // Playlist-ERNERUung nicht leisten (ihr URI ist unser blob:), mit
+    // laufendem Update-Loop bringt es "Internal data stream error" und das
+    // Bild gefriert am Fensterende. Die ZDF-Segmente sind aber strikt
+    // fortlaufend nummeriert (<n>.ts, alle ~4 s eins) — darum haengen wir
+    // eine Prognose kuenftiger Segmente an und schliessen mit ENDLIST:
+    // daraus wird ein langes, updateloses Playlist-Fenster, das der Player
+    // Wand-zu-Wand-gleichmaessig abspielt, plus Nachstecken kurz vor dem
+    // Fensterende (siehe tick).
+    var FORECAST_N = 3600; // 4 h auf 4-s-Segmenten
+    function liveForecast(txt) {
+        var lines = txt.split(/\r\n|\r|\n/);
+        var edge = 0;        // Sekunden bis zum echten Fensterende
+        var lastUrl = "";    // letzte echte Segment-URL
+        var gap = 0;         // EXTINF-Laeufe aufsummieren
+        var segRe = /\.(?:ts|m4s|aac)(?:[?;]|$)/i;
+        for (var i = 0; i < lines.length; i++) {
+            var t = lines[i].trim();
+            var d = /#EXTINF:\s*([\d.]+)/i.exec(t);
+            if (d) {
+                gap += parseFloat(d[1]) || 0;
+                continue;
+            }
+            if (t.charAt(0) !== "#" && t && segRe.test(t)) {
+                edge += gap;
+                gap = 0;
+                lastUrl = t;
+            }
+        }
+        var m = lastUrl && /(\/)(\d+)((?:\.\w+)(?:[?;].*)?)$/i.exec(lastUrl);
+        if (!m) {
+            return { txt: txt + "\n#EXT-X-ENDLIST\n", edge: edge };
+        }
+        // Suffix/Zahlen-Rand aus der ANKER-Anwendung bestimmen — ein bloesses
+        // replace(m[2]) traf ggf. eine gleiche Zahl frueher im Pfad.
+        var cut = lastUrl.length - m[3].length - m[2].length;
+        var stem = lastUrl.slice(0, cut);
+        var tail = lastUrl.slice(cut + m[2].length);
+        var add = [];
+        for (var k = 3; k <= FORECAST_N; k++) { // +3: Veroeffentlichungs-Puffer
+            add.push("#EXTINF:4.000,\n" + stem + (Number(m[2]) + k) + tail + "\n");
+        }
+        return { txt: txt + "\n" + add.join("") + "#EXT-X-ENDLIST\n",
+                 edge: edge };
+    }
+
+    function seekLive(el, edge) {
+        var go = function () {
+            try {
+                if (edge > 0 && el.duration > edge - 12) {
+                    el.currentTime = Math.max(0, edge - 12); // 3 Segmente vors echte Ende
+                }
+            } catch (e) { /* noch ohne Metalldaten */ }
+        };
+        try {
+            if (el.readyState >= 1) {
+                go();
+            } else {
+                el.addEventListener("loadedmetadata", go, { once: true });
+            }
+        } catch (e) { /* Element/View schon weg */ }
+    }
+
+    function mountVariant(el, best) {
+        el.__zdfMounted = best;
+        // Befund Dez 2026 (zdfinfo-live): Servos Media-Pipeline fuettert
+        // hlsdemux ueber appsrc OHNE Basis-URI ("uri_join: Can't build a
+        // valid uri_copy" in gst 1.26) — Live-Varianten mit nackten
+        // relativen TS-Zeilen laufen so nie an. Darum: Playlist selbst
+        // holen, alle URIs absolut schreiben, als blob: montieren. Das
+        // macht der HLS-Fix (P25) auch — dieser Weg hier arbeitet ohne ihn
+        // (Blob-URL erkennt der Hook nicht als .m3u8 und reicht sie
+        // unveraendert durch, doppelte Rewrites gibt es nicht).
+        fetch(best, { credentials: "omit" })
+            .then(function (r) { return r.text(); })
+            .then(function (txt) {
+                var abs = absolutizePlaylist(txt, best);
+                var edge = 0;
+                if (/\/hls\/live\//i.test(best)) {
+                    var fc = liveForecast(abs);
+                    abs = fc.txt;
+                    edge = fc.edge;
+                    el.__zdfEdge = edge;
+                }
+                var blob = new Blob([abs], {
+                    type: "application/vnd.apple.mpegurl" });
+                var u;
+                try {
+                    u = URL.createObjectURL(blob);
+                } catch (e) {
+                    u = "";
+                }
+                if (u) {
+                    el.src = u;
+                } else {
+                    el.src = best; // blob tot: nur mit HLS-Fix nutzbar
+                }
+                if (edge) {
+                    seekLive(el, edge);
+                }
+                try { el.load(); } catch (e) {}
+                tryPlay(el);
+                setTimeout(function () {
+                    try {
+                        if (el.paused) {
+                            el.muted = true;
+                            tryPlay(el); // P25-Befund: play() direkt nach
+                        }                    // src-Wechsel verpufft manchmal
+                    } catch (e) { /* Element/View schon weg */ }
+                }, 600);
+            })
+            .catch(function () { /* fetch tot: letzter Ausweg die rohe URL */
+                el.src = best;
+                tryPlay(el); });
+    }
+
+    function absolutizePlaylist(txt, base) {
+        var lines = txt.replace(/\\n/g, "\n").split(/\r\n|\r|\n/);
+        var out = [];
+        for (var i = 0; i < lines.length; i++) {
+            var t = lines[i].trim();
+            if (!t) {
+                out.push(lines[i]);
+                continue;
+            }
+            if (t.charAt(0) !== "#") {
+                var space = t.indexOf(" ");
+                var head = space === -1 ? t : t.slice(0, space);
+                var tail = space === -1 ? "" : t.slice(space);
+                out.push(absUri(head, base) + tail);
+                continue;
+            }
+            out.push(lines[i]);
+            if (/^#EXT-X-(MEDIA|STREAM-INF|I-FRAME-STREAM-INF|MAP):/i.test(t)) {
+                var m = /URI\s*=\s*(?:"([^"]*)"|([^",\s]*))/i.exec(t);
+                if (m) {
+                    var raw = m[1] !== undefined ? m[1] : m[2];
+                    out[out.length - 1] =
+                        t.replace(m[0], m[0].replace(raw, absUri(raw, base)));
+                }
+            }
+        }
+        return out.join("\n");
+    }
+
+    function absUri(u, base) {
+        try {
+            if (/^[a-z][a-z0-9+.-]*:/i.test(u)) {
+                return u;
+            }
+            return new URL(u, base).href;
+        } catch (e) {
+            return u;
+        }
+    }
+
+    // Live-Fallback (Dez 2026, Befund zdfinfo-live): Servos HLS-Pfad haengt
+    // sich an Live-Mastern mit EXT-X-MEDIA-Renditionen + TS-Segmenten fest
+    // (lehnt nach ~12 s ab, kein Fehlerbild); dieselben Streams funktionieren
+    // als direkte Variante. Darum: wenn 7 s nach dem Mount eines master.m3u8
+    // kein Bild da ist (readyState < 2), die Variante bestimmen und direkt
+    // mounten — zuerst aus dem mitgelesenen Master-Text (kein eigener
+    // Request, keine CSP-Frage), zuletzt durch eigenen Master-Abruf. Kein
+    // Page-Script kann das leisten — der Hebel bleibt das UserScript (P26).
+    function upgradeVariant(el, url) {
+        var v = masterTxt ? pickVariant(masterTxt, masterUrl || url) : "";
+        if (!v && variantHint && variantHint !== url && !/master\.m3u8/i.test(variantHint)) {
+            v = variantHint;
+        }
+        if (v) {
+            mountVariant(el, v);
+            return;
+        }
+        fetch(url, { credentials: "omit" })
+            .then(function (r) { return r.text(); })
+            .then(function (txt) {
+                var best = pickVariant(txt, url);
+                if (best) {
+                    mountVariant(el, best);
+                }
+            })
+            .catch(function () { /* CDN fetch tot: alles wie vorher */ });
+    }
+
     function adopt(el, url) {
         done = true;
+        if (/\/hls\/live\//i.test(url)) {
+            // Befund Dez 2026: einen Live-MASTER darf man nie direkt auf das
+            // Element setzen - hlsdemux scheitert an diesem Format ("Invalid
+            // playlist" durch zwei STREAM-INF mit gleichem BANDWIDTH) und nach
+            // dem Fehler baut Servos Media-Element das Pipeline ueberhaupt
+            // nicht mehr auf (load() bleibt wirkungslos, networkState=3).
+            // Darum: Variante erst loesen (masterTxt/Fetch), DANN mounten.
+            mounted = { el: el, url: url, up: true };
+            el.__servoZdfHls = true;
+            upgradeVariant(el, url);
+            return;
+        }
+        mounted = { el: el, url: url, up: false };
         el.__servoZdfHls = true;
+        el.__zdfMounted = url;
         try {
             el.src = url; // laeuft, falls installiert, durch den HLS-Fix-Hook
         } catch (e) {
@@ -1867,6 +2344,14 @@ const ZDF_HLS_SCRIPT: &str = r##"
                 }                          // verpufft manchmal -> Zweitanlauf
             } catch (e) { /* Element/View schon weg */ }
         }, 600);
+        setTimeout(function () {
+            try {
+                if (el.readyState < 2 && el.__zdfMounted === url &&
+                        /master\.m3u8/.test(url)) {
+                    upgradeVariant(el, url); // Master hung: auf Variante heben
+                }
+            } catch (e) { /* Element/View schon weg */ }
+        }, 7000);
     }
 
     // Eigenes Video: festes Overlay oben am Fensterrand. Urspruenglich war
@@ -1904,34 +2389,76 @@ const ZDF_HLS_SCRIPT: &str = r##"
         return box;
     }
 
+    var beats = 0; // Tick-Zaehler (Wachen rechnen modulo daraus)
     function tick() {
+        ++beats;
         if (location.href !== lastHref) {
             lastHref = location.href;
             since = Date.now();
             done = false;
+            probing = false;
+            probeDone = false;
+            pending = "";
+            mounted = null;
+            // Befund Dez 2026: Mitleser-Funde NICHT loeschen — die Seite
+            // macht SPA-Routing (pushState alle ~30 s, EPG-Ticker), und ein
+            // Reset von snipped/masterTxt haette jeden Fund sofort wieder
+            // getilgt, weil ihr graphql-Ergebnis ueberlebt.
             if (injected && injected.parentNode) {
                 injected.parentNode.removeChild(injected); // eigenes Video raus
             }
             injected = null;
         }
         if (done) {
+            // Wache nach adopt/Overlay: ein SPAET eintreffender Mitleser-Fund
+            // (graphql feuert ~45 s) hebt das festhaengende Master-Overlay noch
+            // auf die Variante; haengende oder fehlerhafte Live-Mounts werden
+            // neu geloest, ablaufende Live-Fenster nachgesteckt.
+            if (mounted) {
+                try {
+                    if (mounted.el.readyState < 2 && !mounted.up &&
+                            (snipped || masterTxt || variantHint)) {
+                        mounted.up = true;
+                        upgradeVariant(mounted.el, snipped || mounted.url);
+                    }
+                    // Live-Anker: ein Mount ohne Fehler-Event, das nie Bild zeigt
+                    // (rs bleibt <2), alle ~20 s neu loesen und mounten.
+                    if (mounted.up && mounted.el.readyState < 2 && beats % 25 === 0) {
+                        upgradeVariant(mounted.el, mounted.el.__zdfMounted ||
+                            snipped || mounted.url);
+                    }
+                    // Live-Fenster laeuft ab: kurz vors Prognoseende neu nachstecken
+                    if (mounted.el.__zdfEdge > 0 && mounted.el.duration &&
+                        isFinite(mounted.el.duration) &&
+                        mounted.el.duration - mounted.el.currentTime < 240) {
+                        mounted.el.__zdfEdge = 0;
+                        mountVariant(mounted.el, mounted.el.__zdfMounted);
+                    }
+                    // Segment-Aussetzer (CDN-Stoerfall): Fehler ohne Bild
+                    // -> alle ~12 s frische Playlist holen, Live wieder anbinden.
+                    if (mounted.up && mounted.el.error &&
+                            mounted.el.readyState < 2 && beats % 15 === 0) {
+                        mounted.el.__zdfEdge = 0;
+                        mountVariant(mounted.el, mounted.el.__zdfMounted ||
+                            snipped || mounted.url);
+                    }
+                } catch (e) { /* Element/View schon weg */ }
+            }
             return;
         }
-        var url = "";
-        var vids = document.getElementsByTagName("video");
-        for (var i = 0; i < vids.length; i++) {
-            var v = vids[i];
-            if (v.__servoZdfHls || v.src || v.getAttribute("src") || v.srcObject) {
-                continue; // Seite setzt selbst etwas -> nicht anfassen
-            }
-            var r = v.getBoundingClientRect();
-            if (r.width < 200 || r.height < 80) {
-                continue; // Teaser-/Platzhalter-Elemente nicht uebernehmen
-            }
-            url = findPlaylist();
-            if (!url) {
-                return; // ld+json noch nicht da -> naechste Runde
-            }
+        var url = findPlaylist();
+        if (!url) {
+            url = snipped || variantHint; // was der Seitenspieler selbst holte (Mitleser)
+        }
+        if (!url) {
+            canonicalProbe(); // play-/live-Routen: canonical-Seite async holen
+            url = pending;
+        }
+        var liveMaster = /\/live\/.*master\.m3u8/i.test(url);
+        // Live-Master: dem Seiten-Spieler nie anvertrauen (er haelt dran fest,
+        // Servo haengt im HLS-Pfad) -> immer eigenes Overlay-Video mounten.
+        var v = liveMaster ? null : emptyVideo();
+        if (v && url) {
             adopt(v, url);
             return;
         }
@@ -1942,9 +2469,13 @@ const ZDF_HLS_SCRIPT: &str = r##"
             done = true; // Nutzer hat das Overlay geschlossen: Ruhe
             return;
         }
-        url = findPlaylist();
         if (!url) {
-            done = true; // Beitragsseite ohne HLS-Angebot: nichts zu holen
+            // Mitleser und Probe bis 45 s wirken lassen: Befund Dez 2026 —
+            // das graphql getActiveLiveStreams der Seite feuert erst ~45 s
+            // nach Load (Consent + Hydration) und bringt den Live-Master.
+            if (probeDone && Date.now() - since > 45000) {
+                done = true; // Seite, canonical und Mitleser ohne HLS-Angebot
+            }
             return;
         }
         if (!document.body) {
@@ -3728,8 +4259,23 @@ pub extern "C" fn servo_webview_set_hls_fix(enabled: i32) -> i32 {
 /// das auf `*.zdf.de`/`*.zdfmedia.de` ein sichtbares, leeres `<video>`
 /// uebernimmt; legt die Seite keins an, erscheint nach vier Sekunden ein
 /// eigenes `<video controls>` als festes Overlay oben am Fensterrand (per
-/// x-Knopf ausblendbar). Grenzen: nur ZDF-Hosts, hoechstens ein Video pro
-/// Dokument, Live und Auth-/EME-pflichtige Inhalte bleiben zu. Der Stand
+/// x-Knopf ausblendbar). Seit dem Nachtrag (22.12.) findet das Script auch
+/// die Live-/play-Routen der neuen ZDF-App: fehlt im DOM ein VideoObject,
+/// holt es pro Dokument hoechstens einmal die canonical-Seite per
+/// same-origin-`fetch` und liest dort das oeffentliche Live-`master.m3u8`;
+/// zusaetzlich lauscht ein passiver Netz-Mitleser (fetch-/XHR-Wraper) den
+/// graphql-Antworten, die die Seite selbst von `api.zdf.de` erhaelt. Live-
+/// Master werden nie direkt montiert (hlsdemux haengt daran, Servos Pipeline
+/// kommt danach nicht mehr hoch) — geloest wird die beste Video-Variante
+/// (auch aus nackten URI-Zeilen), montiert eine selbst geholte, absolutierte
+/// Playlist als blob (Servos appsrc-Pfad kennt keine Basis-URI; der HLS-Fix
+/// ist dafuer nicht noetig) plus Prognose-Fenster mit `ENDLIST`, das 1:1 mit
+/// der echten Zeit laeuft; eine tick-Wache steckt vor dem Fensterende und
+/// nach Aussetzern neu nach.
+/// Grenzen: nur ZDF-Hosts, hoechstens ein Video pro Dokument,
+/// Auth-/EME-pflichtige Inhalte bleiben zu; Live zeigt Fensterzeit statt
+/// Sendezeit in der Zeitanzeige; Live-Stroeme sind geo-pflichtig
+/// (CDN antwortet nur aus DE). Der Stand
 /// gilt pro View ab ihrer Erzeugung; bestehende Views aendern sich nicht.
 #[unsafe(no_mangle)]
 pub extern "C" fn servo_webview_set_zdf_hls(enabled: i32) -> i32 {

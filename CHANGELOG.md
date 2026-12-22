@@ -6,6 +6,28 @@ der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
 
 ## 22.12.2026
 
+- **P26-Nachtrag — ZDF-Live in den `/play/`-Routen der neuen App (✅):**
+  „`zdf.de/play/live-tv/…` bewegt sich nicht“ (schwarz, readyState 0): Die
+  Next.js-App führt keinen VideoObject im DOM, ihr Wiedergabe-JSON kommt zur
+  Laufzeit per graphql von `api.zdf.de`. Fundquellen neu: canonicalProbe
+  (ld+json der alten Artikelseite, max. ein fetch pro Dokument) plus passiver
+  Netz-Mitleser (fetch-/XHR-Wraper, nur JSON-/m3u8-Antworten; überlebt
+  SPA-Navigationen, re-armiert nach frühem Abbruch). An der Live-Kette drei
+  Befunde ohne Servo-Änderung: Live-Master nie direkt montieren (hlsdemux
+  scheitert an zwei STREAM-INF mit gleichem BANDWIDTH, danach baut Servos
+  Pipeline nicht mehr um — `load()` wirkungslos); Variante steckt bei ZDF in
+  nackten URI-Zeilen, nicht im `URI=`-Attribut; Servos appsrc-Fütterung kennt
+  keine Basis-URI („uri_join: Can’t build a valid uri_copy“, gst 1.26),
+  relative Segment-Zeilen laufen nie an — Abhilfe: Playlist selbst holen,
+  allseitig absolutieren, als blob mounten (HLS-Fix dafür nicht nötig;
+  Doku-Stelle „ZDF-Manifests sind durchgehend absolut“ Präzisierung: nur VOD).
+  Da hlsdemux einen blob nie nachladen kann, lebt die Playlist als
+  Prognose-Fenster weiter (fortlaufende Segmentnummern + ENDLIST, 1:1 zur
+  echten Zeit; seekLive ans reale Ende, tick-Wache steckt vor Fensterende
+  und nach Aussetzern neu nach). Verifiziert: Live readyState 4, 0 Fehler
+  über 6 min, Bild bewegt sich sekundengenau; VOD und Tagesschau unverändert.
+  Details im P26-Dokument.
+
 - **P20/P16-Nachtrag — Stylo-Pin-Drift: beide Stylo-Schalter schreiben ins
   Leere (✅):** Der Nutzerbericht „Player-Knöpfe reagieren nicht, jeder Klick
   zählt wie ins Videobild" war das klassische P20-Ausfallbild, aber neue

@@ -58,10 +58,11 @@ namespace ServoWebViewExample
             // UserScript steckt das oeffentliche master.m3u8 aus dem ld+json
             // der Seite in ein sichtbares, leeres Seitenvideo oder zeigt nach
             // vier Sekunden ein eigenes controls-Video als festes Overlay
-            // oben am Fensterrand (x-Knopf blendet es aus). Der HLS-Fix
-            // (P25) ist dafuer nicht noetig (ZDF-Manifests sind absolut);
-            // https-HLS braucht zusaetzlich GIO_MODULE_DIR, siehe
-            // AddGStreamerToPath.
+            // oben am Fensterrand (x-Knopf blendet es aus). Seit Nachtrag
+            // 12.2026 findet es auch die Live-/play-Routen (canonical-Seite +
+            // Netz-Mitleser; Live-Varianten mountet es selbst absolutiert —
+            // der HLS-Fix ist dafuer nicht noetig); https-HLS braucht
+            // zusaetzlich GIO_MODULE_DIR, siehe AddGStreamerToPath.
             ServoWebView.ServoWebViewControl.ZdfHlsFallbackEnabled =
                 Environment.GetEnvironmentVariable("SERVO_ZDF_HLS") == "1";
 
@@ -143,7 +144,9 @@ namespace ServoWebViewExample
                 }
 
                 string path = Environment.GetEnvironmentVariable("PATH") ?? "";
-                Environment.SetEnvironmentVariable("PATH", path + ";" + bin);
+                // SDK nach VORNE: nur so gewinnt es ggf. gegen aeltere
+                // GStreamer-Runtime-DLLs aus anderen PATH-Verzeichnissen.
+                Environment.SetEnvironmentVariable("PATH", bin + ";" + path);
 
                 // Plugin-Verzeichnis explizit benennen, sonst meldet GStreamer
                 // "ErrorLoadingPlugins" und Servo faellt auf eine Minimal-Init zurueck.

@@ -36,8 +36,9 @@
   Zweitanlauf, falls noch `paused` (Autoplay-Block, P25-Befund).
   SPA-Navigationen (`history.pushState`) entfernen das eigene Video und
   starten je Dokument neu. Der HLS-Fix (P25) ist nicht nötig — die
-  ZDF-Manifests sind durchgehend absolut; mit ihm wandert die URL trotzdem
-  korrekt durch den Blob-Rewrite.
+  VOD-Manifests sind durchgehend absolut; mit dem Fix wandert die URL
+  trotzdem korrekt durch den Blob-Rewrite (zur Live-Absolutierung siehe
+  „Nachtrag“).
 - **Nachsteuerung (Nutzerbericht „funktioniert das nicht“, Dez 2026):** Die
   DOM-Sonde war grün — das Fenster selbst zeigte aber nichts. Der
   Selbst-Screenshot eines sichtbaren Harness-Fensters brachte den Befund:
@@ -68,7 +69,59 @@
 - **Grenzen (bewusst):** nur `*.zdf.de`/`*.zdfmedia.de`; höchstens ein Video
   pro Dokument; auth-pflichtige Beitrags-JSONs (FSK-/Geo-Sperren) werden
   nicht nachgebaut — eine gesperrte Sendung scheitert wie auf der Seite am
-  CDN; kein Live, keine EME-verschlüsselten Filme; Injektionsort: festes
+  CDN; keine EME-verschlüsselten Filme (Live kam erst im Nachtrag dazu);
+  Injektionsort: festes
   Overlay oben am Rand (x-Knopf blendet es aus). Die MSE-Grenze selbst besteht weiter (upstream
   servo/servo#22416) und gilt für jede Seite, deren Player kein natives
   HLS-Angebot macht.
+
+## Nachtrag (22.12.2026) — Live- und /play/-Routen
+
+- **Auslöser (Nutzerbericht):** „`https://www.zdf.de/play/live-tv/…` bewegt
+  sich nicht“ — schwarz, `readyState 0`. Die neue ZDF-App (Next.js/RSC) führt
+  im eigenen DOM keinen VideoObject; ihr Wiedergabe-JSON holt sie zur Laufzeit
+  per graphql von `api.zdf.de` und läuft dann wie die Mediathek in die
+  MSE-Grenze (P25).
+- **Fundquellen (neu im Script):** (1) `canonicalProbe`: der canonical-Link der
+  App-Seite zeigt auf die alte serverseitig gerenderte Artikelseite, deren
+  `ld+json` das öffentliche Live-`master.m3u8` führt — höchstens ein
+  same-origin-`fetch` pro Dokument; (2) ein passiver **Netz-Mitleser**
+  (fetch-/XHR-Wraper, nur JSON-/m3u8-artige Antworten): was die Seite selbst
+  erfolgreich von `api.zdf.de` bekommt, wird notiert (`snipped`/`variantHint`/
+  `masterTxt`). Mitleser-Funde überleben SPA-Navigationen; ein früher Abbruch
+  (45-s-Frist) re-armiert, wenn später doch noch ein Fund eintrifft.
+- **Befunde an der Live-Kette (Logs tit18–tit23, jeweils ohne Servo-Änderung):**
+  1. Der Live-Master darf **nie direkt** aufs Element: `hlsdemux` scheitert an
+     zwei `#EXT-X-STREAM-INF` mit gleichem BANDWIDTH („Invalid playlist“), und
+     nach dem Fehler baut Servos Media-Element die Pipeline nicht mehr um
+     (`load()` wirkungslos, `networkState 3` persistent).
+  2. Die Variante steckt bei ZDF in einer **nackten URI-Zeile** unter dem
+     STREAM-INF, nicht im `URI=`-Attribut — die alte Auslösung fand sie nie.
+  3. Servos Media-Stack füttert `hlsdemux` über **appsrc ohne Basis-URI**
+     („uri_join: Can’t build a valid uri_copy“, GStreamer 1.26): relative
+     Segment-Zeilen (bei ZDF-Live üblich) laufen so nie an. Der allgemeine
+     Hebel wäre der HLS-Fix (P25) — der ZDF-Fallback macht es seit diesem
+     Nachtrag selbst: Playlist holen, alle URIs absolut schreiben, als `blob:`
+     mounten (abhängigkeitsfrei; doppelte Rewrites mit P25 gibt es nicht, der
+     Hook erkennt Blob-URLs nicht als `.m3u8` und reicht sie durch).
+  4. Eine Blob-Playlist kann `hlsdemux` **nicht nachladen** (ihre URI ist der
+     Blob) — mit laufendem Update-Loop bringt sie „Internal data stream
+     error“, das Bild gefriert am Fensterende. Abhilfe `liveForecast`: die
+     ZDF-Segmente sind strikt fortlaufend nummeriert, also wird ein
+     Prognose-Fenster (folgende Segmentnummern + `#EXT-X-ENDLIST`) angehängt —
+     ein Pseudo-VOD, das 1:1 mit der echten Zeit läuft; `seekLive` setzt an
+     das reale Fensterende, die tick-Wache steckt vor dem Prognoseende und
+     nach Segment-Aussetzern (`error` + `readyState < 2`) neu nach.
+- **Test (22.12., `SERVO_ZDF_HLS=1` ohne `SERVO_HLS_FIX`):** zdfinfo-Live:
+  `readyState 4`, 0 Player-Fehler über 6 min; Screenshots in 15-/20-s-
+  Abständen zeigen unterschiedliche Fernsehbilder, die Player-Anzeige läuft
+  sekundengenau mit der echten Zeit (03:02:21 → 03:02:41 nach 20 s). VOD
+  (`heute journal`) unverändert: `readyState 4`, Bild bewegt, 0 Fehler.
+  Tagesschau (fremder Host): keine Script-Spur, Seitentitel unberührt (die
+  Leuchtturm-Diagnose dieses Nachtrags ist wieder ausgebaut).
+
+Grenzen (ergänzt): Live läuft als Prognose-Fenster — die Zeitanzeige zeigt
+Fensterzeit statt Sendezeit, ohne tick-Wache gefriert das Bild am Fensterende,
+und ein Programm-/Segmentnummern-Wechsel (Mitternacht, Reset der Nummerierung)
+heilt erst beim nächsten Wache-Durchlauf. Die übrigen Grenzen des Plans
+gelten unverändert; „kein Live“ aus dem Grenzen-Punkt ist überholt.
