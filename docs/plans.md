@@ -37,7 +37,7 @@ Legende: ⬜ geplant · 🟨 in Arbeit · ✅ fertig · ⛔ nicht umsetzbar (Beg
 | P25 | Videos auf zdf.de laufen gar nicht (Nutzerbericht Dez 2026) | ✅ | [p25-videos-zdf-mse.md](plans/p25-videos-zdf-mse.md) |
 | P26 | ZDF-Mediathek: natives HLS aus dem ld+json der Seite (Dez 2026) | ✅ | [p26-zdf-hls-fallback.md](plans/p26-zdf-hls-fallback.md) |
 | P27 | Checkout-Update: Servo main 5ea3cfe82a7 → 482d1b148b1 → 1884f3b2cd8 | ✅ (dokumentarisch 21.12., s. P37) | [p27-checkout-update.md](plans/p27-checkout-update.md) |
-| P28 | Pref-Aufzählung: alle Schalter der servoshell-Config auslesbar und setzbar | ⬜ | [p28-pref-aufzaehlung.md](plans/p28-pref-aufzaehlung.md) |
+| P28 | Pref-Aufzählung: alle Schalter der servoshell-Config auslesbar und setzbar | ✅ | [p28-pref-aufzaehlung.md](plans/p28-pref-aufzaehlung.md) |
 | P29 | Wake-up-Signal für den Eventloop (EventLoopWaker statt reinem Takt) | ✅ | [p29-wakeup-signal-fuer-den-eventloop.md](plans/p29-wakeup-signal-fuer-den-eventloop.md) |
 | P30 | Navigation: Verlaufs-Exporte, Verlaufs-/Navigationsereignisse, Veto | ✅ | [p30-navigation-und-verlauf.md](plans/p30-navigation-und-verlauf.md) |
 | P31 | Konsole nativ, Kernel-Fehler, DevTools-Server-Anbindung | ⬜ | [p31-konsole-fehler-devtools-server.md](plans/p31-konsole-fehler-devtools-server.md) |

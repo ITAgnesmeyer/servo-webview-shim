@@ -41,6 +41,27 @@ der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
   rein/raus, Play/Pause, 10-s-Sprung. Pflichtliste in P27 um
   cargo-Tree-Prüfung ergänzt; Details im P20-Dokument.
 
+- **P28 — Pref-Aufzählung: alle Schalter auslesbar und setzbar (✅):**
+  Bisher war Servos Pref-Menge nur schaltbar, wenn der Host die Feldnamen
+  kannte. Neu (nur lesend, prozessweit, panikfrei nach P17-Muster):
+  `servo_webview_pref_count`/`_pref_name`/`_pref_type`/`_pref_default`
+  (Name/Typ hinter `exists`/`type_of`-Guards + `catch_unwind`, Defaults
+  aus `Preferences::default()`, Pufferkonvention wie `get_pref`);
+  Komfortseite `PreferenceCount()`/`PreferenceNames()` (lazily)/
+  `GetPreferenceName`/`GetPreferenceType`/`GetPreferenceDefault`, die
+  geteilte Pufferlogik jetzt im `PrefRead`-Helper; Beispiel-Dump
+  `SERVO_PREF_DUMP=1` (name | typ | aktuell | default). Aufgezählt wird
+  `Preferences::all_fields()` — dieselbe derive-generierte Menge wie auf
+  servoshells Config-Seite, synchronisiert sich mit jedem Checkout
+  (181 Felder am Pin 1884f3b2cd8: 119 bool, 34 u64, 18 String, 5 f64, 4
+  i64, 1 Array-Pref `[f64; 4]` als Typausnahme bei den Werten). Grenzen
+  wie geplant: Stylo-Schalter (P16/P20) sind keine Felder und fehlen
+  hier wie dort; Timing-Wirkung bleibt pro Pref in der bekannten
+  Tabelle. Verifiziert: Vollständiger Roundtrip über alle 181 Felder ohne
+  Panik, Fehlercodes 1/2/3 inkl. NULL und Zwergpuffer korrekt,
+  SERVO_PREF-Startliste im Dump sichtbar (aktuell != default).
+  Details im P28-Dokument.
+
 ## 21.12.2026
 
 - **P29-Nachtrag — Weißes Fenster bei ruhigen Seiten (✅):** `pump`

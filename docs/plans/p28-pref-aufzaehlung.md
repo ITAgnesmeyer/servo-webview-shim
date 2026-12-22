@@ -1,4 +1,4 @@
-# P28 — Pref-Aufzählung: alle Schalter der servoshell-Config auslesbar und setzbar ⬜
+# P28 — Pref-Aufzählung: alle Schalter der servoshell-Config auslesbar und setzbar ✅
 
 > Übersicht und Legende: [plans.md](../plans.md)
 
@@ -68,3 +68,31 @@
 - **Abbruchkriterium:** keins — rein additive, nur lesende Exporte.
 - Risiko: gering — keine neuen Servo-APIs jenseits der P17-Muster, kein
   ABI-Bruch, alles processweite Lesezugriffe auf dieselbe Static.
+- **Umsetzung (22.12.2026, alle drei Schritte):**
+  - Rust: `servo_webview_pref_count`/`_pref_name`/`_pref_type`/
+    `_pref_default` (lib.rs, direkt nach `pref_exists`); Name/Typ hinter
+    denselben Guards wie `set_pref` (`exists`/`type_of` + `catch_unwind`,
+    auch `all_fields` selbst ist gefangen), Puffer-Helper geteilt.
+  - .NET: die vier P/Invokes in `NativeServo.cs`; Komfortseite in
+    `ServoWebViewControl`: `PreferenceCount()`, `PreferenceNames()`
+    (lazily), `GetPreferenceName(index)`, `GetPreferenceType(name)`,
+    `GetPreferenceDefault(name)`; die geteilte Pufferlogik steckt im neuen
+    `PrefRead`-Helper, den `GetPreference` jetzt mitbenutzt.
+  - Beispiel: `SERVO_PREF_DUMP=1` schreibt vor dem ersten Fenster eine
+    Zeile pro Feld (`name | typ | aktuell | default`) nach stderr
+    (182 Zeilen am aktuellen Pin) — Nachweis, dass auch die
+    `SERVO_PREF`-Startliste sichtbar wird.
+  - Test gegen den laufenden Pin (`1884f3b2cd8`): 181 Felder, alle
+    eindeutig, Index-/Namensfehler rc 1 (auch NULL), Zwergpuffer rc 2,
+    Roundtrip Name→Typ→aktuell→Default über alle Felder ohne Panik;
+    `layout_css_aspect_ratio_enabled` → `bool`, default `false`;
+    `shell_background_color_rgba` → Typ `[f64; 4]`, Wert rc 3 (wie
+    `get_pref`); Dump mit `SERVO_PREF=dom_webgpu_enabled=true`: aktuell
+    `true`, default `false` — Startliste und Defaultquelle sauber
+    getrennt. Typ-Verteilung: 119 bool, 34 u64, 18 String, 5 f64, 4 i64,
+    1 Array.
+  - Grenzen (wie geplant): die Stylo-Schalter (P16/P20) sind keine Felder
+    und fehlen hier wie auf servoshells Config-Seite; „wirkt bei Start vs.
+    wirkt live“ ist nicht maschinenlesbar (Timing-Tabelle in README/06);
+    die Reihenfolge ist innerhalb eines Checkouts stabil, kann über
+    Checkouts wandern.

@@ -82,6 +82,25 @@ namespace ServoWebViewExample
                 }
             }
 
+            // P28: Nachweis der Pref-Aufzaehlung — SERVO_PREF_DUMP=1 schreibt
+            // vor dem ersten Fensterbau eine Zeile pro Pref-Feld
+            // (name | typ | aktuell | default) in die Console (bei
+            // Umleitung wie ueblich nach stderr; Zahl: 181 Felder am
+            // aktuellen Pin, ohne die Stylo-Prefs P16/P20 — dieselbe Grenze
+            // wie servoshells Config-Seite).
+            if (Environment.GetEnvironmentVariable("SERVO_PREF_DUMP") == "1")
+            {
+                Console.Error.WriteLine(
+                    $"# P28 Pref-Dump: {ServoWebView.ServoWebViewControl.PreferenceCount()} Felder");
+                foreach (string name in ServoWebView.ServoWebViewControl.PreferenceNames())
+                {
+                    Console.Error.WriteLine(
+                        $"{name} | {ServoWebView.ServoWebViewControl.GetPreferenceType(name)}" +
+                        $" | {ServoWebView.ServoWebViewControl.GetPreference(name) ?? "—"}" +
+                        $" | {ServoWebView.ServoWebViewControl.GetPreferenceDefault(name) ?? "—"}");
+                }
+            }
+
             // P18: persistentes Profil (Speicherziel fuer IndexedDB, Web
             // Storage, Caches, Cookies). Default ist ein Ordner unter
             // %LOCALAPPDATA%; SERVO_DATA_DIR uebersteuert den Pfad, mit

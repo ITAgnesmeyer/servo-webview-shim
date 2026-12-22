@@ -308,21 +308,7 @@ namespace ServoWebView
         public static string? GetPreference(string name)
         {
             ArgumentNullException.ThrowIfNull(name);
-            var buffer = new byte[1024];
-            var rc = NativeServo.servo_webview_get_pref(name, buffer, buffer.Length);
-            if (rc == 2)
-            {
-                buffer = new byte[65536];
-                rc = NativeServo.servo_webview_get_pref(name, buffer, buffer.Length);
-            }
-            if (rc != 0)
-            {
-                return null;
-            }
-            int end = Array.IndexOf(buffer, (byte)0);
-            return end < 0
-                ? System.Text.Encoding.UTF8.GetString(buffer)
-                : System.Text.Encoding.UTF8.GetString(buffer, 0, end);
+            return PrefRead((buffer, length) => NativeServo.servo_webview_get_pref(name, buffer, length));
         }
 
         /// <summary>
@@ -333,6 +319,92 @@ namespace ServoWebView
         {
             ArgumentNullException.ThrowIfNull(name);
             return NativeServo.servo_webview_pref_exists(name) != 0;
+        }
+
+        /// <summary>
+        /// Anzahl der aufzählbaren Servo-Prefs (P28) — genau die Menge, die
+        /// servoshells Config-Seite zeigt; aufgezählt wird ohne Servo, der
+        /// Zähler wandert mit jedem Checkout von selbst (die Liste generiert
+        /// Servos `#[derive(ServoPreferences)]` aus dem Struct). Stylos
+        /// statische Prefs (P16/P20) sind keine Felder und fehlen hier wie
+        /// dort. Zu jedem Index liefern <see cref="GetPreferenceName"/> und
+        /// die drei Lese-APIs darunter Name, Typ, aktuellen Wert
+        /// (<see cref="GetPreference"/> wie bisher) und Default.
+        /// </summary>
+        public static int PreferenceCount() => NativeServo.servo_webview_pref_count();
+
+        /// <summary>
+        /// Alle aufzählbaren Pref-Feldnamen in Struct-Reihenfolge (P28) —
+        /// lazily, d. h. <c>Take(n)</c> liest nur die ersten n Namen.
+        /// </summary>
+        public static IEnumerable<string> PreferenceNames()
+        {
+            var count = PreferenceCount();
+            for (int i = 0; i < count; i++)
+            {
+                var name = GetPreferenceName(i);
+                if (name is null)
+                {
+                    yield break; // Die Static darf nicht mitten driften; Safety-net.
+                }
+                yield return name;
+            }
+        }
+
+        /// <summary>
+        /// Name des index-ten Pref-Felds (0-basiert, Reihenfolge wie im
+        /// Struct — stabil innerhalb eines Checkouts, über Checkouts hinweg
+        /// möglicherweise verschoben); null bei ungültigem Index.
+        /// </summary>
+        public static string? GetPreferenceName(int index) =>
+            PrefRead((buffer, length) => NativeServo.servo_webview_pref_name(index, buffer, length));
+
+        /// <summary>
+        /// Feldtyp einer Pref als String, z. B. <c>bool</c>, <c>i64</c>,
+        /// <c>u64</c>, <c>f64</c>, <c>alloc::string::String</c> (die eine
+        /// Array-Pref heißt <c>[f64; 4]</c>) — dieselbe Darstellung, die
+        /// <see cref="SetPreference(string, string)"/> intern parst; null bei
+        /// unbekanntem Namen.
+        /// </summary>
+        public static string? GetPreferenceType(string name)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            return PrefRead((buffer, length) => NativeServo.servo_webview_pref_type(name, buffer, length));
+        }
+
+        /// <summary>
+        /// Default-Wert einer Pref als String (gleiche Formatierung wie
+        /// <see cref="GetPreference"/>), gelesen aus `Preferences::default()`
+        /// — unabhängig davon, was Schalter oder <see cref="SetPreference"/>
+        /// inzwischen geändert haben; null bei unbekanntem Namen oder bei der
+        /// einen Array-Pref (`shell_background_color_rgba`, nicht
+        /// darstellbar).
+        /// </summary>
+        public static string? GetPreferenceDefault(string name)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            return PrefRead((buffer, length) => NativeServo.servo_webview_pref_default(name, buffer, length));
+        }
+
+        /// Pufferkonvention der Pref-Exporte: 1 KiP, ein Nachschlag mit
+        /// 64 KiP bei rc==2; null außer bei rc==0.
+        private static string? PrefRead(Func<byte[], int, int> call)
+        {
+            var buffer = new byte[1024];
+            var rc = call(buffer, buffer.Length);
+            if (rc == 2)
+            {
+                buffer = new byte[65536];
+                rc = call(buffer, buffer.Length);
+            }
+            if (rc != 0)
+            {
+                return null;
+            }
+            int end = Array.IndexOf(buffer, (byte)0);
+            return end < 0
+                ? System.Text.Encoding.UTF8.GetString(buffer)
+                : System.Text.Encoding.UTF8.GetString(buffer, 0, end);
         }
 
         private static string? _storageDirectory;

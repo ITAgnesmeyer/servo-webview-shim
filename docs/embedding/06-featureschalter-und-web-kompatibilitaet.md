@@ -184,6 +184,16 @@ namentlich setzt:
 - `servo_webview_get_pref(name, buf, buf_len)` liest den aktuellen Wert als
   Text zurück (`0`/`1`/`2` Puffer zu klein/`3` nicht darstellbar),
   `servo_webview_pref_exists(name)` prüft den Namen panikfrei (`1`/`0`).
+- **Aufzählung (P28):** `servo_webview_pref_count()` liefert die Zahl der
+  Felder (am aktuellen Pin 181), `servo_webview_pref_name(index, buf,
+  buf_len)` die Namen in Struct-Reihenfolge, `servo_webview_pref_type(name,
+  ...)` den Feldtyp und `servo_webview_pref_default(name, ...)` den
+  Ausgangswert aus `Preferences::default()` — alles nur lesend,
+  prozessweit, panikfrei, Konventionen wie `get_pref`. Die Menge ist
+  identisch mit dem, was servoshells Config-Seite zeigt (beide lesen
+  `Preferences::all_fields()`, derive-generiert — synchronisiert sich
+  automatisch mit jedem Checkout); die Stylo-Schalter (P16/P20) fehlen hier
+  wie dort, da sie keine Felder sind.
 - Servos generierte Zugriffe paniken bei unbekannten Namen und Typ-Mismatch —
   über FFI ein Prozess-Abort des Hosts. Der Export prüft darum vor jedem
   Zugriff `exists`/`type_of` und fängt Restfälle mit `catch_unwind` ab; ein
@@ -193,9 +203,13 @@ Das WinForms-Control reicht den Schalter als statische Methods durch:
 `ServoWebViewControl.SetPreference(name, value)` (plus Komfort-Überladungen
 mit `bool`/`long`/`double`, die invariant formatieren),
 `GetPreference(name)` (`null` = unbekannt/nicht darstellbar) und
-`PreferenceExists(name)`; das Beispiel wirft zusätzliche Paare aus der
-Umgebungsvariable `SERVO_PREF` (komma- oder semikolon-getrennte
-`name=value`-Paare) vor der ersten Control-Erzeugung an. Nur die Typen
+`PreferenceExists(name)`; seit P28 ergänzend `PreferenceCount()`,
+`PreferenceNames()` (Enumerable, lazily), `GetPreferenceName(index)`,
+`GetPreferenceType(name)` und `GetPreferenceDefault(name)`. Das Beispiel
+wirft zusätzliche Paare aus der Umgebungsvariable `SERVO_PREF` (komma- oder
+semikolon-getrennte `name=value`-Paare) vor der ersten Control-Erzeugung an;
+mit `SERVO_PREF_DUMP=1` dumpet es vor dem ersten Fenster eine Zeile pro Feld
+(`name | typ | aktuell | default`) in die Console. Nur die Typen
 bool/i64/u64/f64/String werden unterstützt — die eine Array-Pref
 (`[f64; 4]`) wird mit Typfehler abgewiesen. Ob eine so aktivierte API
 funktioniert, bleibt Servos „experimentell“-Urteil: das ist ein Hebel zum

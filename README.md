@@ -256,7 +256,11 @@ Die gröbsten Restgrenzen auf einen Blick:
   nicht exponiert;
   [P36](docs/plans/p36-profil-und-tls-ergaenzungen.md)); generische Prefs wirken nach
   dem Start nur für neue Dokumente (Neuladen;
-  [P17](docs/plans/p17-generischer-pref-schalter.md)).
+  [P17](docs/plans/p17-generischer-pref-schalter.md)). Seit P28 ist die Menge
+  aufzählbar (`PreferenceCount`/`PreferenceNames`/`GetPreferenceType`/
+  `GetPreferenceDefault`, Beispiel: `SERVO_PREF_DUMP=1`) — Schalten ohne
+  Feldnamens-Kenntnis; die Stylo-Schalter bleiben außerhalb (P16/P20;
+  [P28](docs/plans/p28-pref-aufzaehlung.md)).
 - **CI** ([P9](docs/plans/p9-ci.md)) und **NuGet-Paket**
   ([P10](docs/plans/p10-steuerung-nuget.md)) sind als ⏸ zurückgestellt: Repo ist
   submodule-seitig selbstgenügsam; beide werden langfristig nicht bearbeitet

@@ -130,6 +130,37 @@ namespace ServoWebView
         public static extern int servo_webview_pref_exists(
             [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
 
+        // --- Pref-Aufzaehlung (P28): dieselbe Menge wie servoshells
+        // Config-Seite (Preferences::all_fields); Stylos statische Prefs
+        // (P16/P20) sind keine Felder und fehlen hier wie dort. ---
+
+        /// Anzahl der aufzaehlbaren Pref-Felder.
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_pref_count();
+
+        /// Name des index-ten Pref-Felds (Reihenfolge wie im Struct).
+        /// Rueckgabe: 0=OK, 1=Index ungueltig, 2=Buffer zu klein,
+        /// 3=interner Fehler.
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_pref_name(
+            int index, byte[] buffer, int bufferLength);
+
+        /// Feldtyp einer Pref (bool, i64, u64, f64, alloc::string::String,
+        /// [f64; 4]) — dieselbe Darstellung, die servo_webview_set_pref
+        /// intern parst. Rueckgabe wie bei servo_webview_get_pref.
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_pref_type(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
+            byte[] buffer, int bufferLength);
+
+        /// Default-Wert einer Pref (gelesen aus Preferences::default(),
+        /// unabhaengig von bisherigen Setzern). Rueckgabe wie bei
+        /// servo_webview_get_pref.
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_pref_default(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
+            byte[] buffer, int bufferLength);
+
         /// Persistentes Speicherziel (Profil) vor dem ersten Control setzen
         /// (Servos Opts.storage_directory, P18): IndexedDB, Web Storage,
         /// Caches und Cookies ueberleben dort den Prozessneustart. Das

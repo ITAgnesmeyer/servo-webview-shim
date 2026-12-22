@@ -4514,6 +4514,126 @@ pub unsafe extern "C" fn servo_webview_pref_exists(name: *const c_char) -> i32 {
     }
 }
 
+/// Schreibt `text` NUL-terminiert in `buf` (höchstens `buf_len` Bytes);
+/// Rückgabe wie `servo_webview_get_pref`: `0` OK, `2` Puffer zu klein.
+fn write_pref_str(text: &str, buf: *mut c_char, buf_len: usize) -> i32 {
+    let bytes = text.as_bytes();
+    if bytes.len() + 1 > buf_len {
+        return 2;
+    }
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr() as *const c_char, buf, bytes.len());
+        *buf.add(bytes.len()) = 0;
+    }
+    0
+}
+
+/// Anzahl der aufzaehlbaren Servo-Pref-Felder (P28) — genau die Liste, die
+/// servoshells Config-Seite zeigt (`Preferences::all_fields()`, macro-
+/// generiert aus dem Struct, synchronisiert sich automatisch mit dem
+/// Checkout). Stylos statische Prefs (P16/P20) sind keine Felder und
+/// fehlen hier wie dort. Panikt niemals; Zaehlen tut nur die Static.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_pref_count() -> i32 {
+    let n = panic::catch_unwind(Preferences::all_fields).map_or(0, |v| v.len());
+    i32::try_from(n).unwrap_or(i32::MAX)
+}
+
+/// Schreibt den Namen des `index`-ten Pref-Felds (Reihenfolge wie im
+/// Struct, 0-basiert) in `buf` (Konventionen wie `servo_webview_get_pref`:
+/// `0` OK, `1` Index ungueltig oder `buf` NULL, `3` interner Fehler).
+///
+/// # Safety
+/// `buf` muss ein gueltiger Zeiger auf ein Feld von mindestens `buf_len`
+/// Bytes sein oder NULL.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_pref_name(
+    index: i32,
+    buf: *mut c_char,
+    buf_len: usize,
+) -> i32 {
+    if buf.is_null() || index < 0 {
+        return 1;
+    }
+    let fields = match panic::catch_unwind(Preferences::all_fields) {
+        Ok(f) => f,
+        Err(_) => return 3,
+    };
+    let Some(name) = fields.get(index as usize) else {
+        return 1;
+    };
+    write_pref_str(name, buf, buf_len)
+}
+
+/// Schreibt den Feldtyp einer Pref ( Rueckgabe von `type_of`, z. B.
+/// `bool`, `i64`, `f64`, `alloc::string::String`) in `buf`; dieselbe
+/// Darstellung, die `servo_webview_set_pref` intern parst. Rueckgabe:
+/// `0` OK, `1` unbekannter Name (auch NULL/ungueltiges UTF-8 oder `buf`
+/// NULL), `2` Puffer zu klein, `3` interner Fehler.
+///
+/// # Safety
+/// `name` muss ein gueltiger Zeiger auf NUL-terminiertes UTF-8 oder NULL
+/// sein; `buf` auf ein Feld von mindestens `buf_len` Bytes oder NULL.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_pref_type(
+    name: *const c_char,
+    buf: *mut c_char,
+    buf_len: usize,
+) -> i32 {
+    if name.is_null() || buf.is_null() {
+        return 1;
+    }
+    let Ok(name_str) = unsafe { CStr::from_ptr(name) }.to_str() else {
+        return 1;
+    };
+    if !Preferences::exists(name_str) {
+        return 1;
+    }
+    let ty = panic::catch_unwind(|| Preferences::type_of(name_str));
+    let Ok(ty) = ty else {
+        return 3;
+    };
+    write_pref_str(ty, buf, buf_len)
+}
+
+/// Schreibt den Default-Wert einer Pref (wie `servo_webview_get_pref`
+/// formatiert: bool als `true|false`, Zahlen kurz, Strings roh) —
+/// gelesen aus `Preferences::default()`, also unabhaengig davon, was
+/// Setzer (Schalter, `servo_webview_set_pref`, Startliste) inzwischen
+/// geaendert haben. Rueckgabe: `0` OK, `1` unbekannter Name (auch
+/// NULL/ungueltiges UTF-8 oder `buf` NULL), `2` Puffer zu klein, `3`
+/// Werttyp nicht darstellbar (das eine Array-Pref) oder Panik.
+///
+/// # Safety
+/// `name` muss ein gueltiger Zeiger auf NUL-terminiertes UTF-8 oder NULL
+/// sein; `buf` auf ein Feld von mindestens `buf_len` Bytes oder NULL.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn servo_webview_pref_default(
+    name: *const c_char,
+    buf: *mut c_char,
+    buf_len: usize,
+) -> i32 {
+    if name.is_null() || buf.is_null() {
+        return 1;
+    }
+    let Ok(name_str) = unsafe { CStr::from_ptr(name) }.to_str() else {
+        return 1;
+    };
+    if !Preferences::exists(name_str) {
+        return 1;
+    }
+    let read = panic::catch_unwind(AssertUnwindSafe(|| {
+        Preferences::default().get_value(name_str)
+    }));
+    let Ok(value) = read else {
+        return 3;
+    };
+    let Some(text) = pref_value_to_string(&value) else {
+        return 3;
+    };
+    write_pref_str(&text, buf, buf_len)
+}
+
 /// Setzt das persistente Speicherziel (Profil) Servos —
 /// `Opts.storage_directory` (P18). Servo legt dort IndexedDB, Web Storage,
 /// Caches und Cookies ab; ohne Aufruf landet alles in einem temporaeren
