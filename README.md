@@ -217,11 +217,13 @@ Die gröbsten Restgrenzen auf einen Blick:
   FilePicker und IME-Panel werden bewusst abgebrochen
   ([P3](docs/plans/p3-bridge-embedder-controls.md)).
 - **`window.open`-Anfragen** kommen URL- und typlos an (beides folgt später
-  über die Kind-Events); Popup-Größen meldet der Kern inzwischen in
-  `CreateNewWebViewRequest`, der Shim bridgt sie nicht
+  über die Kind-Events); Popup-Größen überträgt der Kern gar nicht erst
+  (`CreateNewWebViewRequest` enthält nur Servo + Responder, kein
+  `WindowFeatures` in `components/` — die ältere Dokuannahme war gegen
+  `91b6a64324c` falsch, s. P40-Schritt 1)
   ([P14](docs/plans/p14-neues-fenster.md)); eine Pinch-Brücke fehlt (die
   Ereignis-Variante entfernte der Kern in `91d61433b`, API
-  `WebView::adjust_pinch_zoom` wäre ein Hebel, s. P37), Tastatur-/Rad-Zoom
+  `WebView::adjust_pinch_zoom` wäre ein Hebel, s. P37/P40), Tastatur-/Rad-Zoom
   schon ([P2](docs/plans/p2-zoom-per-strg-wheel.md)).
 - **Eine laufende Fahrt abbrechen** kann der Host nicht (kernseitig gibt es
   kein `stop_load`) — absagen lässt sich nur *vor* der Fahrt über das

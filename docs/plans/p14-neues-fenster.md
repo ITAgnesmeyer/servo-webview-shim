@@ -89,6 +89,11 @@ P8 so dokumentiert, weil Servos Anfrage keine URL enthaelt.
     Groesse jetzt in `CreateNewWebViewRequest` (Delegate-Methode
     `request_create_new`); der Interception-Pfad des Shims bleibt gueltig,
     eine Bruecke auf die neue API (inkl. Groesse) waere moeglich.
+    **Korrektur 23.12.2026 (P40 Schritt 1, Baum `91b6a64324c`):** Diese
+    Aussage war falsch — der Request traegt weiterhin nur `servo` +
+    Responder, `new_for_create_request` setzt hoechstens den Responder;
+    Groessen-Bruecke gibt es mangels Kern-Daten nicht, die Grenze bleibt
+    wie im Ursprungstext stehen.
   - Kind-Fenster bleibt beim Schliessen des Oeffners erhalten (eigene
     Top-Level-View); `window.opener` funktioniert, solange das Oeffner-View
     lebt.

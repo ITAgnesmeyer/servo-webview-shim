@@ -30,7 +30,7 @@
   | 2 | HLS nur mit absoluten Segment-URIs (`servosrc` ohne Basis-URI) | P25 | **hält** — `media/backends/gstreamer/player.rs`/`source.rs` im Delta unverändert (`servosrc://`-Umschaltung, kein `set_base_uri`) |
   | 3 | Async-Clipboard nur Text | P35 | **hält** — `clipboard.rs:110/137` TODO-Zweige („Support other data types besides plain text“) wörtlich unverändert (Delta nur `Bytes`-Nullkopie-Adaption) |
   | 4 | Kein Embedder-Weg, eine Fahrt abzubrechen | P30 | **hält, Präzisierung** — `CancelLoad` bleibt eine Interception-Antwort; intern existiert der Abbruch wohl (`window.stop()` → `AbortReason::StopLoading`, `script/dom/window.rs:938/954`), nur ohne Aufhänger für den Host. Der README-Text („seitean existiert `window.stop()`“) stimmt damit überein |
-  | 5 | `window.open`: URL/typlos, Größe ignoriert | P14 | **teilweise überholt** — Kern-API `WebViewDelegate::request_create_new` + `CreateNewWebViewRequest` (rustdoc-Bestätigung; enthält `target_url` und Größe via `new_for_create_request`, `webview.rs:1214`); der Shim-Interceptionspfad bleibt gültig, die Größen-Brücke ist ein möglicher Nachfolger |
+  | 5 | `window.open`: URL/typlos, Größe ignoriert | P14 | **Richtigstellung 23.12. (P40 Schritt 1):** „teilweise überholt“ war gegen `91b6a64324c` falsch — `CreateNewWebViewRequest` enthält weder `target_url` noch Größe (nur `servo` + Responder, `new_for_create_request` setzt nur den Responder); der Shim-Interceptionspfad bleibt gültig, eine Größen-Brücke ist mangels Kern-Daten unmöglich |
   | 6 | Pinch-Gesten nicht gebridgt | P2/Emb03 | **neuer Kern-Hebel** — `WebView::adjust_pinch_zoom(delta, zentrum)`/`pinch_zoom()` sind öffentlich (rustdoc: auf `struct.WebView.html`, `webview.rs:741/748`); die Ereignis-Variante `InputEvent::Gesture` bleibt entfernt (`91d61433b`; Enum-Varianten nachgesehen). Grenze ist jetzt eine reine Shim-Lücke |
   | 7 | Tooltips nur für `<img alt>`; `title` bridge nicht | P3 | **hält, Präzisierung** — Kern hat ein natives `TooltipControl` (rustdoc: Felder `id`/`text`; Text Quelle ist allein `alt`, `document_event_handler.rs:1205`), die Shim-Weiterleitung an HostControls besteht; die `title`-Lücke ist unverändert |
   | 8 | `<select>` schließt sich beim Öffnen selbst | P3 | **hält** — Issue #50239 offen; Code-Stelle (`htmlselectelement.rs:1026` blur-Bedingung) unverändert |
@@ -90,6 +90,9 @@
   - Neue offene Punkte (bewusst **nicht** umgesetzt, nur vermerkt):
     Shim-Brücke für `adjust_pinch_zoom` und für die Popup-Größe aus
     `CreateNewWebViewRequest` — Kandidaten für einen kleinen P14/P2-Nachfolger.
+    **Korrektur 23.12. (P40):** der zweite Kandidat existiert nicht (siehe
+    Zeile 5 der Matrix oben); der Pinch-Kandidat ist real und wird mit P40
+    umgesetzt, ebenso der Stop-Hebel aus `WebView::stop` (#51027).
 - **Grenzen des Audits:** rustdoc bestätigt öffentliche Signaturen, keine
   Laufzeitsemantik; die Issue-Betrachtung war Momentaufnahme (Stand
   21.12.2026); #22416 kann sich mit nächstem Checkout wieder bewegen — die
