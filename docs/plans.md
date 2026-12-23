@@ -49,6 +49,7 @@ Legende: ⬜ geplant · 🟨 in Arbeit · ✅ fertig · ⛔ nicht umsetzbar (Beg
 | P37 | Grenzen nachziehen: „Bekannte Grenzen“ gegen Kern, rustdoc und Upstream-Issues | ✅ | [p37-grenzen-nachziehen.md](plans/p37-grenzen-nachziehen.md) |
 | P38 | Echter DevTools-Inspektor in der App (RDP-Client im Panel) | ✅ | [p38-devtools-inspektor-in-der-app.md](plans/p38-devtools-inspektor-in-der-app.md) |
 | P39 | YouTube-Ergebnisliste: Grenze „SPA-Upgrade im Kern“ (Doku) | ✅ | [p39-youtube-suchliste.md](plans/p39-youtube-suchliste.md) |
-| P40 | Stop: laufende Fahrt abbrechen + Pinch-Zoom-Brücke (Hebel aus neuem Checkout) | 🟨 | [p40-stop-und-pinch.md](plans/p40-stop-und-pinch.md) |
+| P40 | Stop: laufende Fahrt abbrechen + Pinch-Zoom-Brücke (Hebel aus neuem Checkout) | ✅ | [p40-stop-und-pinch.md](plans/p40-stop-und-pinch.md) |
+| P41 | Wikipedia-Crash im Script-Thread (Upstream-Beobachtung, Checkout `91b6a64324c`) | ⬜ | [p41-wikipedia-crash-skript-thread.md](plans/p41-wikipedia-crash-skript-thread.md) |
 
 Historische Gesamt-Doku aller Abschnitte: [00-gesamt-doku.md](plans/00-gesamt-doku.md)

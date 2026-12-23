@@ -1,6 +1,6 @@
 # P40 — Stop: laufende Fahrt abbrechen + Pinch-Zoom-Brücke
 
-Status: 🟨 (eingeplant 23.12.2026)
+Status: ✅ (abgeschlossen 23.12.2026; Umsetzung `c676cc8`, Nachweis Schritt 4)
 
 ## Ausgangslage
 
@@ -89,3 +89,35 @@ In `p14-neues-fenster.md` und `p37-grenzen-nachziehen.md` Nachzugs-Vermerk.
 - Pinch auf Desktop-Profil: Kern klemmt und zeichnet Layout-Hardware-Layer
   — kein Pref-Abhängigkeits­risiko, aber Sichtprüfung nötig, ob der
   Pinch-Layer im Shim-Renderpfad (Software-Bitmap) korrekt auftaucht.
+
+## Befunde aus Schritt 4 (Nachweis, 23.12.2026)
+
+Messumbau: Beispiel-App gegen lokalen Delay-Server (127.0.0.1:8765, C#-
+Harness, liefert `/fast` sofort und `/slowimg` nach 25 s) und Datei-Seite;
+Tasten per `PostMessage(WM_KEYDOWN/UP)` ans Formular-Fenster, Wirkung am
+Fenstertitel abgelesen (Temporär-Marken `K:`/`Z:` für die Messung, danach
+entfernt; `R:`/`S:` bleiben als Beispiel-Diagnose).
+
+- **Stop funktioniert dokumentseitig:** F3 gegen `/fast` (Titel `R:ok
+  S:3`): die Seite wird nie fertig — die nach dem Stop eintreffende
+  `/slowimg`-Antwort erzeugt **keine** Favicon-Anfrage mehr (Gegenprobe ohne
+  F3: Auslieferung + Favicon bei t≈26). Die HTTP-Verbindung selbst trennt
+  der Kern dabei **nicht** (bleibt bis Prozessende offen): exakt das
+  upstream-TODO in `Window::stop_loading` („should also send a
+  `AbortLoadUrl` message“) — als Rest-Grenze in README/01 vermerkt.
+  Gegen eine bereits fertige Fahrt meldet `stop()` `ok`, ohne Sichtbares zu
+  ändern (Idempotenz wie vermutet; `set_webview_load_status` sendet kein
+  zweites `Stopped`).
+- **Pinch-Brücke wirkt:** 3×/5× F4 → `PinchZoom`-Readback 1.21/1.46
+  (1.1ⁿ, letzte Stufe liest oft einen Takt hinterher — der Paint-Thread
+  verarbeitet `pending_scroll_zoom_events` asynchron); Shift+F4 senkt
+  wieder; Screenshot der Streifen-Seite bei Z≈1.4 zeigt die Bänder klar
+  größer (grünes Band 50→75 px, Text mitskaliert) — der Pinch-Layer
+  taucht im Shim-Renderpfad korrekt auf.
+- **Messgruben (für künftige Tasten-Tests):** VK-Nummern nicht raten —
+  F3 = 0x72, F4 = 0x73 (ein 0x73-Lauf war stets Pinch, nie Stop, das
+  erklärt die früheren „Wirkung losen“ Läufe); WinForms-Modifier kommen
+  aus `GetKeyState`, also braucht Injizierung von Shift echten
+  `keybd_event`-Scan-Code (0x2A, nicht 0); Fenster-Fang per
+  `CopyFromScreen` zeichnet verdeckte Fenster falsch — erst
+  `SetWindowPos(HWND_TOPMOST)` (ohne Aktivierung) stellen, dann ablichten.

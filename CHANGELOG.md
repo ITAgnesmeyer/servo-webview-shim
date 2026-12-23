@@ -6,6 +6,25 @@ der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
 
 ## 23.12.2026
 
+- **P40 - Stop Brücke + Pinch-Zoom Brücke aus neuem Checkout (✅):** Seit
+  `WebView::stop()` öffentlich ist (#51027, Checkout `91b6a64324c`), bridgt
+  der Shim `servo_webview_stop` (Abschluss meldet das bestehende
+  Ladestatus-Ereignis als `Stopped` = 3) sowie
+  `servo_webview_adjust_pinch_zoom`/`servo_webview_pinch_zoom` (C#:
+  `Stop()`, `AdjustPinchZoom`/`PinchZoom`; x/y in physikalischen Pixeln wie
+  bei den Maus-Meldungen, Klemmung 1.0..10.0, Gesten-Erkennung bleibt beim
+  Host). Das Beispiel teste die Hebel ohne Touchscreen: F3 = Stop (Titel
+  zeigt `R:`-Ergebnis und `S:`-Ladestatus), F4/Umschalt+F4 = eine Pinch-
+  Stufe rein/raus. Messbefund Stop: **dokumentseitiger** Abbruch — die Seite
+  wird nie fertig (keine Favicon-Anfrage, Status 3), aber eine schon
+  laufende Ressourcen-Verbindung trennt der Kern nicht (upstream-TODO
+  `AbortLoadUrl` in `stop_loading`); Messbefund Pinch: 5×F4 → Readback 1.46,
+  Gegenzoom via Shift+F4 senkt sichtbar (Screenshot: Streifen 1.4×); dafür
+  muss der Injektor Shift mit echtem Scan-Code (0x2A) melden, sonst zählt
+  jeder Druck als Reinzoomen. Schritt 1 stellte zudem klar: Popup-Größen
+  überträgt der Kern doch nicht (`CreateNewWebViewRequest` ohne
+  `WindowFeatures`) — P37-Annahme korrigiert, Grenze bleibt.
+
 - **P39 - YouTube: Ergebnisliste leer, als Kern-Grenze eingegrenzt (✅):**
   Ursache ist nicht das Layout, sondern die Script-Maschinerie: Servo hält
   alle `ytd-*`-Elemente auf ihrer Stub-Klasse (`w‹HTMLElement`), damit

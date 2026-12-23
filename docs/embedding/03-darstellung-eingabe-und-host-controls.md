@@ -95,9 +95,12 @@ gemeldeten Wert. Die Tasten werden **verbraucht** (kein `notify_key` an die
 Seite, wie im Browser). Menü-Einträge kann der Host über die öffentlichen
 `ZoomIn/Out/Reset`-Methoden selbst bauen; für Pinch gab es früher die
 Ereignis-Variante `InputEvent::Gesture` (in `91d61433b` entfernt, nie
-gebridgt) — rein visuelles Kneif-Zoomen bietet der Kern seit dem aktuellen
-Checkout als API `WebView::adjust_pinch_zoom(delta, zentrum)` an (eine
-Shim-Brücke wäre möglich, ist offen); der Zoom gilt pro WebView und überlebt
+gebridgt) — rein visuelles Kneif-Zoomen bridgt der Shim seit P40 als
+`servo_webview_adjust_pinch_zoom(delta, x, y)` (+ Getter
+`servo_webview_pinch_zoom`, C#: `AdjustPinchZoom`/`PinchZoom`); die
+Gesten-Erkennung (Trackpad/Touch) bleibt Host-Aufgabe, im Beispiel
+probieren **F4**/Umschalt+**F4** je eine Stufe. Der Zoom gilt pro WebView und
+überlebt
 Navigationen — wer „pro Seite 100 %“ will, setzt in seiner
 `load_url`-Stelle `set_zoom(1.0)`.
 

@@ -14,7 +14,8 @@ Rechtsklick-Kontextmenü (Einträge von Servo, Popup vom Host), Hover-Mauszeiger
 (Hand über Links, I-Beam über Text), Link-Hover-Event (Ziel-URL als Status-Text,
 z. B. für Statusleiste oder Fenstertitel), Seiten-Metadaten (URL/Titel/Ladestatus
 folgen der Navigation per Events), `window.close()`/Crash-Signal, Zoom
-(Strg +/-/0 und Strg+Mausrad), Resize und DPI-Wechsel, Vollbild
+(Strg +/-/0 und Strg+Mausrad, dazu die Pinch-Brücke `AdjustPinchZoom`, P40),
+Abbruch einer laufenden Fahrt (`Stop`, P40), Resize und DPI-Wechsel, Vollbild
 (`requestFullscreen`/Esc), `<select>`-Dropdowns, Tooltips und `alert`/
 `confirm`/`prompt`-Dialoge, Tastatur-Wiederholung und IME-Komposition sowie
 JS-Auswertung aus dem Host (`EvaluateJavaScriptAsync`) und ein
@@ -221,14 +222,17 @@ Die gröbsten Restgrenzen auf einen Blick:
   (`CreateNewWebViewRequest` enthält nur Servo + Responder, kein
   `WindowFeatures` in `components/` — die ältere Dokuannahme war gegen
   `91b6a64324c` falsch, s. P40-Schritt 1)
-  ([P14](docs/plans/p14-neues-fenster.md)); eine Pinch-Brücke fehlt (die
-  Ereignis-Variante entfernte der Kern in `91d61433b`, API
-  `WebView::adjust_pinch_zoom` wäre ein Hebel, s. P37/P40), Tastatur-/Rad-Zoom
+  ([P14](docs/plans/p14-neues-fenster.md)); Kneif-Zoom bridgt der Shim seit
+  P40 (`AdjustPinchZoom`, Gesten-Erkennung beim Host), Tastatur-/Rad-Zoom
   schon ([P2](docs/plans/p2-zoom-per-strg-wheel.md)).
-- **Eine laufende Fahrt abbrechen** kann der Host nicht (kernseitig gibt es
-  kein `stop_load`) — absagen lässt sich nur *vor* der Fahrt über das
-  abbrechbare `NavigationStarting`-Event; seitean existiert `window.stop()`
-  ([P30](docs/plans/p30-navigation-und-verlauf.md)).
+- **Stop bricht dokumentseitig ab** (`servo_webview_stop`, P40): Die Fahrt
+  endet im Ladestatus `Stopped`, die Seite wird nie fertig — aber schon
+  gestartete Ressourcen-Verbindungen laufen kernseitig aus (upstream-TODO
+  `AbortLoadUrl` in `stop_loading`), werden also weitergelesen, nur
+  verwaisen ihre Ergebnisse. Harte Absagen *vor* der Fahrt bleiben Sache des
+  abbrechbaren `NavigationStarting`-Events (P30); seitean existiert
+  `window.stop()` ([P40](docs/plans/p40-stop-und-pinch.md),
+  [P30](docs/plans/p30-navigation-und-verlauf.md)).
 - **Pump** nicht vsync-getrieben, sondern adaptiv 16/250 ms mit
   Wake-up-Meldung (`WM_APP+29`, `servo_webview_take_wakeup`;
   [P4](docs/plans/p4-pump-bedarfsgesteuert.md),
@@ -274,6 +278,12 @@ Die gröbsten Restgrenzen auf einen Blick:
   schließt nie), das serverseitige `hidden` am Ergebnis-Container bleibt;
   kein Pref-/UA-Hebel, Host-Unhide wäre nur Teilreparatur
   ([P39](docs/plans/p39-youtube-suchliste.md)).
+- **Wikipedia lässt den Kern hardcrashen** (Checkout `91b6a64324c`,
+  `0xc0000409`/FAST_FAIL 0x39 in `ntdll!RtlFreeHeap`, Thread *Script*, Frame
+  `script::dom::node::Node::insert`; auch mit `SERVO_JS=0`): heiße
+  Verdachts-Kandidaten `2780941c4bc` („use rooted_vec in Node::adopt,
+  Node::insert“, #51025) und `3ed1c03e9fe`; Bisect ohne Servo-Änderung ist
+  vermerkt ([P41](docs/plans/p41-wikipedia-crash-skript-thread.md)).
 - **CI** ([P9](docs/plans/p9-ci.md)) und **NuGet-Paket**
   ([P10](docs/plans/p10-steuerung-nuget.md)) sind als ⏸ zurückgestellt: Repo ist
   submodule-seitig selbstgenügsam; beide werden langfristig nicht bearbeitet
