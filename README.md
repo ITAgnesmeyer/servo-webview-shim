@@ -241,8 +241,10 @@ Die gröbsten Restgrenzen auf einen Blick:
   transportiert JSON statt strukturiertes Klonen, eigene UserSkripte wirken ab
   nächster Navigation ([P11](docs/plans/p11-javascript-auswerten.md),
   [P12](docs/plans/p12-message-kanal.md)); **Mini-DevTools** ohne
-  Konsolen-Historie, DOM nur als Snapshot
-  ([P13](docs/plans/p13-mini-devtools.md)).
+  Konsolen-Historie; DOM-Baum+CSS erst mit DevTools-Server als Panel-
+  Inspektor ([P38](docs/plans/p38-devtools-inspektor-in-der-app.md)) und dort
+  ohne Seiten-Highlight und ohne Live-Mutationen (beide kernseitigen
+   Abrufpfade bringen den DevTools-Server-Thread zu Panic — P38-Befunde) ([P13](docs/plans/p13-mini-devtools.md)).
 - **Skripte abschalten** (`ScriptsBlocked`, `SERVO_SCRIPTS_BLOCKED=1`, aus;
   `IsJavaScriptEnabled`, `SERVO_JS=0`, an) erfasst Netzlasten mit Ziel `script`,
   Host-Auswertungen und — ab der nächsten Ladung — die Shim-Brücken;

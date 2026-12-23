@@ -123,10 +123,27 @@ webView.DevToolsRequested += () => ServoDevTools.Toggle(webView);
   nicht — der Kanal ist ein reiner TCP-JSON-Strom ohne HTTP, deshalb
   antwortet er auf URL-Zugriff mit „MALFORMED_STATUS_LINE“. Ein harter
   Abbruch des DevTools-Clients überlebt der Shim (getestet).
+- **Inspektor im Panel selbst (P38):** hat der Host den DevTools-Server an
+  (`DevToolsServerEnabled`, also z. B. `SERVO_DEVTOOLS=1` im Beispiel), zeigt
+  das Mini-DevTools-Fenster einen zweiten Reiter „Inspektor“ (F2; F1 =
+  Konsole): einen echten DOM-Baum aus dem Walker-Actor (Lazy-Expand,
+  „ausgeblendet“-Marke) mit Eigenschaften, CSS-Regeln aus dem PageStyle-
+  Actor (eigene + geerbte) und innerHTML-Auszug rechts — die Bibliothek
+  spricht dafür selbst RDP über TCP (`ServoRdp`, intern, kein neuer ABI).
+  Ohne Server bleibt das Fenster ein reines Konsolen-Panel. Der Inspektor
+  verbindet sich gegen `localhost:DevToolsPort` **derselben** Instanz; ein
+  zweiter externer Client (Firefox) kann gleichzeitig stören, weil der
+  Kern pro Verbindung eigene Actor-Namen vergibt — nach „Neu verbinden“
+  gehört der Baum wieder diesem Panel.
 - **Grenzen:** Konsole beginnt erst mit dem Anhängen (der native Kanal läuft
   pro View dauernd, aber ohne Panel-Puffer davor),
-  kein Netzwerk-/CSS-Panel, DOM nur als String-Snapshot (kein
-  Knotenbaum-Inspect — DOM-Knoten/Funktionen bleiben P11-Platzhalter),
+  kein Netzwerk-/CSS-Panel, DOM ohne RDP-Verbindung nur als String-Snapshot
+  (kein Knotenbaum-Inspect — DOM-Knoten/Funktionen bleiben P11-Platzhalter),
+  im Inspektor keine Seite-Hervorhebung, keine Style-Bearbeitung und keine
+  Live-Attributsanzeige (der Highlighter-Actor des Kerns panic-t bei toter
+  Pipeline, und sein Mutations-Puffer überlebt Verbindungsende mit Bindungen
+  ins alte Dokument — der Abruf panic-t; Stiländerungen erreichen die
+  Darstellung nicht — P38-Befunde bzw. P31-Grenze),
   Einträge aus prozessfremden Frames können verloren gehen, und die Latenz
   beträgt ~ zwei Pump-Ticks. Das Panel teilt sich die Servo-Instanz mit dem
   Ziel (P8); ein hängendes Panel blockiert nicht das Ziel.

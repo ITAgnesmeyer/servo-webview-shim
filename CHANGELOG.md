@@ -6,7 +6,28 @@ der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
 
 ## 23.12.2026
 
-- **P31-Nachtrag — echte Firefox-DevTools an der Shim-View verifiziert (✅):**
+- **P38 - Echter DevTools-Inspektor im Mini-DevTools-Fenster (✅):** Die
+  Bibliothek spricht Servos RDP-Server jetzt selbst an (interner
+  Mini-Client `ServoRdp.cs`, TCP + `LEN:JSON`-Framing, kein neuer ABI): das
+  P13-Panel bekommt bei laufendem DevTools-Server (`SERVO_DEVTOOLS=1`) den
+  Reiter „Inspektor“ (F2) — DOM-Baum aus dem Walker-Actor (Lazy-Expand,
+  „ausgeblendet“-Marke), Eigenschaften + CSS-Regeln (eigene/geerbte) aus dem
+  PageStyle-Actor, innerHTML-Auszug; Tab-Zuordnung per Token-Sonde
+  (`window.__servoDtProbes`), „Neu aufbauen“ nach Navigation, „Neu
+  verbinden“ plus eine automatische Neuwahl bei abgerissener Verbindung.
+  Bewiesene Grenzen: `highlighter.show/.hide` wird **nicht** gerufen — der
+  Actor hebt kernseitig nichts hervor und panic-t bei toter Pipeline
+  (`highlighter.rs:141`), und der Mutations-Abruf (`getMutations`) bleibt
+  aus, weil die Warteschlange des Walkers Verbindungsende mit Bindungen ins
+  alte Dokument überlebt und deren Übersetzung den Server-Thread killt
+  (`actor.rs:370/382`); „Neu aufbauen“ geht deshalb über eine komplette
+  frische Connection, die Auswahl markiert nur das Panel selbst.
+  Style-Bearbeitung bleibt die P31-Grenze. UI-Smoke (UIAutomation,
+  maximiertes Panel): Baum, Expand, Auswahl (CSS inkl. Vererbungskette),
+  longString-innerHTML sowie Reload + Neubau + Expand + Auswahl panic-frei
+  im Log.
+  Details im P38-Dokument.
+- **P31-Nachtrag - echte Firefox-DevTools an der Shim-View verifiziert (✅):**
   Die P31-Einordnung „Protokoll ohne Client“ war zu pessimistisch: Servo-Buch +
   Live-Test (Firefox 162 per UIAutomation) zeigen den offiziellen Weg —
   `about:debugging#/setup` → Netzwerk-Adresse `localhost:7000` → Verbinden →
