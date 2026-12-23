@@ -279,11 +279,14 @@ Die gröbsten Restgrenzen auf einen Blick:
   kein Pref-/UA-Hebel, Host-Unhide wäre nur Teilreparatur
   ([P39](docs/plans/p39-youtube-suchliste.md)).
 - **Wikipedia lässt den Kern hardcrashen** (Checkout `91b6a64324c`,
-  `0xc0000409`/FAST_FAIL 0x39 in `ntdll!RtlFreeHeap`, Thread *Script*, Frame
-  `script::dom::node::Node::insert`; auch mit `SERVO_JS=0`): heiße
-  Verdachts-Kandidaten `2780941c4bc` („use rooted_vec in Node::adopt,
-  Node::insert“, #51025) und `3ed1c03e9fe`; Bisect ohne Servo-Änderung ist
-  vermerkt ([P41](docs/plans/p41-wikipedia-crash-skript-thread.md)).
+  `0xc0000409`/FAST_FAIL 0x39, Thread *Script*, Frame
+  `script::dom::node::Node::insert`): **hermetisch reproduziert** — Auslöser ist die
+  MediaWiki-Modul-Kaskade (centralNotice-Misch-Payload); weder einzelnes Modul
+  noch Menge, sondern ein Zeitfenster, in dem Modul-DOM-Arbeit mit
+  Parser-Insertions überlappt; kein Regressionsthema (Baseline crasht auch). Hebel:
+  `SERVO_SCRIPTS_BLOCKED=1` verhindert den Crash um den Preis fehlender
+  Skripte; sonst Grenze
+  ([P41](docs/plans/p41-wikipedia-crash-skript-thread.md)).
 - **surfman-Startwarnung** („GPU selection symbols“) ist Cosmetic: die
   Hersteller-Marken für die Hybridgrafik-Auswahl muss die **Haupt-EXE**
   exportieren (`declare_surfman!()`), und eine .NET-Exe kann das nicht — ohne

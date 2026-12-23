@@ -50,7 +50,7 @@ Legende: ⬜ geplant · 🟨 in Arbeit · ✅ fertig · ⛔ nicht umsetzbar (Beg
 | P38 | Echter DevTools-Inspektor in der App (RDP-Client im Panel) | ✅ | [p38-devtools-inspektor-in-der-app.md](plans/p38-devtools-inspektor-in-der-app.md) |
 | P39 | YouTube-Ergebnisliste: Grenze „SPA-Upgrade im Kern“ (Doku) | ✅ | [p39-youtube-suchliste.md](plans/p39-youtube-suchliste.md) |
 | P40 | Stop: laufende Fahrt abbrechen + Pinch-Zoom-Brücke (Hebel aus neuem Checkout) | ✅ | [p40-stop-und-pinch.md](plans/p40-stop-und-pinch.md) |
-| P41 | Wikipedia-Crash im Script-Thread (Upstream-Beobachtung, Checkout `91b6a64324c`) | ⬜ | [p41-wikipedia-crash-skript-thread.md](plans/p41-wikipedia-crash-skript-thread.md) |
+| P41 | Wikipedia-Crash im Script-Thread: hermetischer Repro (centralNotice-Kaskade), Timing-Fenster, Grenze dokumentiert | ✅ | [p41-wikipedia-crash-skript-thread.md](plans/p41-wikipedia-crash-skript-thread.md) |
 | P42 | surfman-Startwarnung: GPU-Auswahl-Symbole fehlen in der Host-EXE (Cosmetics, notiert) | ⬜ | [p42-surfman-gpu-symbole.md](plans/p42-surfman-gpu-symbole.md) |
 
 Historische Gesamt-Doku aller Abschnitte: [00-gesamt-doku.md](plans/00-gesamt-doku.md)

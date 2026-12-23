@@ -6,6 +6,29 @@ der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
 
 ## 23.12.2026
 
+- **P41 - Wikipedia-Crash: hermetischer Repro, Timing-Fenster als Mechanik,
+  Grenze dokumentiert (✅):** Der harte `0xc0000409`-Crash (FAST_FAIL 0x39,
+  Thread *Script*, Shadow-Stack-Verletzung beim Zurückkehren aus
+  `ntdll!RtlFreeHeap` heraus aus `script::dom::node::Node::insert`) ist ohne
+  Live-Zugriff reproduzierbar: Spiegel-HTML + echtes `startup.js`, dessen
+  Loader-Nachläufe über den umgeschriebenen `addSource`-Local-Verweis auf einen
+  lokalen Aufnahme-/Wiedergabe-Proxy laufen; der centralNotice-Misch-Payload
+  (~859 KB, 73 `mw.loader.impl`-Sektionen) als eine Serve-Datei genügt
+  (Crash nach 1,4–1,9 s, 3/3). Kein Regressionsthema: Baseline `1884f3b2cd8`
+  und Eltern-Rev `8582d8f4ab0` crashen ebenfalls (rooted_vec-Verdacht
+  entlastet); weder Größen- noch Inhaltsthema: Füllmaterial, leere
+  `impl()`-Registrierungen und 12× duplizierte Teilgruppen überleben, während
+  Weglassen *je einer* Gruppe und Duplieren *des Ganzen* entscheidet — es ist
+  ein Zeitfenster, in dem Modul-Kaskaden-DOM-Arbeit (Banner, `page.ready`,
+  toc/util, Skin) mit parser-seitigen `Node::insert`-Vorgängen überlappt;
+  ein fehlendes Einzelmodul verschiebt es nur (`centralNotice.display`-Stub
+  crasht weiter). Dump-Gegenprobe bestätigt identische Signatur wie beim
+  Live-Crash. Randbefunde: `SERVO_JS=0` blockt Page-JS **nicht** (nur
+  Host-Skripte, P32/P33 — Korrektur eines frühen Befunds); ohne Cache-Header
+  fetch Servo jede Ressource doppelt (spekulativ + Parser), was allein nicht
+  crasht; h2/TLS braucht es nicht. Linderung ist Shim-seitig vorhanden
+  (`SERVO_SCRIPTS_BLOCKED=1`), sonst dokumentierte Kern-Grenze.
+
 - **P40 - Stop Brücke + Pinch-Zoom Brücke aus neuem Checkout (✅):** Seit
   `WebView::stop()` öffentlich ist (#51027, Checkout `91b6a64324c`), bridgt
   der Shim `servo_webview_stop` (Abschluss meldet das bestehende
