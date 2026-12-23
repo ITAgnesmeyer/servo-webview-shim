@@ -122,6 +122,10 @@ Grenze** und kein Schalter.
   **ohne Merge** geschlossen.
 
 Fazit der Nachschau: ein frisches Checkout würde am YouTube-Befund nichts ändern;
-beim nächsten P27-Update wird trotzdem neu gemessen.
+beim nächsten P27-Update wird trotzdem neu gemessen. **Nachgemessen am 23.12.**
+gegen Stand `91b6a64324c` (45 Commits jünger als der alte Build-Stand, Shim neu
+gebaut): Kopfzeile, Chips-Leiste und „Filter“ erscheinen, die Ergebnisliste bleibt
+leer — Befund unverändert, wie die Pfad-Inspektion (keine Commits an Registry/MSE)
+es vorhersagte.
 
 Kurzpunkt in README „Bekannte Grenzen“: vorhanden.
