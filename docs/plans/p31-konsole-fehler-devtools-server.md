@@ -103,3 +103,20 @@ Live-Test mit Firefox 162 gegen die Beispiel-App hat ihn bestätigt.
   (`components/devtools/lib.rs:186`), änderbar nur über die Servo-Pref
   `devtools_server_listen_address` (Host:Port oder Port); zwei Shims
   gleichzeitig ⇒ der zweite meldet KernelError-Code 1 (Bind schlägt fehl).
+
+## Nachtrag 2 — Komfortschalter in der Bibliothek (23.12.2026)
+
+`ServoWebViewControl.DevToolsServerEnabled` (statisch, vor der ersten
+Control-Erzeugung setzen): fasst den Firefox-Weg auf eine Zeile pro Host-App
+zusammen — intern `SetPreference("devtools_server_enabled", …)` plus
+`DevToolsConnectionsAllowed`. Die Zeitgrenze ist upstreudgegeben: Servo
+startet den Server beim Kernel-Start, ein späteres Anschalten wirkt auf den
+Start nicht mehr (Ist-Zustand: `DevToolsPort` > 0). Wer einen abweisenden
+Server will, setzt nach dem Anschalten noch `DevToolsConnectionsAllowed =
+false` (zuletzt gesetzt gewinnt). Die Beispiel-App mappt `SERVO_DEVTOOLS=1`
+jetzt auf diesen Schalter statt die zwei Einzelschritte selbst zu machen.
+Kein neuer ABI-Export (wiederverwendet `servo_webview_set_pref` und die
+P31-Schalter), damit bleibt die Export-Tabelle in
+`docs/embedding/01-grundlagen-und-lebenszyklus.md` unverändert. Smoke-Test:
+Server-Bind über den Schalterpfad in der Beispiel-App bestätigt
+(„Binding devtools to 127.0.0.1:7000“).

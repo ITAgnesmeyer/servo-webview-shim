@@ -65,17 +65,14 @@ namespace ServoWebViewExample
             // zusaetzlich GIO_MODULE_DIR, siehe AddGStreamerToPath.
             ServoWebView.ServoWebViewControl.ZdfHlsFallbackEnabled =
                 Environment.GetEnvironmentVariable("SERVO_ZDF_HLS") == "1";
-            // P31: Anbindung des eingebauten DevTools-Servers — SERVO_DEVTOOLS=1
-            // setzt die Servo-Pref (noch vor der ersten View) und erlaubt
-            // externe Verbindungen; ein Firefox kann sich dann ueber
-            // about:debugging (Netzwerk-Speicherort) auf localhost:7000
-            // verbinden (Port-Default aus Servo, siehe docs/embedding/05).
+            // P31-Nachtrag: eingebauter DevTools-Server + Firefox-Anbindung ueber
+            // den Komfortschalter (setzt Servo-Pref vor der ersten View und
+            // erlaubt Verbindungen; Firefox haengt sich dann ueber
+            // about:debugging, Netzwerk-Adresse localhost:7000 — Port zeigt die
+            // Titel-Marke D:<port>, Details docs/embedding/05).
             // Zu im Default: der Server ist unauthentifiziert im Loop erreichbar.
-            if (Environment.GetEnvironmentVariable("SERVO_DEVTOOLS") == "1")
-            {
-                ServoWebView.ServoWebViewControl.SetPreference("devtools_server_enabled", true);
-                ServoWebView.ServoWebViewControl.DevToolsConnectionsAllowed = true;
-            }
+            ServoWebView.ServoWebViewControl.DevToolsServerEnabled =
+                Environment.GetEnvironmentVariable("SERVO_DEVTOOLS") == "1";
 
             // P17: weitere Servo-Prefs generisch ueber die Umgebungsvariable
             // SERVO_PREF, komma- oder semikolongetrennte name=value-Paare

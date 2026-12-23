@@ -102,9 +102,12 @@ webView.DevToolsRequested += () => ServoDevTools.Toggle(webView);
   `localhost:DevToolsPort` (Port: statische Property, aus der
   Kernel-Meldung gemerkt); der Host muss `DevToolsConnectionsAllowed` auf
   `true` setzen (Default `false` — der Server führt auf Verlangen beliebigen
-  JS-Code in allen Seiten aus). Die Beispiel-App bündelt beides im
-  Umgebungs­schalter `SERVO_DEVTOOLS=1` (zeigt den Port zusätzlich als
-  Titel-Marke `D:<port>`). Client-Seite: ein beliebiges Firefox ab ~143
+  JS-Code in allen Seiten aus). Beides zusammen per Komfortschalter:
+  `ServoWebViewControl.DevToolsServerEnabled = true` vor der ersten
+  Control-Erzeugung (setzt die Pref und erlaubt Verbindungen; für einen
+  abweisenden Server danach `DevToolsConnectionsAllowed` wieder auf `false`).
+  Die Beispiel-App mappt den Umgebungs­schalter `SERVO_DEVTOOLS=1` auf diesen
+  Schalter (zeigt den Port zusätzlich als Titel-Marke `D:<port>`). Client-Seite: ein beliebiges Firefox ab ~143
   öffnet `about:debugging#/setup`, legt unter „Netzwerk-Adresse“
   `localhost:7000` ab, verbindet (`Verbinden`) und öffnet pro Tab eine
   vollwertige Werkzeug-Box — ganz ohne CDP/Übersetzer, der RDP-Kanal ist

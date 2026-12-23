@@ -19,7 +19,10 @@ der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
   kein HTTP). Neu an der Beispiel-App: `SERVO_DEVTOOLS=1` (Pref
   `devtools_server_enabled` + `DevToolsConnectionsAllowed`) mit
   Titel-Marke `D:<port>`; sauber trennen und Firefox-hart killen überlebt der
-  Shim jeweils. Details im P31-Dokument.
+  Shim jeweils. Und als Bibliotheksschalter gefasst:
+  `ServoWebViewControl.DevToolsServerEnabled` (eine Zeile pro Host-App,
+  vor der ersten Control-Erzeugung; das Beispiel mappt `SERVO_DEVTOOLS=1`
+  darauf — Nachtrag 2 im P31-Dokument). Details im P31-Dokument.
 
 ## 22.12.2026
 

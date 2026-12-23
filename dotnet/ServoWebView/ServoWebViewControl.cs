@@ -264,6 +264,38 @@ namespace ServoWebView
             }
         }
 
+        private static bool _devToolsServerEnabled;
+
+        /// <summary>
+        /// Komfortschalter fuer den eingebauten DevTools-Server (P31-Nachtrag):
+        /// <c>true</c> setzt die Servo-Pref <c>devtools_server_enabled</c> und
+        /// erlaubt prozessweit externe Verbindungen — ein Firefox kann sich
+        /// danach ueber <c>about:debugging</c> (Netzwerk-Adresse) auf
+        /// <c>localhost:DevToolsPort</c> verbinden (Port-Default 7000, ueber die
+        /// Servo-Pref <c>devtools_server_listen_address</c> aenderbar). Wie alle
+        /// Pref-Schalter vor der ersten Control-Erzeugung zu setzen: Servo
+        /// startet den Server beim Kernel-Start, spaeter wirkt der Schalter auf
+        /// den Start nicht mehr (ob er wirklich lauscht, zeigt
+        /// <see cref="DevToolsPort"/> &gt; 0). Wer den Server abweisend starten
+        /// will, setzt danach <see cref="DevToolsConnectionsAllowed"/> wieder auf
+        /// <c>false</c> — zuletzt gesetzt gewinnt. Entspricht im Beispiel dem
+        /// Umgebungs­schalter <c>SERVO_DEVTOOLS=1</c>.
+        /// </summary>
+        public static bool DevToolsServerEnabled
+        {
+            get => _devToolsServerEnabled;
+            set
+            {
+                if (_devToolsServerEnabled == value)
+                {
+                    return;
+                }
+                _devToolsServerEnabled = value;
+                SetPreference("devtools_server_enabled", value);
+                DevToolsConnectionsAllowed = value;
+            }
+        }
+
         private static bool _devToolsConnectionsAllowed;
 
         /// <summary>
