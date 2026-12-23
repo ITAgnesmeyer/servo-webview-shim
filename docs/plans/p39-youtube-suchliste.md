@@ -55,6 +55,17 @@ abgelesen), jeweils in identischer Anker-Kette wie YouTube
 | 8 | Root-overflow | `html{height:100%;overflow-y:scroll}` (YouTube-Muster) | OK (640) |
 | 9 | hidden-Attribut | `el.hidden=true`→`false` in der Kette + `removeAttribute('hidden')` | kollabiert und expandiert korrekt (0→120) |
 
+## Abgrenzung: ZDF war derselbe Augenschein, aber ein anderer Fall
+
+Das frühere „90 % der Seite fehlen“ auf zdf.de ([P24](p24-aspect-ratio.md))
+war ein echtes CSS-Layout-Problem (`aspect-ratio` an nicht-ersetzten Boxen
+hinter `layout_css_aspect_ratio_enabled`, Pref-Hebel, gelöst). Hier lagert
+der Fall eine Ebene tiefer: Die Boxen sind bei intaktem Binding voll
+gelayoutet, es fehlt die Klassen-Maschinerie, die das `hidden` je
+abgenommen hätte — ein Pref-Hebel existiert dafür nicht. Die ZDF-**Videos**
+([P25](p25-videos-zdf-mse.md)/[P26](p26-zdf-hls-fallback.md)) sind ein
+dritter, unabhängiger Fall (fehlendes MediaSource im Kern).
+
 ## Weitere widerlegte Kandidaten
 
 - **UA-Sniffing**: mit `SERVO_PREF="user_agent=…Chrome/131…"` liefert
