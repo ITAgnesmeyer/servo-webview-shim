@@ -6181,7 +6181,7 @@ dependencies = [
 [[package]]
 name = "selectors"
 version = "0.44.0"
-source = "git+https://github.com/servo/stylo?rev=c8875e6aa6cd8b83afc1677fa6834c932b96d886#c8875e6aa6cd8b83afc1677fa6834c932b96d886"
+source = "git+https://github.com/servo/stylo?rev=231ee85f1069496d2f00133776692c2101f7fc7a#231ee85f1069496d2f00133776692c2101f7fc7a"
 dependencies = [
  "bitflags 2.13.2",
  "cssparser",
@@ -6385,8 +6385,6 @@ dependencies = [
  "surfman",
  "tokio",
  "url",
- "vedro-sql",
- "vedro-sqlite",
  "webrender",
  "webrender_api",
 ]
@@ -6503,7 +6501,7 @@ dependencies = [
  "serde_json",
  "servo-config-macro",
  "strum",
- "stylo_static_prefs",
+ "stylo_static_prefs 0.26.0 (git+https://github.com/servo/stylo?rev=231ee85f1069496d2f00133776692c2101f7fc7a)",
 ]
 
 [[package]]
@@ -7594,7 +7592,7 @@ dependencies = [
  "strum",
  "stylo",
  "stylo_atoms",
- "stylo_static_prefs",
+ "stylo_static_prefs 0.26.0 (git+https://github.com/servo/stylo?rev=231ee85f1069496d2f00133776692c2101f7fc7a)",
  "tendril",
  "web_atoms",
  "xml5ever",
@@ -7738,7 +7736,6 @@ dependencies = [
  "libc",
  "log",
  "malloc_size_of_derive",
- "parking_lot",
  "postcard",
  "rusqlite",
  "rustc-hash 2.1.4",
@@ -7756,7 +7753,6 @@ dependencies = [
  "url",
  "uuid",
  "vedro",
- "vedro-sql",
 ]
 
 [[package]]
@@ -7893,7 +7889,7 @@ dependencies = [
 [[package]]
 name = "servo_arc"
 version = "0.7.0"
-source = "git+https://github.com/servo/stylo?rev=c8875e6aa6cd8b83afc1677fa6834c932b96d886#c8875e6aa6cd8b83afc1677fa6834c932b96d886"
+source = "git+https://github.com/servo/stylo?rev=231ee85f1069496d2f00133776692c2101f7fc7a#231ee85f1069496d2f00133776692c2101f7fc7a"
 dependencies = [
  "serde",
  "stable_deref_trait",
@@ -7912,7 +7908,7 @@ dependencies = [
  "rustls",
  "rustls-native-certs",
  "servo",
- "stylo_static_prefs",
+ "stylo_static_prefs 0.26.0 (git+https://github.com/servo/stylo?rev=c8875e6aa6cd8b83afc1677fa6834c932b96d886)",
  "url",
  "webpki-roots",
 ]
@@ -8253,7 +8249,7 @@ dependencies = [
 [[package]]
 name = "stylo"
 version = "0.26.0"
-source = "git+https://github.com/servo/stylo?rev=c8875e6aa6cd8b83afc1677fa6834c932b96d886#c8875e6aa6cd8b83afc1677fa6834c932b96d886"
+source = "git+https://github.com/servo/stylo?rev=231ee85f1069496d2f00133776692c2101f7fc7a#231ee85f1069496d2f00133776692c2101f7fc7a"
 dependencies = [
  "app_units",
  "arrayvec",
@@ -8297,7 +8293,7 @@ dependencies = [
  "stylo_derive",
  "stylo_dom",
  "stylo_malloc_size_of",
- "stylo_static_prefs",
+ "stylo_static_prefs 0.26.0 (git+https://github.com/servo/stylo?rev=231ee85f1069496d2f00133776692c2101f7fc7a)",
  "stylo_traits",
  "thin-vec",
  "to_shmem",
@@ -8312,7 +8308,7 @@ dependencies = [
 [[package]]
 name = "stylo_atoms"
 version = "0.26.0"
-source = "git+https://github.com/servo/stylo?rev=c8875e6aa6cd8b83afc1677fa6834c932b96d886#c8875e6aa6cd8b83afc1677fa6834c932b96d886"
+source = "git+https://github.com/servo/stylo?rev=231ee85f1069496d2f00133776692c2101f7fc7a#231ee85f1069496d2f00133776692c2101f7fc7a"
 dependencies = [
  "string_cache",
  "string_cache_codegen",
@@ -8321,7 +8317,7 @@ dependencies = [
 [[package]]
 name = "stylo_derive"
 version = "0.26.0"
-source = "git+https://github.com/servo/stylo?rev=c8875e6aa6cd8b83afc1677fa6834c932b96d886#c8875e6aa6cd8b83afc1677fa6834c932b96d886"
+source = "git+https://github.com/servo/stylo?rev=231ee85f1069496d2f00133776692c2101f7fc7a#231ee85f1069496d2f00133776692c2101f7fc7a"
 dependencies = [
  "darling 0.20.11",
  "proc-macro2",
@@ -8333,7 +8329,7 @@ dependencies = [
 [[package]]
 name = "stylo_dom"
 version = "0.26.0"
-source = "git+https://github.com/servo/stylo?rev=c8875e6aa6cd8b83afc1677fa6834c932b96d886#c8875e6aa6cd8b83afc1677fa6834c932b96d886"
+source = "git+https://github.com/servo/stylo?rev=231ee85f1069496d2f00133776692c2101f7fc7a#231ee85f1069496d2f00133776692c2101f7fc7a"
 dependencies = [
  "bitflags 2.13.2",
  "stylo_malloc_size_of",
@@ -8342,7 +8338,7 @@ dependencies = [
 [[package]]
 name = "stylo_malloc_size_of"
 version = "0.26.0"
-source = "git+https://github.com/servo/stylo?rev=c8875e6aa6cd8b83afc1677fa6834c932b96d886#c8875e6aa6cd8b83afc1677fa6834c932b96d886"
+source = "git+https://github.com/servo/stylo?rev=231ee85f1069496d2f00133776692c2101f7fc7a#231ee85f1069496d2f00133776692c2101f7fc7a"
 dependencies = [
  "app_units",
  "cssparser",
@@ -8361,6 +8357,14 @@ dependencies = [
 [[package]]
 name = "stylo_static_prefs"
 version = "0.26.0"
+source = "git+https://github.com/servo/stylo?rev=231ee85f1069496d2f00133776692c2101f7fc7a#231ee85f1069496d2f00133776692c2101f7fc7a"
+dependencies = [
+ "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
+name = "stylo_static_prefs"
+version = "0.26.0"
 source = "git+https://github.com/servo/stylo?rev=c8875e6aa6cd8b83afc1677fa6834c932b96d886#c8875e6aa6cd8b83afc1677fa6834c932b96d886"
 dependencies = [
  "toml 1.2.3+spec-1.1.0",
@@ -8369,7 +8373,7 @@ dependencies = [
 [[package]]
 name = "stylo_traits"
 version = "0.26.0"
-source = "git+https://github.com/servo/stylo?rev=c8875e6aa6cd8b83afc1677fa6834c932b96d886#c8875e6aa6cd8b83afc1677fa6834c932b96d886"
+source = "git+https://github.com/servo/stylo?rev=231ee85f1069496d2f00133776692c2101f7fc7a#231ee85f1069496d2f00133776692c2101f7fc7a"
 dependencies = [
  "app_units",
  "bitflags 2.13.2",
@@ -8724,7 +8728,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 [[package]]
 name = "to_shmem"
 version = "0.9.0"
-source = "git+https://github.com/servo/stylo?rev=c8875e6aa6cd8b83afc1677fa6834c932b96d886#c8875e6aa6cd8b83afc1677fa6834c932b96d886"
+source = "git+https://github.com/servo/stylo?rev=231ee85f1069496d2f00133776692c2101f7fc7a#231ee85f1069496d2f00133776692c2101f7fc7a"
 dependencies = [
  "cssparser",
  "hashbrown 0.17.2",
@@ -8738,7 +8742,7 @@ dependencies = [
 [[package]]
 name = "to_shmem_derive"
 version = "0.3.0"
-source = "git+https://github.com/servo/stylo?rev=c8875e6aa6cd8b83afc1677fa6834c932b96d886#c8875e6aa6cd8b83afc1677fa6834c932b96d886"
+source = "git+https://github.com/servo/stylo?rev=231ee85f1069496d2f00133776692c2101f7fc7a#231ee85f1069496d2f00133776692c2101f7fc7a"
 dependencies = [
  "darling 0.20.11",
  "proc-macro2",
@@ -9244,18 +9248,6 @@ dependencies = [
  "rusqlite",
  "uuid",
  "vedro-types",
-]
-
-[[package]]
-name = "vedro-sql"
-version = "0.9.0"
-
-[[package]]
-name = "vedro-sqlite"
-version = "0.9.0"
-dependencies = [
- "rusqlite",
- "vedro-sql",
 ]
 
 [[package]]
