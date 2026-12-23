@@ -136,15 +136,29 @@ namespace ServoWebViewExample
             _webView.Focus();
         }
 
-        /// <summary>F2 oeffnet den Prefs-Dialog (P28-Nachtrag). ProcessCmdKey
-        /// greift auch, wenn der Fokus in der View liegt — die Taste erreicht
-        /// die Seite dann nicht.</summary>
+        /// <summary>F2 oeffnet den Prefs-Dialog (P28-Nachtrag), F3 bricht eine
+        /// laufende Fahrt ab und F4 / Umschalt+F4 geben eine Pinch-Zoom-Stufe
+        /// (P40; Gesten-Erkennung waere Host-Aufgabe — die Tasten machen den
+        /// Hebel ohne Touchscreen messbar). ProcessCmdKey greift auch, wenn
+        /// der Fokus in der View liegt — die Tasten erreichen die Seite dann
+        /// nicht.</summary>
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             if (keyData == Keys.F2)
             {
                 using var dlg = new PrefsForm();
                 dlg.ShowDialog(this);
+                return true;
+            }
+            if (keyData == Keys.F3)
+            {
+                _webView.Stop();
+                return true;
+            }
+            if (keyData is Keys.F4 or (Keys.F4 | Keys.Shift))
+            {
+                bool raus = (keyData & Keys.Shift) != 0;
+                _webView.AdjustPinchZoom(raus ? 1f / 1.1f : 1.1f);
                 return true;
             }
             return base.ProcessCmdKey(ref msg, keyData);

@@ -965,11 +965,17 @@ namespace ServoWebView
         public bool GoForward() => IsReady && NativeServo.servo_webview_go_forward(_webView) == 0;
 
         /// <summary>
-        /// Die aktuelle Seite neu laden (wie F5). Ein Abbrechen des laufenden
-        /// Ladens bietet der Kern nicht an (Grenze, nur seitean via
-        /// <c>window.stop()</c>).
+        /// Die aktuelle Seite neu laden (wie F5).
         /// </summary>
         public bool Reload() => IsReady && NativeServo.servo_webview_reload(_webView) == 0;
+
+        /// <summary>
+        /// Bricht eine laufende Fahrt ab (Gegenstueck zum seiteanen
+        /// <c>window.stop()</c>; P40). Der Abschluss meldet sich ueber
+        /// <see cref="PageInfoChanged"/> mit Ladestatus 3 (Stopped).
+        /// Rueckgabe false = WebView nicht bereit oder Fehler.
+        /// </summary>
+        public bool Stop() => IsReady && NativeServo.servo_webview_stop(_webView) == 0;
 
         // -------------------------------------------------------------------
         // Lifecycle (handle-fest: uebersteht Handle-Neuerzeugung durch WinForms)
@@ -2688,6 +2694,21 @@ namespace ServoWebView
 
         /// <summary>Zurueck auf 100 %.</summary>
         public void ZoomReset() => ApplyZoom(0);
+
+        /// <summary>Aktueller Pinch-Zoom-Faktor (1.0 = keine Geste; P40), 0 = nicht bereit.</summary>
+        public float PinchZoom => IsReady ? Math.Max(0f, NativeServo.servo_webview_pinch_zoom(_webView)) : 0f;
+
+        /// <summary>
+        /// Wendet eine Pinch-Zoom-Stufe an (z. B. 1.1f rein, 1.0f/1.1f raus);
+        /// Kern klemmt auf 1.0..10.0. Mittelpunkt = Client-Koordinate (Konvention
+        /// wie bei der Maus); ohne Angabe die Viewport-Mitte. Die Geste selbst
+        /// (Touch/Trackpad) erkennt der Host — hier liegt nur der Hebel (P40).
+        /// </summary>
+        public bool AdjustPinchZoom(float factor) => AdjustPinchZoom(factor, new Point(ClientSize.Width / 2, ClientSize.Height / 2));
+
+        /// <summary>Siehe <see cref="AdjustPinchZoom(float)"/> mit frei waehlbarem Mittelpunkt.</summary>
+        public bool AdjustPinchZoom(float factor, Point center) =>
+            IsReady && NativeServo.servo_webview_adjust_pinch_zoom(_webView, factor, center.X, center.Y) == 0;
 
         /// <summary>Reicht Tasten an die Seite; Strg +/-/0 sind als Zoom belegt und werden nicht durchgereicht.</summary>
         protected override void OnKeyDown(KeyEventArgs e)

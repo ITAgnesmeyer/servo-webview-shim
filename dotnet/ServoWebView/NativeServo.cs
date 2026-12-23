@@ -311,6 +311,18 @@ namespace ServoWebView
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern float servo_webview_set_zoom(IntPtr handle, float scale);
 
+        // --- Pinch-Zoom (P40; Gesten-Erkennung bleibt beim Host) ---
+        /// <summary>Aktueller Pinch-Zoom (1.0 = keine Stufe); &lt;0 = Fehler.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern float servo_webview_pinch_zoom(IntPtr handle);
+
+        /// <summary>
+        /// Pinch-Zoom-Stufe (Faktor) um einen Punkt in PHYSIKALISCHEN Pixeln;
+        /// Kern klemmt auf 1.0..10.0. 0 = ok, &lt;0 = Fehler.
+        /// </summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_adjust_pinch_zoom(IntPtr handle, float delta, float x, float y);
+
         // --- Kontextmenue (Rechtsklick) ---
         /// <summary>Mirror von <c>ServoContextMenuItem</c> (rust/src/lib.rs, #[repr(C)]).</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -425,6 +437,10 @@ namespace ServoWebView
         /// <summary>Aktuelle Seite neu laden; 0 = ok, &lt;0 = Fehler.</summary>
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern int servo_webview_reload(IntPtr handle);
+
+        /// <summary>Laufende Fahrt abbrechen (Kern-API stop); 0 = ok, &lt;0 = Fehler.</summary>
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int servo_webview_stop(IntPtr handle);
 
         /// <summary>
         /// Wird aus dem Pump-Aufruf (UI-Thread) heraus aufgerufen; meldet die

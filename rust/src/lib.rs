@@ -5463,6 +5463,48 @@ pub extern "C" fn servo_webview_set_zoom(handle: *mut ServoWebView, scale: f32) 
 }
 
 // ---------------------------------------------------------------------------
+// Pinch-Zoom (P40; Gesten-Erkennung bleibt beim Host)
+// ---------------------------------------------------------------------------
+
+/// Liest den aktuellen Pinch-Zoom (1.0 = keine Gesten-Zoomstufe). Rueckgabe:
+/// >0 Faktor (Kern klemmt auf 1.0..10.0), <0 = Fehler.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_pinch_zoom(handle: *mut ServoWebView) -> f32 {
+    if handle.is_null() {
+        return -1.0;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.webview.pinch_zoom()
+    }));
+    result.unwrap_or(-3.0)
+}
+
+/// Wendet eine Pinch-Zoom-Stufe (Faktor, z. B. 1.1 rein / 0.9 raus) um einen
+/// Mittelpunkt an; x/y in Client-Pixeln wie bei den Maus-Meldungen. Der Kern
+/// klemmt das Ergebnis auf 1.0..10.0. Rueckgabe: 0 = ok, <0 = Fehler.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_adjust_pinch_zoom(
+    handle: *mut ServoWebView,
+    delta: f32,
+    x: f32,
+    y: f32,
+) -> i32 {
+    if handle.is_null() || !delta.is_finite() || delta <= 0.0 || !x.is_finite() || !y.is_finite() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        let obj = &*handle;
+        obj.webview
+            .adjust_pinch_zoom(delta, DevicePoint::new(x, y));
+    }));
+    if result.is_err() {
+        return -3;
+    }
+    0
+}
+
+// ---------------------------------------------------------------------------
 // Status-Text (Link-Hover)
 // ---------------------------------------------------------------------------
 
@@ -5674,9 +5716,10 @@ pub extern "C" fn servo_webview_go_forward(handle: *mut ServoWebView) -> i32 {
     result.unwrap_or(-3)
 }
 
-/// Die aktuelle Seite neu laden (wie F5; Zaehlt als Geschichts-Fahrt).
-/// Rueckgabe: 0 = ok, <0 = Fehler. Ein Abbrechen des laufenden Ladens bietet
-/// der Kern nicht an (nur seitean via `window.stop()`).
+/// Die aktuelle Seite neu laden (wie F5; zaehlt als Geschichts-Fahrt).
+/// Rueckgabe: 0 = ok, <0 = Fehler. Ein laufendes Laden laesst sich seither
+/// mit `servo_webview_stop` abbrechen (P40; Kern-API `WebView::stop` seit
+/// servo/servo#51027).
 #[unsafe(no_mangle)]
 pub extern "C" fn servo_webview_reload(handle: *mut ServoWebView) -> i32 {
     if handle.is_null() {
@@ -5684,6 +5727,25 @@ pub extern "C" fn servo_webview_reload(handle: *mut ServoWebView) -> i32 {
     }
     let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
         (*handle).webview.reload();
+    }));
+    if result.is_err() {
+        return -3;
+    }
+    0
+}
+
+/// Bricht eine laufende Fahrt ab (spec-konformes Load-Stopping im Kern;
+/// Gegenstueck zum seiteanen `window.stop()`). Rueckgabe: 0 = ok, <0 =
+/// Fehler. Das Ergebnis meldet der Kern ueber das normale
+/// Ladestatus-Ereignis (`Stopped`, Wert 3; P1-Bruecke); gegen eine bereits
+/// abgeschlossene Fahrt ist der Aufruf gefahrlos wirkungslos.
+#[unsafe(no_mangle)]
+pub extern "C" fn servo_webview_stop(handle: *mut ServoWebView) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+        (*handle).webview.stop();
     }));
     if result.is_err() {
         return -3;
