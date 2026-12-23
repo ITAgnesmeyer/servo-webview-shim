@@ -267,6 +267,11 @@ Die gröbsten Restgrenzen auf einen Blick:
   Feldnamens-Kenntnis; im Beispiel öffnet F2 einen interaktiven Dialog dazu
   (Ansehen, Filtern, Setzen); die Stylo-Schalter bleiben außerhalb (P16/P20;
   [P28](docs/plans/p28-pref-aufzaehlung.md)).
+- **YouTube: Ergebnisliste leer** – nicht Layout, sondern Kern-JS: die
+  SPA-Elemente behalten ihre Stub-Klasse (Lazy-Upgrade der Polymer-Klassen
+  schließt nie), das serverseitige `hidden` am Ergebnis-Container bleibt;
+  kein Pref-/UA-Hebel, Host-Unhide wäre nur Teilreparatur
+  ([P39](docs/plans/p39-youtube-suchliste.md)).
 - **CI** ([P9](docs/plans/p9-ci.md)) und **NuGet-Paket**
   ([P10](docs/plans/p10-steuerung-nuget.md)) sind als ⏸ zurückgestellt: Repo ist
   submodule-seitig selbstgenügsam; beide werden langfristig nicht bearbeitet

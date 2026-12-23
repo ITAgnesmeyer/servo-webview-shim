@@ -6,6 +6,21 @@ der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
 
 ## 23.12.2026
 
+- **P39 - YouTube: Ergebnisliste leer, als Kern-Grenze eingegrenzt (✅):**
+  Ursache ist nicht das Layout, sondern die Script-Maschinerie: Servo hält
+  alle `ytd-*`-Elemente auf ihrer Stub-Klasse (`w‹HTMLElement`), damit
+  friert die `hidden$`-Bindung ein und das serverseitige `hidden` am
+  Ergebnis-Container bleibt trotz liegender Daten stehen — die Liste
+  verschwindet. Gegenproben: 13 lokale Sonden-Serien (A–Z: Flex/Float,
+  Custom-Element-Upgrades, Shadow/slot, `display:contents`,
+  `content-visibility`, Root-Höhen, Viewport-Meta, `html{overflow-y:scroll}`,
+  `hidden`-Attribut) lassen nichts kollabieren; `hidden` manuell entfernt
+  layourt die ganze Kette einwandfrei (Renderer 242 px, Trefferliste
+  klickbar); Chrome-UA per `SERVO_PREF` ändert nichts am Befund. Bewusste
+  Grenze (Fall 3): kein Kern-Hebel, Host-Unhide wäre nur Teilreparatur bei
+  sonst toter SPA. Randbefund: `SERVO_PREF` trennt an `,` **und** `;` —
+  Werte (z. B. User-Agent) dürfen keines von beiden enthalten. Details im
+  P39-Dokument.
 - **P38 - Echter DevTools-Inspektor im Mini-DevTools-Fenster (✅):** Die
   Bibliothek spricht Servos RDP-Server jetzt selbst an (interner
   Mini-Client `ServoRdp.cs`, TCP + `LEN:JSON`-Framing, kein neuer ABI): das

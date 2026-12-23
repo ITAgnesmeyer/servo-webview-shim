@@ -48,5 +48,6 @@ Legende: ⬜ geplant · 🟨 in Arbeit · ✅ fertig · ⛔ nicht umsetzbar (Beg
 | P36 | Profil-/TLS-Ergänzungen: cache_directory, certificate_path, host_file | ✅ | [p36-profil-und-tls-ergaenzungen.md](plans/p36-profil-und-tls-ergaenzungen.md) |
 | P37 | Grenzen nachziehen: „Bekannte Grenzen“ gegen Kern, rustdoc und Upstream-Issues | ✅ | [p37-grenzen-nachziehen.md](plans/p37-grenzen-nachziehen.md) |
 | P38 | Echter DevTools-Inspektor in der App (RDP-Client im Panel) | ✅ | [p38-devtools-inspektor-in-der-app.md](plans/p38-devtools-inspektor-in-der-app.md) |
+| P39 | YouTube-Ergebnisliste: Grenze „SPA-Upgrade im Kern“ (Doku) | ✅ | [p39-youtube-suchliste.md](plans/p39-youtube-suchliste.md) |
 
 Historische Gesamt-Doku aller Abschnitte: [00-gesamt-doku.md](plans/00-gesamt-doku.md)
