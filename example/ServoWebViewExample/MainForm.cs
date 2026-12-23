@@ -187,7 +187,7 @@ namespace ServoWebViewExample
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern bool DestroyIcon(IntPtr handle);
 
-        /// <summary>Titel-Show: Hover-URL vor Seitentitel vor Basis-Titel; N:&lt;n&gt; = verworfene Fenster-Anfragen, M:... = letzte Message-Kanal-Antwort, I:&lt;n&gt; = Favicon-Meldungen (P34), V:&lt;bz&gt; = Verlauf-Button-Zustaende, L:&lt;n&gt;/X:&lt;n&gt; = Navigations-Anfragen/abgewehrte Fahrten (P30).</summary>
+        /// <summary>Titel-Show: Hover-URL vor Seitentitel vor Basis-Titel; N:&lt;n&gt; = verworfene Fenster-Anfragen, M:... = letzte Message-Kanal-Antwort, I:&lt;n&gt; = Favicon-Meldungen (P34), V:&lt;bz&gt; = Verlauf-Button-Zustaende, L:&lt;n&gt;/X:&lt;n&gt; = Navigations-Anfragen/abgewehrte Fahrten (P30), D:&lt;port&gt; = laufender DevTools-Server (P31).</summary>
         private void RefreshTitle()
         {
             string marker = (_newWindowCount > 0 ? $"N:{_newWindowCount} " : "")
@@ -197,7 +197,9 @@ namespace ServoWebViewExample
                     ? $"V:{(_webView.CanGoBack ? "1" : "0")}{(_webView.CanGoForward ? "1" : "0")} "
                         + $"L:{_navRequestCount} "
                     : "")
-                + (_navBlockedCount > 0 ? $"X:{_navBlockedCount} " : "");
+                + (_navBlockedCount > 0 ? $"X:{_navBlockedCount} " : "")
+                + (ServoWebViewControl.DevToolsPort > 0
+                    ? $"D:{ServoWebViewControl.DevToolsPort} " : ""); // DevTools-Server lauscht (P31)
             Text = _hoverUrl is not null ? $"{_baseTitle} - {marker}{_hoverUrl}"
                 : _pageTitle is not null ? $"{_baseTitle} - {marker}{_pageTitle}"
                 : $"{_baseTitle}{(marker.Length > 0 ? " - " + marker.TrimEnd() : "")}";

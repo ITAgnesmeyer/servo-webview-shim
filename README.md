@@ -126,6 +126,7 @@ Prozess (geteilte Servo-Instanz).
 | `SERVO_ROOT` | Pfad zum Servo-Checkout (Build **und** Beispiel-App). Ohne sie gilt: `servo` eine Ebene über diesem Repo, dann Submodule `external/servo`. |
 | `SERVO_SHIM_DLL` | Direkter Pfad zur fertigen DLL (überschreibt `lib\` und `SERVO_ROOT` im Build). |
 | `SERVO_EXAMPLE_URL` | Startseite der Beispiel-App. |
+| `SERVO_DEVTOOLS` | an der Beispiel-App (aus): startet Servos eingebauten DevTools-Server (Port 7000, Marke `D:<port>` im Titel) und erlaubt Firefox-DevTools über `about:debugging` → Netzwerk-Adresse → `localhost:7000` → Verbinden → Untersuchen ([P31](docs/plans/p31-konsole-fehler-devtools-server.md), [Einbettung 05](docs/embedding/05-javascript-und-inspektion.md)). |
 | `RUST_LOG` | Logstufe von Servo/Shim (`error`, `warn`, `info`); Ausgabe auf `stderr`. |
 | Feature `media-gstreamer` | an (Default): Video/Audio über GStreamer, benötigt das SDK aus dem Servo-Checkout. `.\build.ps1 -NoGStreamer` baut ohne. |
 

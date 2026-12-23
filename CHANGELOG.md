@@ -4,6 +4,23 @@ Die Wechselhistorie des Shims, je Plan gruppiert (Einzelheiten, Befunde und
 Nachsteuerungen in den Plan-Dokumenten unter [`docs/plans/`](docs/plans/));
 der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
 
+## 23.12.2026
+
+- **P31-Nachtrag — echte Firefox-DevTools an der Shim-View verifiziert (✅):**
+  Die P31-Einordnung „Protokoll ohne Client“ war zu pessimistisch: Servo-Buch +
+  Live-Test (Firefox 162 per UIAutomation) zeigen den offiziellen Weg —
+  `about:debugging#/setup` → Netzwerk-Adresse `localhost:7000` → Verbinden →
+  Untersuchen. Der Shim erscheint dort als Laufzeit „Servo (0.9.0)“;
+  Inspektor (DOM-Baum, Style, Boxmodell) und Console (JS-Auswertung im
+  Seitenkontext, `console.*`-Roundtrip, Remote-Navigation) funktionierten an
+  `example.com`. Grenzen notiert: Inspektor-Style-Änderungen erreichen die
+  Darstellung nicht, Debugger/Netzwerk je nach Servo-Stand unvollständig,
+  `localhost:7000` als Browser-URL geht nicht (RDP = reiner TCP-JSON-Strom,
+  kein HTTP). Neu an der Beispiel-App: `SERVO_DEVTOOLS=1` (Pref
+  `devtools_server_enabled` + `DevToolsConnectionsAllowed`) mit
+  Titel-Marke `D:<port>`; sauber trennen und Firefox-hart killen überlebt der
+  Shim jeweils. Details im P31-Dokument.
+
 ## 22.12.2026
 
 - **P31 — Konsole nativ, Kernel-Fehler, DevTools-Server-Anbindung (✅):**

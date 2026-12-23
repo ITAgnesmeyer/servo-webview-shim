@@ -93,15 +93,33 @@ webView.DevToolsRequested += () => ServoDevTools.Toggle(webView);
   unverändert) und die Log-Umschläge; Reload ist eine Evaluation von
   `location.reload()`. Vor der `ready`-Meldung puffert das Panel bis zu 200
   Einträge. Schließt das Ziel (close/crash), zeigt das Panel einen Hinweis.
-- **Alternative — eingebauter DevTools-Server (P31):** libservo kann seinen
-  DevTools-Server starten (Pref `devtools_server_enabled` vor der ersten
-  View-Erzeugung, Cargo-Feature `devtools` der DLL — im Release-Bau an). Er
-  lauscht dann auf `localhost:DevToolsPort` (Port: statische Property, aus der
-  Kernel-Meldung gemerkt); externe Firefox-DevTools verbinden sich, wenn der
-  Host `DevToolsConnectionsAllowed` auf `true` gesetzt hat (Default `false` —
-  der Server führt auf Verlangen beliebigen JS-Code in allen Seiten aus).
-  Der Shim beantwortet damit nur die Verbindungsanfrage; Übersetzer oder
-  Frontend bringt er nicht mit.
+- **Alternative — echte Firefox-DevTools am eingebauten DevTools-Server
+  (P31, live verifiziert):** libservo kann seinen DevTools-Server starten
+  (Pref `devtools_server_enabled` vor der ersten View-Erzeugung,
+  Cargo-Feature `devtools` der DLL — im Release-Bau an; Port-Default
+  `127.0.0.1:7000`, änderbar nur über die Servo-Pref
+  `devtools_server_listen_address`). Er lauscht dann auf
+  `localhost:DevToolsPort` (Port: statische Property, aus der
+  Kernel-Meldung gemerkt); der Host muss `DevToolsConnectionsAllowed` auf
+  `true` setzen (Default `false` — der Server führt auf Verlangen beliebigen
+  JS-Code in allen Seiten aus). Die Beispiel-App bündelt beides im
+  Umgebungs­schalter `SERVO_DEVTOOLS=1` (zeigt den Port zusätzlich als
+  Titel-Marke `D:<port>`). Client-Seite: ein beliebiges Firefox ab ~143
+  öffnet `about:debugging#/setup`, legt unter „Netzwerk-Adresse“
+  `localhost:7000` ab, verbindet (`Verbinden`) und öffnet pro Tab eine
+  vollwertige Werkzeug-Box — ganz ohne CDP/Übersetzer, der RDP-Kanal ist
+  Servo-eigen. Getestet mit Firefox 162 an `example.com`: **Inspektor**
+  (DOM-Baum, Style-Regeln, Boxmodell), **Console** (JS-Auswertung im
+  Seitenkontext, `console.*`-Meldungen, Navigation über die
+  Werkzeug-Adressleiste) und die Laufzeit-Ansicht (Titel „Servo …“,
+  Reload/Zurück) funktionieren. Grenzen: Style-Änderungen aus dem
+  Inspektor heraus erreichen die Darstellung nicht verlässlich
+  (Änderungen bleiben im Frontend), Debugger/Netzwerk sind je nach
+  Servo-Stand unvollständig (book.servo.org führt nur Inspektor+Console
+  als stabil), und `localhost:7000` im normalen Browser-Tab funktioniert
+  nicht — der Kanal ist ein reiner TCP-JSON-Strom ohne HTTP, deshalb
+  antwortet er auf URL-Zugriff mit „MALFORMED_STATUS_LINE“. Ein harter
+  Abbruch des DevTools-Clients überlebt der Shim (getestet).
 - **Grenzen:** Konsole beginnt erst mit dem Anhängen (der native Kanal läuft
   pro View dauernd, aber ohne Panel-Puffer davor),
   kein Netzwerk-/CSS-Panel, DOM nur als String-Snapshot (kein

@@ -62,3 +62,44 @@
   Grenze: Kernel-Fehler ohne View-Bezug (vor dem ersten View,
   Backend-Verlust) erreichen kein Control-Event; dafür meldet der
   prozessweite Callback.
+
+## Nachtrag — Firefox-DevTools live verifiziert (23.12.2026)
+
+Die Einordnung „verwaistes Protokoll ohne Client“ nach P31 war zu pessimistisch:
+das Servo-Buch (book.servo.org/contributing/devtools.html, Log-Beispiel von
+11/2025) beschreibt den offiziellen Weg über `about:debugging`, und ein
+Live-Test mit Firefox 162 gegen die Beispiel-App hat ihn bestätigt.
+
+- **Kanal-Vorarbeit (Node-Einmalharness, nicht im Repo):** Der RDP-Transport
+  ist ein `ByteLänge:JSON`-Strom ohne HTTP über TCP — deshalb zeigt
+  `http://localhost:7000` im Browser nur „MALFORMED_STATUS LINE“-artige Fehler,
+  was die Irritation erklärte. Handshake verifiziert: `root` form →
+  `connect(forwardedTypes)` → `listTabs` → `getWatcher` →
+  `watchResources(['console-message','error-message'])` → `getTarget` →
+  `evaluateJS` an `frame.consoleActor`; Meldungen kommen als
+  `resources-available-array` zurück (`array` = Paare Typ→Ressourcen,
+  `GetWatcherReply` ist serde-flatten, also `{actor,traits}` oben).
+- **Beispiel-Schalter:** `SERVO_DEVTOOLS=1` in der Beispiel-App setzt die Pref
+  `devtools_server_enabled` vor der ersten View und
+  `DevToolsConnectionsAllowed = true`; gelauschte Port erscheint als
+  Titel-Marke `D:<port>` (Hauptfenster-Titel, neben `M:`/`V:`/`L:`).
+- **Firefox-Weg (getestet, UIAutomation):** `about:debugging#/setup` →
+  Netzwerk-Adresse `localhost:7000` → Hinzufügen → Verbinden (Gerät erscheint
+  als „Servo (0.9.0)“) → bei einem Tab „Untersuchen“. Funktionierten:
+  DOM-Baum + Style-Regeln + Boxmodell im Inspektor; Console mit
+  JS-Auswertung im Seitenkontext (`document.title`, `location.href`-Navigation
+  erreichte die Shim-View tatsächlich) und `console.log`-Roundtrip;
+  Remote-Navigation/Reload über die Werkzeugleiste.
+- **Grenzen (beobachtet):** Visuelle Style-Änderungen aus dem Inspektor
+  heraus (z. B. Hintergrundfarbe) erreichten die gerenderte Seite nicht;
+  Debugger/Netzwerk/Anwendung waren nach Servo-Buch-Stand unvollständig
+  (nur Inspektor+Console führen als stabil); das Toolbo­x-Fenster kann nach
+  Trennen+sofortigem Neuerbinden in ein „Web Extension Fallback Document“
+  rutschen — Fenster schließen, Geräteaktualisierung, erneut untersuchen hilft.
+- **Stabilität:** sauberes „Trennen“ und harter Kill des
+  Firefox-Prozesses bei offener Verbindung überlebte der Shim jeweils
+  (Port bleibt lauschen, kein Absturz, keine KernelError-Meldung).
+- **Bestätigte Port-Realität:** Bind hart auf `127.0.0.1:7000`
+  (`components/devtools/lib.rs:186`), änderbar nur über die Servo-Pref
+  `devtools_server_listen_address` (Host:Port oder Port); zwei Shims
+  gleichzeitig ⇒ der zweite meldet KernelError-Code 1 (Bind schlägt fehl).
