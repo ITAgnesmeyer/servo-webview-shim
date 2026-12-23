@@ -106,4 +106,22 @@ weiterhin fehlen, weil die Element-Klassen selbst nicht leben. Das wäre
 eine irrelevende Teilreparatur; deshalb bewusst **Fall 3: dokumentierte
 Grenze** und kein Schalter.
 
+## Upstream-Tracking (Nachschau 23.12.2026)
+
+- **Custom-Element-Maschinerie (dieser Befund):** kein offenes Upstream-Issue
+  dazu; im Dezember berührten nur [#50427](https://github.com/servo/servo/pull/50427)
+  (Name-Validierung) und [#50893](https://github.com/servo/servo/pull/50893)
+  (`[CEReactions]` nur am Attribut-Setter, 16.12.) die Registry-Pfade —
+  beides nebensächlich und gegen unseren Checkout-Stand (21.12.) schon enthalten.
+- **Videowiedergabe:** MSE bleibt offen ([#22416](https://github.com/servo/servo/issues/22416),
+  betreut, Roadmap-Label); letzte Aktivität war das Schließen des Unter-Issues
+  #40749 als „not planned“ (2.12.). Der offene Issue
+  [#49396](https://github.com/servo/servo/issues/49396) („Youtube content works
+  intermittently“, jdm, 29.10.) sollte u. a. durch [#47611](https://github.com/servo/servo/pull/47611)
+  (GStreamer-Registry-Rescan) adressiert werden — der PR wurde am 2.12.
+  **ohne Merge** geschlossen.
+
+Fazit der Nachschau: ein frisches Checkout würde am YouTube-Befund nichts ändern;
+beim nächsten P27-Update wird trotzdem neu gemessen.
+
 Kurzpunkt in README „Bekannte Grenzen“: vorhanden.
