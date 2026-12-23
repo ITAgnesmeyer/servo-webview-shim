@@ -284,6 +284,11 @@ Die gröbsten Restgrenzen auf einen Blick:
   Verdachts-Kandidaten `2780941c4bc` („use rooted_vec in Node::adopt,
   Node::insert“, #51025) und `3ed1c03e9fe`; Bisect ohne Servo-Änderung ist
   vermerkt ([P41](docs/plans/p41-wikipedia-crash-skript-thread.md)).
+- **surfman-Startwarnung** („GPU selection symbols“) ist Cosmetic: die
+  Hersteller-Marken für die Hybridgrafik-Auswahl muss die **Haupt-EXE**
+  exportieren (`declare_surfman!()`), und eine .NET-Exe kann das nicht — ohne
+  practicalen Host-Hebel, kein Funktionsfehler, auch in gesunden Läufen
+  identisch ([P42](docs/plans/p42-surfman-gpu-symbole.md)).
 - **CI** ([P9](docs/plans/p9-ci.md)) und **NuGet-Paket**
   ([P10](docs/plans/p10-steuerung-nuget.md)) sind als ⏸ zurückgestellt: Repo ist
   submodule-seitig selbstgenügsam; beide werden langfristig nicht bearbeitet
