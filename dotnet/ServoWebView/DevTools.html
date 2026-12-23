@@ -8,10 +8,15 @@
        color:#d4d4d4;font:13px/1.5 Consolas,"Courier New",monospace}
   #bar{display:flex;gap:8px;align-items:center;padding:4px 8px;background:#2d2d30;
        border-bottom:1px solid #3f3f46;flex:none}
+  #bar .tab{padding:1px 10px;border:1px solid #3f3f46;background:#37373d;color:#d4d4d4;
+            font:inherit;cursor:pointer}
+  #bar .tab.on{background:#094771;border-color:#0e639c}
   #url{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#9cdcfe}
   #bar button{background:#37373d;color:#d4d4d4;border:1px solid #3f3f46;font:inherit;
               padding:1px 8px;cursor:pointer}
   #bar button:hover{background:#45494e}
+  .view{flex:1;display:flex;flex-direction:column;min-height:0}
+  .view.hide{display:none}
   #log{flex:1;overflow:auto;padding:6px 8px;white-space:pre-wrap;word-break:break-word}
   .l{margin:0 0 2px 0}
   .t{color:#808080;margin-right:6px}
@@ -21,17 +26,51 @@
   #row{display:flex;align-items:center;border-top:1px solid #3f3f46;background:#252526;flex:none}
   #row b{padding:0 6px;color:#dcdcaa}
   #in{flex:1;background:#252526;color:#d4d4d4;border:0;outline:none;font:inherit;padding:5px 0}
+  /* Inspektor (P38) */
+  #insp{display:flex;flex:1;min-height:0}
+  #dtree{flex:1;overflow:auto;padding:4px 6px;min-width:180px}
+  #dside{flex:1;display:flex;flex-direction:column;border-left:1px solid #3f3f46;
+         overflow:auto;min-width:180px}
+  #dside h4{margin:0;padding:3px 8px;background:#2d2d30;color:#dcdcaa;font-weight:normal;
+            border-bottom:1px solid #3f3f46;position:sticky;top:0}
+  .tw{white-space:nowrap;cursor:default}
+  .ar{display:inline-block;width:12px;color:#808080;cursor:pointer;text-align:center}
+  .tag{color:#569cd6} .att{color:#9cdcfe} .val{color:#ce9178} .punc{color:#808080}
+  .txt{color:#c8c8c8;font-style:italic} .dim{color:#777} .off{color:#777}
+  .selrow{background:#094771}
+  .kids{padding-left:16px}
+  .hide{display:none}
+  #dprops div, #dcss div{padding:1px 8px;white-space:pre-wrap;word-break:break-word}
+  .rule{color:#4ec9b0} .decl b{color:#9cdcfe;font-weight:normal}
+  .inhdr{color:#808080;font-style:italic}
+  #ihint{padding:10px;color:#808080}
 </style>
 </head>
 <body>
 <div id="bar">
+  <button class="tab on" id="tcon">Konsole</button>
+  <button class="tab" id="tins" style="display:none">Inspektor</button>
   <span id="url">warte auf Ziel…</span>
   <button id="reload">Neu laden</button>
   <button id="clear">Leeren</button>
+  <button id="rebuild" class="hide">Neu aufbauen</button>
+  <button id="rretry" class="hide">Neu verbinden</button>
 </div>
-<div id="log"></div>
-<div id="row"><b>&gt;</b><input id="in" spellcheck="false"
-     placeholder="Ausdruck im Ziel auswerten, Enter = ausfuehren"></div>
+<div class="view" id="vcon">
+  <div id="log"></div>
+  <div id="row"><b>&gt;</b><input id="in" spellcheck="false"
+       placeholder="Ausdruck im Ziel auswerten, Enter = ausfuehren"></div>
+</div>
+<div class="view hide" id="vins">
+  <div id="insp">
+    <div id="dtree"><div id="ihint">Baum wird geladen…</div></div>
+    <div id="dside">
+      <h4>Eigenschaften</h4><div id="dprops"></div>
+      <h4>CSS</h4><div id="dcss"></div>
+      <h4>innerHTML</h4><div id="dhtml"></div>
+    </div>
+  </div>
+</div>
 <script>
 (function () {
   'use strict';
@@ -39,7 +78,19 @@
   var log = document.getElementById('log');
   var inEl = document.getElementById('in');
   var urlEl = document.getElementById('url');
+  var tcon = document.getElementById('tcon');
+  var tins = document.getElementById('tins');
+  var vcon = document.getElementById('vcon');
+  var vins = document.getElementById('vins');
+  var dtree = document.getElementById('dtree');
+  var dprops = document.getElementById('dprops');
+  var dcss = document.getElementById('dcss');
+  var dhtml = document.getElementById('dhtml');
+  var rebuildBtn = document.getElementById('rebuild');
+  var rretryBtn = document.getElementById('rretry');
   var nextId = 1, targetUrl = null;
+  var rdpOk = false, selActor = null, stale = false, treeLoaded = false;
+  var nodes = Object.create(null);   // actor -> {data, row, kids, expanded, loaded}
 
   function line(cls, text, frameUrl) {
     var d = document.createElement('div');
@@ -71,6 +122,177 @@
     if (r.filename) { s += '\n  in ' + r.filename + ':' + (r.line || 0); }
     return s;
   }
+  function span(cls, text) {
+    var s = document.createElement('span');
+    s.className = cls;
+    s.textContent = text;
+    return s;
+  }
+  function showTab(ins) {
+    tcon.classList.toggle('on', !ins);
+    tins.classList.toggle('on', ins);
+    vcon.classList.toggle('hide', ins);
+    vins.classList.toggle('hide', !ins);
+    rebuildBtn.classList.toggle('hide', !ins);
+    rretryBtn.classList.toggle('hide', !ins || rdpOk);
+    if (ins && !rdpOk) {
+      dtree.textContent = '';
+      dtree.appendChild(span('dim',
+        'Der DevTools-Server laeuscht nicht — Inspektor braucht '
+        + 'DevToolsServerEnabled (Beispiel: SERVO_DEVTOOLS=1) vor der ersten View.'));
+    } else if (ins && (stale || !treeLoaded)) {
+      // Baum noch nie (oder seit Navigation/Reconnect nicht wieder) geladen.
+      refreshTree();
+    }
+    if (!ins) { inEl.focus(); }
+  }
+  tcon.addEventListener('click', function () { showTab(false); });
+  tins.addEventListener('click', function () { showTab(true); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'F1') { e.preventDefault(); showTab(false); }
+    if (e.key === 'F2' && rdpOk) { e.preventDefault(); showTab(true); }
+  });
+  // „Neu aufbauen“ = komplette Neueinwahl ueber eine FRISCHE Server-Verbindung
+  // (rdp.retry; der ok-Pfad unten laedt den Baum dann selbst nach). Nur den
+  // Baum auf der alten Connection neu abzufragen kann ins Leere laufen: der
+  // Walker kann dann noch Knotenbindungen auf eine Script-ID des alten
+  // Dokumentes tragen, und die erste documentElement-Anfrage darauf panic-t
+  // den Server-Thread (P38-Grenze, Upstream node.rs:329).
+  rebuildBtn.addEventListener('click', function () { post({ cmd: 'rdp.retry' }); });
+  rretryBtn.addEventListener('click', function () { post({ cmd: 'rdp.retry' }); });
+
+  // ------------------------------------------------------------------
+  // Inspektor-Baum
+  // ------------------------------------------------------------------
+
+  function refreshTree() {
+    nodes = Object.create(null);
+    selActor = null;
+    stale = false;
+    treeLoaded = false;
+    dtree.textContent = '';
+    dprops.textContent = ''; dcss.textContent = ''; dhtml.textContent = '';
+    post({ cmd: 'tree.root' });
+  }
+
+  function nodeLabel(n) {
+    var f = document.createDocumentFragment();
+    if (n.nodeType === 9) { f.appendChild(span('tag', '#document')); return f; }
+    if (n.nodeType === 3 || n.nodeType === 4) {
+      f.appendChild(span('txt', '"' + String(n.nodeValue || '').slice(0, 80) + '"'));
+      return f;
+    }
+    if (n.nodeType === 8) {
+      f.appendChild(span('dim', '<!--' + String(n.nodeValue || '').slice(0, 80)));
+      f.appendChild(span('dim', '-->'));
+      return f;
+    }
+    if (n.nodeType === 10) {
+      f.appendChild(span('punc', '<!DOCTYPE ' + (n.name || '') + '>'));
+      return f;
+    }
+    f.appendChild(span('punc', '<'));
+    f.appendChild(span('tag', String(n.nodeName || '?').toLowerCase()));
+    var cls = '', id = '', attrs = n.attrs || [];
+    for (var i = 0; i < attrs.length; i++) {
+      if (attrs[i].name === 'class') { cls = ' .' + attrs[i].value.trim().split(/\s+/).join('.'); }
+      if (attrs[i].name === 'id') { id = '#' + attrs[i].value; }
+    }
+    f.appendChild(span('att', id + cls));
+    if (n.inlineTextChild) {
+      f.appendChild(span('punc', '>'));
+      f.appendChild(span('txt', String(n.inlineTextChild.nodeValue || '')
+        .slice(0, 60)));
+      f.appendChild(span('punc', '</'));
+      f.appendChild(span('tag', String(n.nodeName || '').toLowerCase()));
+    } else {
+      f.appendChild(span('punc', '>'));
+    }
+    if (n.isDisplayed === false) { f.appendChild(span('off', ' (ausgeblendet)')); }
+    return f;
+  }
+
+  function makeRow(n) {
+    var st = { data: n };
+    nodes[n.actor] = st;
+    var row = document.createElement('div');
+    row.className = 'tw';
+    var kids = document.createElement('div');
+    kids.className = 'kids hide';
+    var ar = document.createElement('span');
+    ar.className = 'ar';
+    ar.textContent = (n.numChildren > 0) ? '▸' : '·';
+    row.appendChild(ar);
+    row.appendChild(nodeLabel(n));
+    st.row = row; st.kids = kids; st.arrow = ar;
+    row.addEventListener('click', function () { select(n.actor); });
+    // Kein hover/mouseleave-RDP: highlighter.show/.hide panickt im Servo-Kern
+    // (upstream, P38-Grenze) und bewirkt dort ohnehin nichts; die Markierung
+    // der Auswahl macht das Panel selbst (selrow).
+    ar.addEventListener('click', function (e) {
+      e.stopPropagation();
+      toggle(st);
+    });
+    return st;
+  }
+
+  function toggle(st) {
+    if (st.expanded === undefined) {
+      st.expanded = true;
+      st.kids.classList.remove('hide');
+      st.arrow.textContent = '▾';
+      if (!st.loaded) {
+        st.loaded = true;
+        post({ cmd: 'tree.children', actor: st.data.actor });
+      }
+    } else if (st.expanded) {
+      st.expanded = false;
+      st.kids.classList.add('hide');
+      st.arrow.textContent = '▸';
+    } else {
+      st.expanded = true;
+      st.kids.classList.remove('hide');
+      st.arrow.textContent = '▾';
+      if (!st.loaded) {
+        st.loaded = true;
+        post({ cmd: 'tree.children', actor: st.data.actor });
+      }
+    }
+  }
+
+  function select(actor) {
+    if (selActor && nodes[selActor]) { nodes[selActor].row.classList.remove('selrow'); }
+    selActor = actor;
+    var st = nodes[actor];
+    if (st) { st.row.classList.add('selrow'); }
+    post({ cmd: 'select', actor: actor });
+    post({ cmd: 'style.applied', actor: actor });
+    post({ cmd: 'node.html', actor: actor });
+    showProps(st ? st.data : null);
+  }
+
+  function showProps(n) {
+    dprops.textContent = '';
+    if (!n) { return; }
+    dprops.appendChild(span('', (n.nodeName || '') + (n.nodeType === 1 ? '' : ' [' + n.nodeType + ']')));
+    dprops.appendChild(document.createElement('br'));
+    (n.attrs || []).forEach(function (a) {
+      var d = document.createElement('div');
+      d.appendChild(span('att', a.name));
+      d.appendChild(span('punc', '='));
+      d.appendChild(span('val', '"' + a.value + '"'));
+      dprops.appendChild(d);
+    });
+    if (n.nodeValue && n.nodeType !== 1) {
+      var tv = document.createElement('div');
+      tv.appendChild(span('txt', String(n.nodeValue).slice(0, 500)));
+      dprops.appendChild(tv);
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Host-Protokoll
+  // ------------------------------------------------------------------
 
   if (!q) {
     line('error', 'Keine chrome.webview-Bridge — dieses Fenster haengt nicht an einem Servo-Shim.');
@@ -86,13 +308,126 @@
       targetUrl = m.url || null;
       urlEl.textContent = targetUrl || 'kein Ziel';
       line('sys', 'verbunden' + (m.title ? ' — ' + m.title : ''));
+      if (m.server > 0) { tins.style.display = ''; }
     } else if (m.ev === 'detached') {
       line('sys', 'Ziel geschlossen' + (m.reason ? ': ' + m.reason : ''));
     } else if (m.ev === 'eval') {
       var r = m.result || {};
       line(r.ok ? 'res' : 'error', fmtResult(r));
+    } else if (m.ev === 'rdp') {
+      rdpOk = !!m.ok;
+      if (m.ok) {
+        tins.style.display = '';
+        rretryBtn.classList.add('hide');
+        line('sys', 'DevTools-Server verbunden (Inspektor bereit).');
+        treeLoaded = false; // nach (Re-)Connect ist der Baum neu zu laden
+        if (!vins.classList.contains('hide')) { refreshTree(); }
+      } else {
+        line('sys', 'Inspektor ohne Server: ' + (m.why || 'kein Grund genannt'));
+        tins.style.display = '';
+        rretryBtn.classList.remove('hide');
+      }
+    } else if (m.ev === 'rdpevent') {
+      stale = true; // Navigation: Actoren koennen veraltet sein
+      if (!vins.classList.contains('hide')) { refreshTree(); }
+    } else if (m.ev === 'rdperror') {
+      line('error', 'RDP [' + m.what + ']: ' + m.message);
+      stale = true; // jeder echte RDP-Fehler kann auf veraltete Actoren deuten
+    } else if (m.ev === 'tree.root') {
+      treeLoaded = true;
+      dtree.textContent = '';
+      var st = makeRow(m.node);
+      dtree.appendChild(st.row);
+      dtree.appendChild(st.kids);
+      toggle(st);                    // #document aufklappen
+      autoExpandHtml(st);
+    } else if (m.ev === 'tree.children') {
+      var par = nodes[m.parent];
+      if (par) {
+        par.kids.textContent = '';
+        (m.nodes || []).forEach(function (n) {
+          var c = makeRow(n);
+          par.kids.appendChild(c.row);
+          par.kids.appendChild(c.kids);
+        });
+      }
+    } else if (m.ev === 'style.applied') {
+      dcss.textContent = '';
+      (m.rules || []).forEach(function (ru) {
+        var head = document.createElement('div');
+        head.className = 'rule';
+        if (ru.inherited) { head.className = 'inhdr'; }
+        head.textContent = (ru.inherited ? 'geerbt — ' : '')
+          + (ru.selector || 'element.style') + ' {';
+        dcss.appendChild(head);
+        (ru.declarations || []).forEach(function (d) {
+          var dd = document.createElement('div');
+          dd.className = 'decl' + (d.used ? '' : ' off');
+          dd.appendChild(span('', '  '));
+          dd.appendChild(span('', d.name));
+          dd.appendChild(span('punc', ': '));
+          dd.appendChild(span('val', d.value));
+          if (d.priority === 'important') { dd.appendChild(span('att', ' !important')); }
+          dd.appendChild(span('punc', ';'));
+          dcss.appendChild(dd);
+        });
+        var close = document.createElement('div');
+        close.textContent = '}';
+        dcss.appendChild(close);
+      });
+    } else if (m.ev === 'node.html') {
+      dhtml.textContent = '';
+      var hd = document.createElement('div');
+      hd.appendChild(span('txt', String(m.text || '')));
+      if (m.length > String(m.text || '').length) {
+        hd.appendChild(span('dim', '\n… (' + m.length + ' Zeichen gesamt)'));
+      }
+      dhtml.appendChild(hd);
+    } else if (m.ev === 'mutations') {
+      (m.mutations || []).forEach(function (mu) {
+        var v = mu.variant || mu;
+        var name = v.attributeName !== undefined ? v.attributeName : mu.attributeName;
+        var value = v.newValue !== undefined ? v.newValue : mu.newValue;
+        var st = nodes[mu.target];
+        if (st && name !== undefined) {
+          var attrs = st.data.attrs || (st.data.attrs = []);
+          for (var i = 0; i < attrs.length; i++) {
+            if (attrs[i].name === name) { attrs[i].value = value; break; }
+          }
+          if (i === attrs.length) { attrs.push({ name: name, value: value }); }
+          st.row.textContent = '';
+          st.row.appendChild(st.arrow);
+          st.row.appendChild(nodeLabel(st.data));
+          if (mu.target === selActor) { st.row.classList.add('selrow'); }
+          if (mu.target === selActor) { showProps(st.data); }
+        }
+      });
     }
   });
+
+  // Nach dem Aufklappen von #document folgt usually nur HTML — das ebenfalls
+  // aufmachen, damit der Nutzer direkt bei head/body landet.
+  function autoExpandHtml(docSt) {
+    var done = false;
+    var check = setInterval(function () {
+      if (done) { clearInterval(check); return; }
+      for (var a in nodes) {
+        if (nodes[a].data.nodeType === 1
+            && String(nodes[a].data.nodeName).toUpperCase() === 'HTML') {
+          // Kind von #document: an der Row-Elternkette erkennen (kids-Container)
+          if (docSt.kids.contains(nodes[a].row)) {
+            toggle(nodes[a]);
+            done = true;
+            clearInterval(check);
+            return;
+          }
+        }
+      }
+      done = true; clearInterval(check); // nichts gefunden (leere Seite?)
+    }, 250);
+    setTimeout(function () { done = true; clearInterval(check); }, 3000);
+  }
+
   document.getElementById('reload').addEventListener('click', function () {
     post({ cmd: 'reload' });
   });
@@ -112,6 +447,7 @@
   });
 
   line('sys', 'Mini-DevTools: Konsole ab jetzt (keine Historie), Ausdrucke laufen im Ziel.');
+  line('sys', 'Inspektor (P38): Reiter oben oder F2, sobald der DevTools-Server laeuscht.');
   post({ cmd: 'ready' });
   inEl.focus();
 })();
