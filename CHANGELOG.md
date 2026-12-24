@@ -22,6 +22,19 @@ der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
   Linkklick/Zurück/Vor ✅; Live-Hover war in der automatisierten Sitzung nicht
   prüfbar (keine echten Mausbewegungen) — die Event-Verdrahtung hielt ein
   Reflexions-Harness fest. Neue Grenze unverändert keine Shell mit Tabs.
+- **P43-Nachtrag - deutliches Ausgrauen der Leisten-Knöpfe (✅):** Zurück/Vor
+  wirkten „immer ausgegraut, auch wenn aktiv“. Zwei Ursachen behoben: (1) der
+  Hell/Dunkel-Zweig in `Ink` war vertauscht — bei hellem Theme (dunkle
+  Textfarbe) gab er helles Grau zurück, sodass aktive Icons auf heller Leiste
+  selbst ausgegraut aussahen (jetzt hell→`24`, dunkel→`236`); (2)
+  `ToolStripButton` (nicht `ToolStripMenuItem`) hat **kein `DisabledImage`**
+  und der Professional-Renderer wusht nur fast-schwarze Pixel — jedes Icon wird
+  jetzt zweimal gezeichnet (voll / 30-%-Alpha) und per `EnabledChanged`
+  getauscht (greift auch bei Host-seitigem Enabled-Wechsel). Render-Harness:
+  Luma-Delta aktiv/inaktiv 157–194; live per UIA-Screenshot gegengeprüft
+  (Start → Link → Zurück → Langsam-Laden mit Stopp schwarz/Neu laden blass).
+  Befund: der UIA-Baum meldet `isEnabled` hier nicht, Screenshots leiten den
+  Zustand verlässlich ab.
 
 ## 23.12.2026
 

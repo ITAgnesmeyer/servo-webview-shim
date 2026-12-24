@@ -19,16 +19,23 @@ namespace ServoWebView
     public sealed class ServoNavigationBar : ToolStrip
     {
         // Icons einmal pro Prozess zeichnen und teilen (Billigkeit + Dispose-
-        // Fragen entfallen; ToolStripItem disposed eigene Bilder nicht).
-        private static readonly Bitmap GlyphBack = GlyphArrow(forward: false);
-        private static readonly Bitmap GlyphForward = GlyphArrow(forward: true);
-        private static readonly Bitmap GlyphStop = GlyphStopSquare();
-        private static readonly Bitmap GlyphReload = GlyphReloadCircle();
+        // Fragen entfallen; ToolStripItem disposed eigene Bilder nicht). Jedes
+        // Icon in zwei Tonwerten: aktiv fast Schwarz, deaktiviert dieselbe
+        // Tinte mit 30-%-Deckkraft — der Default-Wash des Renderers reicht
+        // nicht für ein deutliches Ausgrauen (P43-Nachtrag).
+        private static readonly Bitmap GlyphBack = GlyphArrow(forward: false, Ink);
+        private static readonly Bitmap GlyphForward = GlyphArrow(forward: true, Ink);
+        private static readonly Bitmap GlyphStop = GlyphStopSquare(Ink);
+        private static readonly Bitmap GlyphReload = GlyphReloadCircle(Ink);
+        private static readonly Bitmap GlyphBackOff = GlyphArrow(forward: false, InkOff);
+        private static readonly Bitmap GlyphForwardOff = GlyphArrow(forward: true, InkOff);
+        private static readonly Bitmap GlyphStopOff = GlyphStopSquare(InkOff);
+        private static readonly Bitmap GlyphReloadOff = GlyphReloadCircle(InkOff);
 
-        private readonly ToolStripButton _backButton = IconButton(GlyphBack, "Zurück");
-        private readonly ToolStripButton _forwardButton = IconButton(GlyphForward, "Vor");
-        private readonly ToolStripButton _stopButton = IconButton(GlyphStop, "Stopp");
-        private readonly ToolStripButton _reloadButton = IconButton(GlyphReload, "Neu laden");
+        private readonly ToolStripButton _backButton = IconButton(GlyphBack, GlyphBackOff, "Zurück");
+        private readonly ToolStripButton _forwardButton = IconButton(GlyphForward, GlyphForwardOff, "Vor");
+        private readonly ToolStripButton _stopButton = IconButton(GlyphStop, GlyphStopOff, "Stopp");
+        private readonly ToolStripButton _reloadButton = IconButton(GlyphReload, GlyphReloadOff, "Neu laden");
         private readonly ToolStripLabel _faviconBox = new()
         {
             AutoSize = false,
@@ -281,26 +288,39 @@ namespace ServoWebView
         // bewusst ohne Font-Glyphen — Fluent/MDL2 sind nicht überall gleich.
         // -------------------------------------------------------------------
 
-        private static ToolStripButton IconButton(Image glyph, string name) => new()
+        private static ToolStripButton IconButton(Image glyph, Image disabledGlyph, string name)
         {
-            Image = glyph,
-            Text = name,   // unsichtbar dank DisplayStyle=Image, aber Tooltip + a11y
-            DisplayStyle = ToolStripItemDisplayStyle.Image,
-            AutoToolTip = true,
-            ImageScaling = ToolStripItemImageScaling.None,
-        };
+            var b = new ToolStripButton
+            {
+                Image = glyph,
+                Text = name,   // unsichtbar dank DisplayStyle=Image, aber Tooltip + a11y
+                DisplayStyle = ToolStripItemDisplayStyle.Image,
+                AutoToolTip = true,
+                ImageScaling = ToolStripItemImageScaling.None,
+            };
+            // Eigenes Aus-grauen: der Default-Renderer dimmt nur dezent, bei
+            // einem Icon-Knopf will man Aktiv/Inaktiv deutlich sehen.
+            b.EnabledChanged += (_, _) => b.Image = b.Enabled ? glyph : disabledGlyph;
+            return b;
+        }
 
-        /// <summary>Dunkle Strichfarbe, die auf hellen UND dunklen Toolbars
-        /// sichtbar bleibt (Luma des Textfarbtons als Kompass).</summary>
+        /// <summary>Strichfarbe fuer aktive Icons: auf hellem System (dunkle
+        /// Textfarbe) fast Schwarz, auf dunklem System fast Weiss — vorher
+        /// waren die Zweige verwechselt, womit aktive Icons hellgrau und damit
+        /// "dauernd ausgegraut" wirkten.</summary>
         private static Color Ink
         {
             get
             {
                 var c = SystemColors.ControlText;
-                bool dark = 0.299 * c.R + 0.587 * c.G + 0.114 * c.B < 140;
-                return dark ? Color.FromArgb(212, 212, 212) : Color.FromArgb(66, 66, 66);
+                bool textDark = 0.299 * c.R + 0.587 * c.G + 0.114 * c.B < 140;
+                return textDark ? Color.FromArgb(24, 24, 24) : Color.FromArgb(236, 236, 236);
             }
         }
+
+        /// <summary>Halbtransparenter Tonwert fuer deaktivierte Icons:
+        /// gleiches RGB, aber deutlich blasser auf jeder Toolbar.</summary>
+        private static Color InkOff => Color.FromArgb(70, Ink.R, Ink.G, Ink.B);
 
         private static Bitmap DrawGlyph(Action<Gdi> paint)
         {
@@ -372,29 +392,29 @@ namespace ServoWebView
         }
 
         /// <summary>Gerader Pfeil, Spitze nach rechts (forward) bzw. links.</summary>
-        private static Bitmap GlyphArrow(bool forward) => DrawGlyph(g =>
+        private static Bitmap GlyphArrow(bool forward, Color ink) => DrawGlyph(g =>
         {
             double dir = forward ? 1 : -1;
             double tip = forward ? 12.8 : 3.2;
             double barb = tip - 4.6 * dir;
-            g.Line(tip - 9.6 * dir, 8, tip, 8, 1.7, Ink);   // Schaft
-            g.Line(tip, 8, barb, 3.4, 1.7, Ink);            // obere Barbe
-            g.Line(tip, 8, barb, 12.6, 1.7, Ink);           // untere Barbe
+            g.Line(tip - 9.6 * dir, 8, tip, 8, 1.7, ink);   // Schaft
+            g.Line(tip, 8, barb, 3.4, 1.7, ink);            // obere Barbe
+            g.Line(tip, 8, barb, 12.6, 1.7, ink);           // untere Barbe
         });
 
-        private static Bitmap GlyphStopSquare() => DrawGlyph(g =>
-            g.RoundRect(3.6, 3.6, 8.8, 8.8, 1.6, Ink));
+        private static Bitmap GlyphStopSquare(Color ink) => DrawGlyph(g =>
+            g.RoundRect(3.6, 3.6, 8.8, 8.8, 1.6, ink));
 
-        private static Bitmap GlyphReloadCircle() => DrawGlyph(g =>
+        private static Bitmap GlyphReloadCircle(Color ink) => DrawGlyph(g =>
         {
             const double cx = 8, cy = 8, r = 5.2;
-            g.Arc(cx, cy, r, 60, 265, 1.7, Ink);            // offener Kreis
+            g.Arc(cx, cy, r, 60, 265, 1.7, ink);            // offener Kreis
             double end = (60 + 265) * Math.PI / 180;       // Bogenende
             double ex = cx + r * Math.Cos(end), ey = cy + r * Math.Sin(end);
             double tx = -Math.Sin(end), ty = Math.Cos(end); // Tangente (Fahrtrichtung)
             g.Triangle(ex + tx * 3.4, ey + ty * 3.4,       // Spitze
                        ex - ty * 2.0 + tx * -1.4, ey + tx * 2.0 + ty * -1.4,
-                       ex + ty * 2.0 + tx * -1.4, ey - tx * 2.0 + ty * -1.4, Ink);
+                       ex + ty * 2.0 + tx * -1.4, ey - tx * 2.0 + ty * -1.4, ink);
         });
 
         /// <summary>Adressfeld, das den ganzen Restplatz der Leiste bekommt

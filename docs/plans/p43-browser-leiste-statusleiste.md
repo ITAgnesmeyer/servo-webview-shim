@@ -60,7 +60,7 @@ verwenden.
   Designer-Codeserializer erklärbar sein — `SearchUrlFormat` bekam
   `[DesignerSerializationVisibility(Hidden)]`.
 - **Laufwerksbuchstaben-Falle:** `Uri.TryCreate("C:\\…", Absolute)` parst in
-  .NET **als `file:`-URI** — ein „Schema长度>1“-Test allein ließ den rohen
+  .NET **als `file:`-URI** — ein „Schema-Länge>1“-Test allein ließ den rohen
   Windows-Pfad durch und Servo zeigte „Error loading page“. Korrektur:
   `!abs.IsFile` vor dem Schema-Durchreichen, danach Pfad-Zweig → aus
   `C:\pfad\datei.html` wird `file:///c:/pfad/datei.html`.
@@ -82,7 +82,31 @@ Beispiel-App gegen lokale Testseite (`index.html` mit zwei Links), geprüft
 | Eingabe `C:\…\zweite.html` + Enter → lädt, Adresse/Status zeigen `file:///…`, Titel „Zweite Seite“ | ✅ |
 | „Zurück“ per Invoke → zurück auf `index.html`, `V:01` im Titel (vor verfügbar) | ✅ |
 | Klick auf Seitenlink (Koor. 534/330) → Adresse folgt in Leiste und Status | ✅ |
-| Link-Hover → Status | ⚠️ in dieser Sitzung nicht prüfbar (siehe Grenze); Verdrahtung per Reflexions-Harness bewiesen: `LinkHovered` → `StatusTextChanged` mit Ziel-URL, Mause-Leave zurück auf Seiten-URL (Test `.tmp-p43`, nach Lauf gelöscht) |
+| Link-Hover → Status | ⚠️ in dieser Sitzung nicht prüfbar (siehe Grenze); Verdrahtung per Reflexions-Harness bewiesen: `LinkHovered` → `StatusTextChanged` mit Ziel-URL, Maus-Leave zurück auf Seiten-URL (Test `.tmp-p43`, nach Lauf gelöscht) |
+
+## Nachsteuerung (24.12.): deutliches Ausgrauen der Knöpfe
+
+Nutzerbefund: Zurück/Vor wirkten „immer ausgegraut, obwohl aktiv“. Zwei Ursachen:
+
+1. **Vertauschter Hell/Dunkel-Zweig in `Ink`:** die Farbwahl prüfte die Luma
+   von `SystemColors.ControlText` — bei dunkler Textfarbe (helles Theme) muss
+   die Tinte **dunkel** sein; der Code gab dort helles Grau (212/225) zurück.
+   Aktive Icons waren auf heller Leiste also selbst schon „ausgegraut“.
+   Jetzt: hell → `24,24,24`, dunkel → `236,236,236`.
+2. **Kein separater Inaktiv-Look:** `ToolStripButton` (anders als
+   `ToolStripMenuItem`) kennt **kein `DisabledImage`**, und der
+   Professional-Renderer wusht nur fast-schwarze Pixel — ein graues Icon blieb
+   in beiden Zuständen gleich. Jetzt zeichnet die Leiste jedes Icon zweimal
+   (voll → aktiv, 30-%-Alpha → inaktiv) und tauscht es per `EnabledChanged`
+   am Knopf — der Tausch greift damit auch bei Enabled-Änderung durch den Host.
+
+Nachweis: Render-Harness (off-screen `DrawToBitmap`, dunkelster Pixel pro
+Zustand) — Zurück/Vor/Neu laden delta 157–175, Stopp 194 Luma-Punkte. Live
+per UIA-Screenshots gegengeprüft: Start (alle aus, Neu laden an) →
+Linknavigation (Zurück an) → Zurück-Knopf (Zurück aus, Vor an) →
+langsame Navigation (`http://10.255.255.1/`, Titelmarke `S:0`): Stopp
+schwarz, Neu laden blass. Hinweis: der UIA-Baum meldet `isEnabled` hier gar
+nicht erst — Screenshots sind die verlässliche Zustandsableitung.
 
 ## Grenze
 
