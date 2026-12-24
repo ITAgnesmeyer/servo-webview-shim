@@ -75,6 +75,23 @@ if (-not (Test-Path $declaredDep)) {
 $env:CARGO_TARGET_DIR = Join-Path $servoRoot 'target'
 Write-Host "Servo-Checkout: $servoRoot"
 
+# Drift-Wache (P20-Nachtrag 3 / P44): der Pin von stylo_static_prefs muss der
+# Rev in Servos root-Cargo.toml entsprechen. Sonst entstehen zwei Instanzen
+# der Crate und die set_pref!-Schalter P16 (:has()) und P20 (pointer-events)
+# schreiben ins Leere — die Player-Bedienleisten trifft man nicht mehr, ohne
+# dass irgendwo ein Fehler fiele. cargo tree zeigt den Fall als "ambiguous".
+function Get-StyloPin($tomlPath) {
+    if (-not (Test-Path $tomlPath)) { return $null }
+    $m = Select-String -Path $tomlPath -Pattern 'stylo_static_prefs\s*=\s*\{[^}]*?rev\s*=\s*"([0-9a-f]+)"'
+    if ($m) { return $m.Matches[0].Groups[1].Value }
+    return $null
+}
+$shimPin  = Get-StyloPin (Join-Path $PSScriptRoot 'Cargo.toml')
+$corePin  = Get-StyloPin (Join-Path $servoRoot 'Cargo.toml')
+if ($shimPin -and $corePin -and $shimPin -ne $corePin) {
+    throw "Stylo-Pin-Drift: rust/Cargo.toml pinnt stylo_static_prefs auf '$shimPin', der Servo-Checkout ($servoRoot) auf '$corePin'. Pin in rust/Cargo.toml angleichen — sonst wirken die Schalter P16/P20 ins Leere (Cargo baut zwei Crate-Instanzen)."
+}
+
 if (-not $NoGStreamer) {
     $sdk = Join-Path $servoRoot 'target\dependencies\gstreamer\1.0\msvc_x86_64'
     if (Test-Path (Join-Path $sdk 'bin\pkg-config.exe')) {

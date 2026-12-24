@@ -6501,7 +6501,7 @@ dependencies = [
  "serde_json",
  "servo-config-macro",
  "strum",
- "stylo_static_prefs 0.26.0 (git+https://github.com/servo/stylo?rev=231ee85f1069496d2f00133776692c2101f7fc7a)",
+ "stylo_static_prefs",
 ]
 
 [[package]]
@@ -7592,7 +7592,7 @@ dependencies = [
  "strum",
  "stylo",
  "stylo_atoms",
- "stylo_static_prefs 0.26.0 (git+https://github.com/servo/stylo?rev=231ee85f1069496d2f00133776692c2101f7fc7a)",
+ "stylo_static_prefs",
  "tendril",
  "web_atoms",
  "xml5ever",
@@ -7908,7 +7908,7 @@ dependencies = [
  "rustls",
  "rustls-native-certs",
  "servo",
- "stylo_static_prefs 0.26.0 (git+https://github.com/servo/stylo?rev=c8875e6aa6cd8b83afc1677fa6834c932b96d886)",
+ "stylo_static_prefs",
  "url",
  "webpki-roots",
 ]
@@ -8293,7 +8293,7 @@ dependencies = [
  "stylo_derive",
  "stylo_dom",
  "stylo_malloc_size_of",
- "stylo_static_prefs 0.26.0 (git+https://github.com/servo/stylo?rev=231ee85f1069496d2f00133776692c2101f7fc7a)",
+ "stylo_static_prefs",
  "stylo_traits",
  "thin-vec",
  "to_shmem",
@@ -8358,14 +8358,6 @@ dependencies = [
 name = "stylo_static_prefs"
 version = "0.26.0"
 source = "git+https://github.com/servo/stylo?rev=231ee85f1069496d2f00133776692c2101f7fc7a#231ee85f1069496d2f00133776692c2101f7fc7a"
-dependencies = [
- "toml 1.2.3+spec-1.1.0",
-]
-
-[[package]]
-name = "stylo_static_prefs"
-version = "0.26.0"
-source = "git+https://github.com/servo/stylo?rev=c8875e6aa6cd8b83afc1677fa6834c932b96d886#c8875e6aa6cd8b83afc1677fa6834c932b96d886"
 dependencies = [
  "toml 1.2.3+spec-1.1.0",
 ]

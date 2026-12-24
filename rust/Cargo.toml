@@ -41,8 +41,10 @@ servo = { path = "../../servo/components/servo" }
 # damit Cargo beide zu EINER Crate-Instanz eint — nur dann schreibt unser
 # set_pref!() auf dasselbe Atomic, das style beim Selektor-Parse liest. Beim
 # Servo-Update auf dieselbe Rev ziehen, sonst entstehen zwei Instanzen und
-# der :has()-Schalter wirkt ins Leere.
-stylo_static_prefs = { git = "https://github.com/servo/stylo", rev = "c8875e6aa6cd8b83afc1677fa6834c932b96d886" }
+# die Schalter P16 (:has()) und P20 (pointer-events) wirken still ins Leere
+# (P20-Nachtrag 2 und P44-Erkundung: genau das zweimal passiert). build.ps1
+# prueft die Identitaet jetzt als Drift-Wache und bricht den Build ab.
+stylo_static_prefs = { git = "https://github.com/servo/stylo", rev = "231ee85f1069496d2f00133776692c2101f7fc7a" }
 raw-window-handle = "0.6"
 url = "2"
 dpi = "0.1"
