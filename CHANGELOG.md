@@ -35,6 +35,14 @@ der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
   (Start → Link → Zurück → Langsam-Laden mit Stopp schwarz/Neu laden blass).
   Befund: der UIA-Baum meldet `isEnabled` hier nicht, Screenshots leiten den
   Zustand verlässlich ab.
+- **P43-Nachtrag 2 - Beispiel-App startet sichtbar (✅):** auf Nutzerbefund
+  „immer minimiert“ hin: WinForms zeigt ein Formular das erste Mal mit
+  `SW_SHOWDEFAULT` und folgt damit dem Startzeiger des Aufrufers (Verknüpfung
+  „Minimiert“, `dotnet run`, manche Shell-Starts) — im Repo minimiert nichts.
+  `MainForm.SetVisibleCore` erzwingt nun beim ersten Sichtbar-Setzen
+  `WindowState.Normal` + `Activate`; manuelles Minimieren und Wiederherstellen
+  bleiben unverändert (gemessen: Start mit `-WindowStyle Minimized` endet
+  `IsIconic=false`).
 
 ## 23.12.2026
 

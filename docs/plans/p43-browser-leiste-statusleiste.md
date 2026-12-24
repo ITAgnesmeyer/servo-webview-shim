@@ -108,6 +108,23 @@ langsame Navigation (`http://10.255.255.1/`, Titelmarke `S:0`): Stopp
 schwarz, Neu laden blass. Hinweis: der UIA-Baum meldet `isEnabled` hier gar
 nicht erst — Screenshots sind die verlässliche Zustandsableitung.
 
+## Nachsteuerung 2 (24.12.): App startet sichtbar, nicht minimiert
+
+Nutzerbefund: die Beispiel-App komme beim Start „immer minimiert“. Ursache ist
+WinForms-Standardverhalten: beim ersten Sichtbar-Setzen ruft das Formular
+`ShowWindow(SW_SHOWDEFAULT)` — der Startzeiger kommt dann vom Aufrufer (Verknüpfung
+mit „Ausführen: Minimiert“, `dotnet run`, manche Shell-Starts) und das Formular
+foliert ihm. Im Repo-Baum minimiert nichts (kein `WindowState`, kein `SW_*` am
+Main-Fenster; die einzige ShowWindow-Nutzung gehört der Host-Scrollbar P3).
+
+Fix auf Host-Seite im Beispiel: `MainForm.SetVisibleCore` erzwingt beim ersten
+Sichtbar-Setzen `FormWindowState.Normal` und holt das Fenster nach vorn
+(`Activate`). Manuelles Minimieren bleibt unberührt — `SetVisibleCore` läuft dabei
+nicht erneut mit `true`, und auch die Taskleisten-Wiederherstellung ändert nur den
+Zustand, nicht die Sichtbarkeit. Gemessen: Start mit `Start-Process -WindowStyle
+Minimized` endet bei `IsIconic=false` (vorher wäre das Fenster in der Taskbar
+untergegangen); normaler Start unverändert.
+
 ## Grenze
 
 - **Hover live unbestätigt:** in der fernbedienten/sitzungslosen Umgebung

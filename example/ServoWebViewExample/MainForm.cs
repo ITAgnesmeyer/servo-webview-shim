@@ -163,6 +163,22 @@ namespace ServoWebViewExample
             _webView.Focus();
         }
 
+        /// <summary>Startet die App mit minimiertem Anzeige-Hinweis — z. B. per
+        /// `dotnet run` oder aus einer Verknüpfung mit „Ausführen:
+        /// Minimiert“ — bleibt ein WinForms-Fenster sonst in der
+        /// Taskbar unsichtbar. Die Beispiel-App soll man sehen: beim ersten
+        /// Sichtbar-Setzen immer auf normales Fenster wechseln und nach vorn
+        /// holen.</summary>
+        protected override void SetVisibleCore(bool value)
+        {
+            base.SetVisibleCore(value);
+            if (value && WindowState == FormWindowState.Minimized)
+            {
+                WindowState = FormWindowState.Normal;
+                Activate();
+            }
+        }
+
         /// <summary>F2 oeffnet den Prefs-Dialog (P28-Nachtrag), F3 bricht eine
         /// laufende Fahrt ab und F4 / Umschalt+F4 geben eine Pinch-Zoom-Stufe
         /// (P40; Gesten-Erkennung waere Host-Aufgabe — die Tasten machen den
