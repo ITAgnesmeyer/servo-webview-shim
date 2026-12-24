@@ -3,17 +3,21 @@ using ServoWebView;
 namespace ServoWebViewExample
 {
     /// <summary>
-    /// Minimalbeispiel als duenner Host: zeigt, wie <see cref="ServoWebViewControl"/>
-    /// in ein Formular eingebettet wird. Das Control fuellt hier den Client-Bereich,
-    /// ebenso moeglich: Panels, SplitContainer, TabPage, docking-faehige Fenster.
-    /// Fenstertitel-Show des Link-Hover-Ereignisses ist Beispiel-Fensterlogik und
-    /// bewusst nicht im Control.
+    /// Beispiel-Host mit Browser-Rahmen (P43): oben die <see cref=
+    /// "ServoNavigationBar"/> (Zurück/Vor/Stopp/Neu laden + Adresse), unten eine
+    /// Statusleiste mit der aktuellen Adresse bzw. dem Link-Ziel unterm Zeiger.
+    /// Die Leiste ist ein eigenes Steuerelement im ServoWebView-Paket und wird
+    /// nur an die View angehängt; der Host bleibt sonst dünn. Der Fenstertitel
+    /// zeigt weiterhin die Test-Marken (Hover, Titel, Zähler) wie vor P43.
     /// </summary>
     public partial class MainForm : Form
     {
         private readonly ServoWebViewControl _webView;
         private readonly ServoWebViewControl? _webView2;
         private readonly string _baseTitle;
+        private readonly ServoNavigationBar _navBar = new();
+        private readonly StatusStrip _statusStrip = new();
+        private readonly ToolStripStatusLabel _statusLabel = new() { Spring = true };
 
         public MainForm(string initialUrl, bool two = false)
         {
@@ -32,6 +36,7 @@ namespace ServoWebViewExample
             // SERVO_SCRIPTS_BLOCKED=1 blockiert externe Skript-Lasten (Netzfehler).
             _webView.IsJavaScriptEnabled = Environment.GetEnvironmentVariable("SERVO_JS") != "0";
             _webView.ScriptsBlocked = Environment.GetEnvironmentVariable("SERVO_SCRIPTS_BLOCKED") == "1";
+            Control fillTarget;
             if (two)
             {
                 // Zwei unabhaengige Views (P8): je ein Control in den Split-Paneelen,
@@ -40,11 +45,30 @@ namespace ServoWebViewExample
                 _webView2 = new ServoWebViewControl { Dock = DockStyle.Fill, Url = initialUrl };
                 split.Panel1.Controls.Add(_webView);
                 split.Panel2.Controls.Add(_webView2);
-                Controls.Add(split);
+                fillTarget = split;
             }
             else
             {
-                Controls.Add(_webView);
+                fillTarget = _webView;
+            }
+
+            // Browser-Rahmen (P43): Kanten zuerst, Fill zuletzt dazu und nach
+            // vorn holen — so bleibt der Restplatz garantiert bei der View.
+            _statusStrip.Items.Add(_statusLabel);
+            _navBar.WebView = _webView;              // Leiste steuert die Haupt-View
+            _navBar.StatusTextChanged += SetStatus;  // Adresse/Hover -> Statuszeile
+            Controls.Add(_navBar);                   // Dock=Top
+            Controls.Add(_statusStrip);              // Dock=Bottom
+            Controls.Add(fillTarget);                // Dock=Fill
+            fillTarget.BringToFront();
+
+            if (_webView2 is not null)
+            {
+                // Statuszeile folgt in der Split-Form auch der zweiten View
+                // (wer zuletzt hovert/ladet, bestimmt den Text).
+                var w2 = _webView2;
+                w2.LinkHovered += u => SetStatus(u ?? w2.Url);
+                w2.PageInfoChanged += (_, e) => SetStatus(e.Url);
             }
 
             // Beispiel-Abnehmer der Events: Link-Ziel bzw. Seitentitel im Titel.
@@ -56,6 +80,9 @@ namespace ServoWebViewExample
                 WireEvents(_webView2);
             }
         }
+
+        /// <summary>Statuszeile: aktuelle Adresse oder Link-Ziel (P43).</summary>
+        private void SetStatus(string? text) => _statusLabel.Text = text ?? "";
 
         private void WireEvents(ServoWebViewControl w)
         {
