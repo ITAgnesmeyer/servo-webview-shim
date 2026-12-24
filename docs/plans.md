@@ -53,5 +53,6 @@ Legende: ⬜ geplant · 🟨 in Arbeit · ✅ fertig · ⛔ nicht umsetzbar (Beg
 | P41 | Wikipedia-Crash im Script-Thread: hermetischer Repro (centralNotice-Kaskade), Timing-Fenster, Grenze dokumentiert | ✅ | [p41-wikipedia-crash-skript-thread.md](plans/p41-wikipedia-crash-skript-thread.md) |
 | P42 | surfman-Startwarnung: GPU-Auswahl-Symbole fehlen in der Host-EXE (Cosmetics, notiert) | ⬜ | [p42-surfman-gpu-symbole.md](plans/p42-surfman-gpu-symbole.md) |
 | P43 | Browser-Leiste (Zurück/Vor/Stopp/Neu laden + Adresse) als eigenes Steuerelement, Statusleiste im Beispiel | ✅ | [p43-browser-leiste-statusleiste.md](plans/p43-browser-leiste-statusleiste.md) |
+| P44 | tagesschau-Player-Knöpfe unerreichbar: zweiter Stylo-Pin-Drift, Fix + Drift-Wache; Frame-Frage verneint | ✅ | [p44-stylo-pin-drift-abermals.md](plans/p44-stylo-pin-drift-abermals.md) |
 
 Historische Gesamt-Doku aller Abschnitte: [00-gesamt-doku.md](plans/00-gesamt-doku.md)

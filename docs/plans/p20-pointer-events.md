@@ -68,3 +68,9 @@
   Bedienleiste stumm schalten, ohne das Wiedergabe pausiert; Vollbild-Knopf
   rein/raus; Play/Pause im 10-s-Schritt. Firefox/Chrome kennen die Falle
   nicht, weil sie Pref und Parser im selben Crate tragen.
+- **Nachtrag 2 (24.12.): dieselbe Falle, zweiter Auftritt.** Ein weiteres
+  Checkout-Update (Kern-Rev `231ee85f106…`) ließ den Pin wieder driften —
+  gleicher Nutzerbericht, gleicher write-void. Pin erneut gezogen; damit das
+  nie wieder unbemerkt passiert, prüft `rust/build.ps1` jetzt bei jedem Build
+  die Pin-Identität und bricht ab (Drift-Wache). Details in
+  [p44-stylo-pin-drift-abermals.md](p44-stylo-pin-drift-abermals.md).

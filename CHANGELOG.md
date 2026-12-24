@@ -6,6 +6,22 @@ der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
 
 ## 24.12.2026
 
+- **P44 - tagesschau-Player: Knöpfe wieder unerreichbar — zweiter Stylo-Pin-
+  Drift, mit Drift-Wache (✅):** Auf Nutzerbericht („Bedienelemente mit der
+  Maus nicht erreichbar; müssen wir Frame-Handling einbauen?“) sondierte ein
+  TEMP-Harness die Seite: Der Player sitzt im **Hauptdokument** (einziges
+  Iframe: 0×0-Tracker, cross-origin) — Frame-Handling ist nicht nötig. Die
+  Knopf-Kette meldete `pointer-events: none` wie in P20: Der Kern war auf Rev
+  `231ee85f106…` gerutscht, der Shim-Pin (`c8875e6aa6c…`) schrieb damit ins
+  Leere (zwei `stylo_static_prefs`-Instanzen, `cargo tree` sagte „ambiguous“).
+  Fix: Pin auf die Core-Rev gezogen (eine Instanz, verifiziert) und in
+  `rust/build.ps1` eine **Drift-Wache** eingebaut: abweichende Revs im
+  Shim-`Cargo.toml` und in Servos root-`Cargo.toml` brechen den Build ab —
+  die P20-Nachtrag-Falle kann kein Checkout-Update mehr überleben.
+  Verifikation per Harness und UIA an der Beispiel-App: mousemove zeigt die
+  Bedienleiste (`show-controls`), Klick pausiert ▶/⏸, Zahnrad öffnet,
+  Video-Klick startet. Nebenbefunde notiert (Einstellungs-Menü einfarbig
+  gezeichnet; Mausrad-Fokusweg), Frame-Frage verneint.
 - **P43 - Browser-Leiste als eigenes Steuerelement + Statusleiste im Beispiel (✅):**
   Neu `ServoNavigationBar` im ServoWebView-Paket: `ToolStrip` mit vier reinen
   Icon-Knöpfen (Zurück/Vor/Stopp/Neu laden — vektorisierte GDI+-Zeichenflächen,
