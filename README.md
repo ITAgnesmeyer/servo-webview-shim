@@ -31,9 +31,12 @@ die Seitenkonsole kommt nativ aus dem Kern ins Event `ConsoleMessage`; Kernel-Fe
 mehrere WebViews pro Prozess teilen sich die eine Servo-Instanz (`--two`).
 
 **Status:** funktionsfähiger Prototyp. Rendering, Navigation (inkl. HTTPS),
-Scrollen, Kontextmenü und Tastatureingabe sind getestet; es gibt **keine**
-Browser-Shell (Tabs, History-Buttons) und nur die in
-[`docs/embedding.md`](docs/embedding.md) dokumentierten Exporte.
+Scrollen, Kontextmenü und Tastatureingabe sind getestet; die Beispiel-App hat
+seit P43 eine Browser-Leiste (`ServoNavigationBar`: Icon-Knöpfe für
+Zurück/Vor/Stopp/Neu laden + Adressfeld) und eine Statusleiste (Adresse bzw.
+Link-Ziel), aber weiterhin keine Browser-Shell (Tabs, Lesezeichen, Downloads);
+exportiert wird nur, was in [`docs/embedding.md`](docs/embedding.md)
+dokumentiert ist.
 
 ## Repo-Layout
 
@@ -47,10 +50,11 @@ lib/                      zentrale Ablage der servo_webview_shim.dll (gebaut,
 Directory.Build.props     kopiert lib\ in die Bin-Ordner aller DotNet-Projekte
 dotnet/ServoWebView/      WinForms-Control als eigenes Projekt (NuGet-Vorbild)
   ServoWebViewControl.cs  WebView als UserControl (in beliebigem Container)
+  ServoNavigationBar.cs   Browser-Leiste als eigenes Steuerelement (P43)
   NativeServo.cs          P/Invoke-Bindungen an servo_webview_shim.dll
   NativeScrollBar.cs      Overlay-Scrollbars (Win32-Klasse "ScrollBar")
 example/ServoWebViewExample/   Beispiel-Host (net10.0-windows, ProjectReference)
-  MainForm.cs             dünnes Beispiel-Formular (Control + Dock=Fill)
+  MainForm.cs             Formular mit Browser-Rahmen (Leiste + Statusleiste)
 servo-webview-shim.slnx   .NET-Solution (Control + Beispiel)
 CHANGELOG.md              Wechselhistorie (je Plan gruppiert)
 docs/embedding.md         ABI-Referenz: Inhaltsverzeichnis (Kapitel unter docs/embedding/)

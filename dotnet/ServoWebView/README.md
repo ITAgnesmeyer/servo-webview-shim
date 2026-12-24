@@ -7,7 +7,10 @@ in jedem Container nutzbar (Form, Panel, SplitContainer, TabPage, …).
 Enthalten: Pump-basierter Eventloop, Maus/Tastatur/IME, Overlay-Scrollbars,
 Kontextmenü, Hover-Zeiger, Zoom (Strg +/−/0 und Strg+Mausrad), Resize/DPI,
 Vollbild, `<select>`-Dropdowns, HTML-Tooltips, `alert`/`confirm`/`prompt`
-sowie mehrere unabhängige Views in einem Prozess.
+sowie mehrere unabhängige Views in einem Prozess. Dazu `ServoNavigationBar`
+(P43): fertige Browser-Leiste (Icon-Knöpfe Zurück/Vor/Stopp/Neu laden +
+Adressfeld mit URL-/Pfad-/Such-Normalisierung, Favicon, `StatusTextChanged`
+für die Statuszeile).
 
 ## Status dieses Pakets
 
@@ -26,6 +29,10 @@ bis dahin gilt:
 var view = new ServoWebViewControl { Dock = DockStyle.Fill, Url = "https://servo.org/" };
 view.PageInfoChanged += (_, e) => Text = e.Title;
 form.Controls.Add(view);
+
+// optional: fertige Browser-Leiste obendrauf (P43)
+var bar = new ServoNavigationBar { WebView = view };
+form.Controls.Add(bar); // Kanten zuerst, Fill zuletzt — dann BringToFront auf die View
 ```
 
 Lizenz: MPL-2.0.

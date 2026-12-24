@@ -4,6 +4,25 @@ Die Wechselhistorie des Shims, je Plan gruppiert (Einzelheiten, Befunde und
 Nachsteuerungen in den Plan-Dokumenten unter [`docs/plans/`](docs/plans/));
 der aktuelle Planungsstand steht in [`docs/plans.md`](docs/plans.md).
 
+## 24.12.2026
+
+- **P43 - Browser-Leiste als eigenes Steuerelement + Statusleiste im Beispiel (✅):**
+  Neu `ServoNavigationBar` im ServoWebView-Paket: `ToolStrip` mit vier reinen
+  Icon-Knöpfen (Zurück/Vor/Stopp/Neu laden — vektorisierte GDI+-Zeichenflächen,
+  Name als Tooltip), Favicon-Kästchen und Adressfeld mit Restplatz-Federung
+  (Federung gehört in `OnLayout`, da `AutoSize=false` das `Size` fragt);
+  Zustand komplett aus den bestehenden View-Events (P30/P34/P40),
+  `StatusTextChanged` speist die Host-Statuszeile (Link-Ziel > Seitenadresse);
+  Eingaben normalisiert (Schemata durch, `C:\pfad` → `file:` — Achtung:
+  `Uri.TryCreate` parst Laufwerkspfade bereits als `file:`-URI, Scheitern mit
+  „Error loading page“ war der Beweis; `//host`/Punktwörter → https:, sonst
+  `SearchUrlFormat`), Enter fährt, Esc verwirft. Die Beispiel-App zeigt oben
+  die Leiste, unten eine `StatusStrip` mit der Adresse bzw. dem Hover-Ziel;
+  Titelmarken bleiben unverändert. UIA-Test: Baum/Knopfzustände/Adresseingabe/
+  Linkklick/Zurück/Vor ✅; Live-Hover war in der automatisierten Sitzung nicht
+  prüfbar (keine echten Mausbewegungen) — die Event-Verdrahtung hielt ein
+  Reflexions-Harness fest. Neue Grenze unverändert keine Shell mit Tabs.
+
 ## 23.12.2026
 
 - **P41 - Wikipedia-Crash: hermetischer Repro, Timing-Fenster als Mechanik,
